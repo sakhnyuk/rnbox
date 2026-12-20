@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
-import { networkPolicy, type NetworkPolicy } from '@rnbox/client';
+import { networkPolicy, networkPolicyV4, type NetworkPolicy } from '@rnbox/client';
 import { helloV3 } from '@rnbox/client/embedded';
 import { analyzeEmbedded, planEmbedded } from '../src/embedded-setup/index.js';
 import { prepare } from '../src/embedded-setup/changes.js';
@@ -17,9 +17,10 @@ const base = '.rnbox/embedded/';
 const factories = ['body', 'history', 'inspector', 'policy', 'stack', 'wire'].map(s => 'network-' + s);
 type Platform = 'android' | 'ios';
 
-function maximum(platform: Platform) {
+function maximum(platform: Platform, v4 = false) {
   const profile = relayPolicy(platform);
   const route = profile.routes[0]!;
+  if (v4) Object.assign(route, { extensions: ['transport'] });
   route.response.headers = [];
   route.query = ['filter', 'order', '0'.repeat(64), '00000000-0000-4000-8000-000000000000'];
   route.request.pointers = [];
@@ -33,7 +34,7 @@ function maximum(platform: Platform) {
   const left = 32768 - Buffer.byteLength(JSON.stringify(profile));
   route.response.pointers[63] += 'c'.repeat(left);
   assert.equal(Buffer.byteLength(JSON.stringify(profile)), 32768);
-  return networkPolicy.parse(profile);
+  return (v4 ? networkPolicyV4 : networkPolicy).parse(profile);
 }
 
 test('local policy files enforce the shared schema, exact JSON, file type and both byte budgets', t => {
@@ -160,4 +161,47 @@ for (const platform of ['android', 'ios'] as const) {
       assert.deepEqual(ready.policy.networkInspector, profile);
       assert.equal((await handshake(wrong.installation.policy.networkInspector)).networkInspector, undefined);
     });
+}
+
+for (const platform of ['android', 'ios'] as const) {
+  test(platform + ' v4 transport worker carries the complete profile and keys the selected helpers', async t => {
+    const f = fixture(t);
+    const project = realpathSync(f.root);
+    const profile = maximum(platform, true);
+    f.file('policy', JSON.stringify(profile));
+    assert.deepEqual(readNetwork(join(project, 'policy')).networkInspector, profile);
+    f.file('policy', JSON.stringify({ ...profile, name: profile.name + 'x' }));
+    assert.throws(() => readNetwork(join(project, 'policy')), { code: 'INVALID_NETWORK_POLICY' });
+    const { config } = networkFixture(platform, project);
+    const { installation } = config;
+    const plan = planEmbedded(await analyzeEmbedded({ project }), { platform, operations: ['network'], networkInspector: profile });
+    assert(plan.adapter);
+    const { jsChanges } = load('../../src/devtools/embedded.cjs');
+    const changes = await jsChanges({ project, adapter: plan.adapter, installation: { ...installation, policy: plan.adapter.policy } });
+    for (const { path, after } of changes) f.file(path, after);
+    const worker = load(join(project, base + 'worker.cjs'));
+    const text = f.read(base + 'worker.cjs');
+    assert(text.includes(JSON.stringify(profile)));
+    assert(text.includes('"version":4'));
+    assert(!text.includes('network-correlation') && !text.includes('fiber'));
+    const upstream = plan.adapter.js.transformer;
+    f.file(upstream, 'exports.transform = args => args; exports.getCacheKey = () => "base";');
+    const cache = () => worker.getCacheKey({ projectRoot: project });
+    const key = cache();
+    for (const name of ['worker', 'network-v4', 'network-v4-wire', 'network-transforms']) {
+      const path = base + name + '.cjs';
+      const before = f.read(path);
+      f.file(path, before + '\n');
+      assert.notEqual(cache(), key);
+      f.file(path, before);
+    }
+    load(join(project, upstream)).getCacheKey = () => 'changed';
+    assert.notEqual(cache(), key);
+    const transform = (os: Platform, dev: boolean) => worker.transform({ filename: 'node_modules/react-native/src/setup-env.js',
+      src: 'void 0;', options: { projectRoot: project, dev, platform: os } }).src;
+    assert.equal(transform(platform, false), 'void 0;');
+    assert.equal(transform(platform === 'ios' ? 'android' : 'ios', true), 'void 0;');
+    assert(transform(platform, true).includes('network-v4-wire'));
+    assert.equal(f.read(base + 'probe.js'), '// No bridge for this platform.\n');
+  });
 }

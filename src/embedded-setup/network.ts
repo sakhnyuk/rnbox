@@ -1,8 +1,8 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { networkLimits, traceLimits, type NetworkPolicy } from '@rnbox/client';
-import { hash, SetupError } from './changes.js';
 import { bridgeVersion } from '@rnbox/client/embedded';
+import { hash, SetupError } from './changes.js';
 import { traceGrants, inspectorPolicy, type InstallPlan, type Policy } from './contracts.js';
 
 const maxBytes = 256 * 1024;

@@ -32,6 +32,26 @@ const entry = z.strictObject({
   before: digest.nullable(), after: digest, insertions: z.array(z.string().min(1)),
 });
 export type Entry = z.infer<typeof entry>;
+// A journal can authorize removal only within the generated layout. Never
+// treat a user file as a newly created file just because its bytes match.
+function traceEntry({ path, before, insertions }: Entry, platform: 'android' | 'ios') {
+  if (path === '.gitignore') return insertions.length === 1;
+  if (before !== null) {
+    if (!insertions.length) return false;
+    if (path === 'index.js' || path === 'metro.config.js') return true;
+    return platform === 'android'
+      ? path === 'android/app/build.gradle' || (path.startsWith('android/app/src/main/') && path.endsWith('.kt'))
+      : path.startsWith('ios/') && (path.endsWith('/SceneDelegate.swift') || path.endsWith('.xcodeproj/project.pbxproj'));
+  }
+  if (insertions.length) return false;
+  if (path === skill || path === '.rnbox/embedded/probe.js' || path === '.rnbox/embedded/probe.' + platform + '.js' ||
+      /^\.rnbox\/embedded\/[a-z0-9-]+\.cjs$/.test(path)) return true;
+  return platform === 'android'
+    ? path === 'android/app/src/debug/rnbox/RNBoxPress.cpp' ||
+      /^android\/app\/src\/debug\/java\/(?:\w+\/)+RNBox(?:Embedded\.kt|Connection\.kt|V4\.kt|Press\.java|Network\.java|Metrics\.java)$/.test(path)
+    : /^ios\/RNBoxEmbedded\/RNBox(?:Embedded\.(?:mm|h)|Connection\.h)$/.test(path);
+}
+
 export const journal = z.strictObject({
   version: z.literal(1), phase: z.enum(['applying', 'installed', 'removing']),
   sourceRoot: z.string().startsWith('/'), installation: z.union([installation, installationV3, installationV4]),
@@ -40,7 +60,20 @@ export const journal = z.strictObject({
   pending: z.int().nonnegative(), restored: z.record(relativeFile, digest.nullable()),
 }).refine(({ installation: { policy, platform }, request }) =>
   platform === request.platform && isDeepStrictEqual(request.networkInspector,
-    'networkInspector' in policy ? policy.networkInspector : undefined));
+    'networkInspector' in policy ? policy.networkInspector : undefined))
+  .refine(({ phase, files, pending, restored, directories, installation }) => {
+    if (bridgeVersion(installation.policy) === 4 &&
+        (!files.every(item => traceEntry(item, installation.platform)) ||
+          files.filter(item => secretFile(item.path)).length !== 1 || !files.some(item => item.path === worker))) return false;
+    const paths = new Set(files.map(item => item.path.toLowerCase()));
+    if (paths.size !== files.length || pending > files.length ||
+        (phase !== 'applying' && pending !== files.length) ||
+        (phase === 'installed' && Object.keys(restored).length)) return false;
+    const owned = new Set(files.slice(0, pending).map(item => item.path));
+    return Object.keys(restored).every(path => owned.has(path)) &&
+      new Set(directories.map(dir => dir.path)).size === directories.length &&
+      directories.every(dir => files.some(item => item.path.startsWith(dir.path + '/')));
+  });
 export type Journal = z.infer<typeof journal>;
 export type Change = { path: string, before: string | null, after: string };
 export const exists = (file: string) => lstatSync(file, { throwIfNoEntry: false });

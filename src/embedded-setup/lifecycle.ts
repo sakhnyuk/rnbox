@@ -55,19 +55,23 @@ function inverse(store: Store, state: Journal, item: Entry) {
   return { next, value };
 }
 
-// Persist the expected result *before* each undo. On restart, a completed change
-// can then be recognized even if the user had edited the surrounding file.
-function preflightUndo(store: Store, state: Journal) {
-  store.available(state.installation.installationId);
-  store.checkRecord(state, store.stage(state), false);
-  releaseEmbeddedStage(store, state);
-  const items = state.files.slice(0, state.pending).reverse();
-  for (const item of items) inverse(store, state, item);
-  return items;
-}
-
 function revert(store: Store, state: Journal) {
-  const items = preflightUndo(store, state);
+  store.available(state.installation.installationId);
+  const stage = store.stage(state);
+  store.checkRecord(state, stage, false);
+  const items = state.files.slice(0, state.pending).reverse();
+  let pending = false;
+  for (const item of items) {
+    if (item.path === skill) continue;
+    if (inverse(store, state, item)) pending = true;
+  }
+  // A partial stage is valid only before the first edit or after undo.
+  if (pending) store.checkRecord(state, stage, true);
+  releaseEmbeddedStage(store, state);
+  for (const item of items) if (item.path === skill) inverse(store, state, item);
+  if (state.phase === 'removing') forgetEmbeddedState(store.home, store.root, state.installation.installationId);
+
+  // Record each inverse before writing, including unrelated surrounding edits.
   for (const item of items) {
     const change = inverse(store, state, item);
     if (!change) continue;
@@ -89,8 +93,6 @@ function revert(store: Store, state: Journal) {
 function finishRemoval(store: Store, state: Journal) {
   // No new bind/start can succeed once lookup fails, even after a crash.
   check(!exists(store.record(state)));
-  preflightUndo(store, state);
-  forgetEmbeddedState(store.home, store.root, state.installation.installationId);
   revert(store, state);
 }
 

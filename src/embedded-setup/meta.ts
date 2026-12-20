@@ -64,7 +64,12 @@ export function releaseEmbeddedStage(store: Store, state: Journal) {
   const stage = store.stage(state) + '.skill-stage';
   const stat = exists(stage);
   if (!stat) return;
-  check(stat.isFile() && stat.uid === process.getuid!() && (stat.mode & 0o777) === 0o600);
+  const item = state.files[state.pending - 1];
+  check(state.phase === 'applying' && item?.path === skill && stat.isFile() && stat.uid === process.getuid!() &&
+    (stat.mode & 0o777) === 0o600 && hash(readFileSync(stage, 'utf8')) === item.after, skill);
+  const proof = read(store.stage(state) + '.skill', proofSchema);
+  if (proof) check(proof.identity === identity(stage), skill);
+  if (stat.nlink !== 1) check(stat.nlink === 2 && proof && identity(join(store.root, skill)) === proof.identity, skill);
   unlinkSync(stage);
 }
 

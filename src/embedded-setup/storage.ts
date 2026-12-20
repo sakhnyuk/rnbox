@@ -90,7 +90,7 @@ export class Store {
     const run = () => {
       if (!options.meta && privatePath(this.path + '.pending', true)) pendingMeta();
       const state = privatePath(this.path, true) ? journal.parse(JSON.parse(readFileSync(this.path, 'utf8'))) : undefined;
-      if (state) check(state.installation.projectRoot === this.root && state.pending <= state.files.length);
+      if (state) check(state.installation.projectRoot === this.root);
       return action(state);
     };
     // Preview never publishes a lock or a registry. Apply rechecks under the lock.
@@ -130,6 +130,8 @@ export class Store {
       return;
     }
     const names = readdirSync(path);
+    // The installer always writes installation first and unlinks connection first.
+    check(!names.includes('connection.json') || names.includes('installation.json'));
     check(names.every(name => name === 'installation.json' || name === 'connection.json'));
     for (const name of ['installation.json', 'connection.json']) {
       const file = join(path, name);
@@ -137,6 +139,7 @@ export class Store {
         check(!complete);
         continue;
       }
+      check(lstatSync(file).size <= 65536);
       const raw = readFileSync(file, 'utf8');
       check(name === 'connection.json' ? hash(raw) === state.connectionHash : raw === JSON.stringify(state.installation));
     }
@@ -153,7 +156,8 @@ export class Store {
 
   registration(state: Journal) {
     const { installationId } = state.installation;
-    check(!exists(this.stage(state)));
+    check(state.pending === state.files.length && !Object.keys(state.restored).length &&
+      !exists(this.stage(state)) && !exists(this.stage(state) + '.dir') && !exists(this.stage(state) + '.skill-stage'));
     const items = installations(this.home).filter(i => i.projectRoot === this.root);
     check(items.length === 1 && isDeepStrictEqual(items[0], state.installation));
     this.checkRecord(state, this.record(state), true);
