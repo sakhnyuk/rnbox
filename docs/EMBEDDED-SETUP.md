@@ -78,6 +78,20 @@ rnbox embedded apply --platform "$platform" --operations "$ops" --port "$port" -
 
 Changing an existing policy requires removal, a fresh installation, a Debug rebuild and a new binding. Confirm live `networkInspector` support before [recording](../packages/client/skills/network.md).
 
+### Opt into v4 for a specific route
+
+Choose the extensions **before** planning a fresh installation. A profile without extensions uses v3. Add the following property to the route object, alongside `methods` and `path`, to grant both extensions for this PATCH only.
+
+```json
+{ "extensions": ["correlation", "transport"] }
+```
+
+Set `ops=network,inspect,press,react` for press attribution and use that value in both commands above. For transport alone, grant only `["transport"]` and set `ops=network`. Neither grant expands the list of permitted fields. A recording must select the extensions again. Keep ordinary details captures available for cases that do not need them.
+
+Review the additional Debug inputs in the plan. On Android the installer adds a managed Gradle block and selected Debug sources. The transform checks pinned React Native inputs, and the press path needs arm64 JNI. On iOS review the conditional scene declaration, factory, generated bridge and prebuilt Pods. The transport path requires the supported stock HTTP handler. Stop if the project uses a conflicting factory, incompatible template or unsupported dependency. Leave dependency sources, custom clients and Release behavior intact.
+
+After rebuilding, check each requested extension in `status.networkInspector.extensions`. Verify its live sources and measures before starting a recording. If a code refresh invalidates the observed sites, reload the Debug app and verify the new runtime. Discard stale cursors and refs. A successful installation alone cannot establish that a request can be traced. See [press evidence and timing](INSPECTION.md#did-this-press-start-the-request).
+
 ## Launch and verify
 
 Keep Debug products and both keys private. Disable shared caches and uploads. Build and install Debug. On Android run `:app:assembleDebug` and reverse both Metro and listener ports on the selected device. On iOS build from the workspace with dedicated DerivedData. Start app services and Metro with a clean cache.

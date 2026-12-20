@@ -20,7 +20,7 @@ The catalog works without a device. A topic prints Markdown or, with `--json`, r
 | sessions | rnbox | Run Hosted sessions |
 | visual | rnbox | Capture and compare PNGs |
 | debug | @rnbox/client | Trace views to JSX and read diagnostics |
-| network | @rnbox/client | Inspect XHR details |
+| network | @rnbox/client | Inspect XHR details, verify press evidence and read native timing when granted |
 | e2e | @rnbox/test | Assert joint conditions |
 | performance | @rnbox/performance | Compare React profiles |
 

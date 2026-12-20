@@ -183,6 +183,8 @@ A cursor gives a time boundary. A background refresh can cross it too. For an Em
 3. Read `correlation` on that ref. A direct send-to-loadend edge identifies the same XHR attempt. A subsequent React commit can be temporally related even when an unrelated state update caused it. Inspect the form before the action and verify the resulting error or persisted task separately. No commit observation means the recording cannot answer that part.
 4. Check for pending, partial, unavailable, interrupted or denied sections and inspect their reasons. Read pending details again within the recording's lifetime. Keep gaps visible. A forbidden or unverified intermediate route can leave only the initial authorized send. An empty filtered page with loss cannot establish absence.
 
+The press reply can arrive while the handler is still pending. If `handlerDelivered` is `unknown`, keep the original action ID and wait for evidence on the same recording. Check the effect before deciding whether another action is appropriate. A failed exchange and a successful retry can belong to one XHR. Use an independent server record to count accepted writes.
+
 ### Where did the time go?
 
 Start with the XHR duration. Select `transport` for a breakdown when the bound Debug target advertises the relevant measures. Inspect the source, clock, endpoints, quality and unit on each interval. Do not subtract native timestamps from JS timestamps.
