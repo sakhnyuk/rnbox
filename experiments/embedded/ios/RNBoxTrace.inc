@@ -70,7 +70,7 @@ static NSDictionary *traceInput(NSString *text) {
   __weak id network;
   __weak id handler;
   __weak NSURLSession *session;
-  NSMapTable *pairs;
+  NSMutableArray *pairs;
   NSMutableDictionary *attempts;
   NSMutableSet *seen;
   uint64_t last;
@@ -251,8 +251,7 @@ static void detachTrace(RNBoxScene *scene) {
   if (http) {
     attempts = [NSMutableDictionary new];
     seen = [NSMutableSet new];
-    pairs = [NSMapTable mapTableWithKeyOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
-                                 valueOptions:NSPointerFunctionsStrongMemory];
+    pairs = [NSMutableArray new];
   }
 #endif
   correlation = press;
