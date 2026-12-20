@@ -176,7 +176,21 @@ for (const mode of ['SIGINT', 'closed pipe', 'loss']) {
       assert.equal(first.result.row.status, 422);
       assert(first.result.cursor);
       if (mode === 'SIGINT') {
-        assert((await cli(root, ['press', '--test-id', 'save'])).ok);
+        // The bridge accepts one request at a time. A watch poll can win
+        // the slot before the CLI dispatches the press. Never retry an unknown write.
+        for (let attempt = 1; ; attempt++) {
+          const run = await child(root, [bin, 'press', '--test-id', 'save', '--json']);
+          assert.equal(run.err, '');
+          const result = JSON.parse(run.out);
+          if (attempt < 3 && run.exit === 1 && result.code === 'BUSY' && result.outcome === 'rejected') {
+            assert.equal(state.presses, 0);
+            continue;
+          }
+          assert.equal(run.exit, 0, result.code);
+          assert.equal(result.ok, true);
+          break;
+        }
+        assert.equal(state.presses, 1);
         proc.kill('SIGINT');
       } else {
         state.lost = 1;
