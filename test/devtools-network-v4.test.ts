@@ -231,3 +231,93 @@ test('press cancellation, expiry, replay, wrong listener and nesting preserve ap
     assert.deepEqual(matched,[]);
   }
 });
+
+function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport')[] = ['transport']) {
+  const s = stub(os);
+  const f = traceFixture(os,extensions);
+  const timers = new Map<number, Function>();
+  let serial = 0, handlers: any;
+  const route = f.hello.policy.networkInspector.routes[0]!;
+  const url = route.origin + route.path;
+  let id = s.f.confirm.rid - 1;
+  const callbacks: Function[] = [];
+  class XHR extends EventTarget {
+    readyState = 0;
+    status = 200;
+    responseType = 'text';
+    responseURL = url;
+    response = '{"id":1}';
+    getResponseHeader() { return 'application/json'; }
+    setRequestHeader(_k:string, _v:string) {}
+    open(_m:string, _url:string) { this.readyState = 1; }
+    send(_data:string) {
+      const hooks = global.__RNBoxDevTools.trace;
+      const token = hooks.begin(this);
+      const cb = hooks.callback(this,token,() => {});
+      callbacks.push(cb);
+      if (os === 'android') hooks.forward(cb,id)?.('PATCH',url,id,[],{},'text',false,0,true);
+      cb(id++);
+    }
+    finish(rid:number) {
+      global.__RNBoxDevTools.trace.complete(this,rid);
+      this.dispatchEvent(new Event('loadend'));
+    }
+  }
+  const global: any = { XMLHttpRequest:XHR, performance:{ now:s.clock },
+    __REACT_DEVTOOLS_GLOBAL_HOOK__:{ onCommitFiberRoot() {} },
+    setTimeout(fn:Function) { timers.set(++serial,fn); return serial; },
+    clearTimeout(n:number) { timers.delete(n); } };
+  const get = (name:string) => load('../../src/devtools/' + name + '.cjs');
+  const bridge = Object.assign(s.bridge, {version:4, policy:f.hello.policy, platform:os, runtime:f.hello.runtime});
+  const original = bridge.traceV4;
+  bridge.traceV4 = text => {
+    const q = JSON.parse(text);
+    if (q.op === 'activate') s.api.bindTrace = global.__RNBoxDevTools.bindTrace;
+    if (q.op === 'drain') {
+      s.calls.push(q);
+      return JSON.stringify([{ ...s.f.complete,...f.scope }]);
+    }
+    return original(text);
+  };
+  get('runtime')(global, get('fiber'), null, get('events'), { version:4, platform:os, policy:f.hello.policy },
+    ...['policy','body','history','inspector','wire','stack','v4','v4-wire','correlation'].map(n => get('network-'+n)));
+  const api = global.__RNBoxDevTools;
+  api.observe();
+  for (const site of ['setup','hmr','renderer','press','dom','synthetic','refresh','react']) api.trace.site(site);
+  api.trace.site('xhr',XHR);
+  api.trace.site('network', { sendRequest() {} });
+  api.connect(bridge,(value:any) => { handlers = value; });
+  const command = (q:any) => {
+    assert(handlers.wire.valid(q));
+    const r = handlers.network.command(q);
+    assert(handlers.wire.safe(q,r));
+    return r;
+  };
+  const send = (xhr = new XHR(), path = url) => {
+    xhr.open('PATCH',path);
+    xhr.setRequestHeader('content-type','application/json');
+    xhr.send('{"important":true}');
+    return xhr;
+  };
+  const read = (rowId = 1) => command({ ...f.get.command,rowId });
+  return { s, f, api, command, send, read, timers, callbacks, handlers, global };
+}
+
+for (const os of ['android','ios'] as const) test('verified terminal updates the original row, '+os, () => {
+  const {s,f,command,send,read,handlers,timers} = runtime(os);
+  send();
+  assert.equal(s.calls.length,0);
+  command(f.start.command);
+  const xhr = send();
+  const before = read();
+  assert.equal(before.sections.transport.state,'pending');
+  s.tick(5);
+  xhr.finish(s.f.confirm.rid);
+  const after = read();
+  assert.equal(after.row.startSeq,before.row.startSeq);
+  assert(after.row.seq > before.row.seq);
+  assert.deepEqual(after.sections.transport,f.transport);
+  assert.equal(s.calls.filter(Array.isArray).length,os === 'android' ? 1 : 0);
+  handlers.network.disconnect();
+  assert.equal(timers.size,0);
+});

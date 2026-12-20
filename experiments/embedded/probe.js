@@ -28,7 +28,9 @@ const fail = (code) => {
 };
 const legacy = bridge && bridge.version === undefined && Platform.OS === 'android';
 const hooks = () => globalThis.__RNBoxEmbeddedHandlers;
-const v3 = bridge?.version === 3;
+const v4 = bridge?.version === 4;
+const v3 = bridge?.version === 3 || v4;
+const press = v4 && hooks()?.takePress?.();
 const inspector = v3 ? hooks()?.inspector : undefined;
 const inspectorErrors = ['INVALID_REQUEST', 'UNSUPPORTED', 'UNAVAILABLE', 'SESSION_BUSY', 'STALE_REF',
   'STALE_CURSOR', 'SECURE', 'NOT_FOUND', 'EVICTED', 'EXPIRED', 'TOO_LARGE', 'BAD_RESPONSE'];
@@ -47,7 +49,13 @@ function ready(op) {
   }
 }
 
-function valid(q) {
+function validTicket(t, id, ms) {
+  return fields(t, ['captureId', 'generation', 'actionId', 'nonce', 'remainingMs']) &&
+    isUUID(t.captureId) && isUUID(t.actionId) && isUUID(t.nonce) &&
+    new Set([t.captureId, t.actionId, t.nonce]).size === 3 && t.nonce !== id && t.actionId !== id &&
+    Number.isSafeInteger(t.generation) && t.generation > 0 && positive(t.remainingMs) && t.remainingMs <= ms;
+}
+function valid(q, id, ms) {
   if (!q || typeof q !== 'object') return false;
   const { op, ref } = q;
   if (op === 'networkInspector') return inspector?.valid(q) === true;
@@ -65,7 +73,8 @@ function valid(q) {
   if (op === 'react' && ref === undefined) return fields(q, ['op']);
   return (
     ['press', 'fill', 'owners', 'react'].includes(op) &&
-    fields(q, op === 'fill' ? ['op', 'ref', 'value'] : ['op', 'ref']) &&
+    fields(q, op === 'fill' ? ['op', 'ref', 'value'] : v4 && op === 'press' ? ['op','ref','ticket'] : ['op','ref']) &&
+    (q.ticket === undefined || validTicket(q.ticket,id,ms)) &&
     (op !== 'fill' || (typeof q.value === 'string' && q.value.length <= 2048)) &&
     fields(ref, legacy ? ['runtime', 'element', 'testID', 'tag'] : ['runtime', 'root', 'element', 'testID', 'tag']) &&
     isUUID(ref.runtime) &&
@@ -246,10 +255,23 @@ async function execute(q, id, ms) {
   }
   let tag;
   if (ref) {
-    const result = await bridge.execute(op, JSON.stringify(ref), value ?? '');
+    const armed = q.ticket && press?.(q.ticket, ref);
+    if (q.ticket && !armed) fail('STALE_REF');
+    let result;
+    try {
+      result = await bridge.execute(op, JSON.stringify(ref), armed?.value ?? value ?? '');
+    } catch (error) {
+      armed?.settle(false);
+      throw error;
+    }
     if (op === 'press' || op === 'fill') {
       if (legacy) return result;
       const { method, handlerDelivered, changeObserved, nativeConfirmed } = JSON.parse(result);
+      if (armed) {
+        const delivered = armed.settle(method === 'native');
+        return { method, handlerDelivered: delivered ? 'yes' : handlerDelivered, changeObserved, nativeConfirmed,
+          actionId: q.ticket.actionId };
+      }
       return { method, handlerDelivered, changeObserved, nativeConfirmed };
     }
     if (!positive(result) || result !== ref.tag) fail('STALE_REF');
@@ -305,7 +327,8 @@ function connect() {
     headers: { Origin: 'rnbox://embedded', Authorization: 'Bearer ' + bridge.token },
   });
   const liveInspector = () => !!inspector && hooks()?.inspector === inspector && ready('networkInspector');
-  let announced = false, closed = false;
+  let announced = false, closed = false, extensions;
+  const readiness = () => v4 && liveInspector() ? hooks().extensions?.() : undefined;
   let caps,
     checking = false,
     retry;
@@ -321,7 +344,7 @@ function connect() {
     if (socket.readyState !== WebSocket.OPEN) return;
     if (!busy) {
       const next = await available(caps);
-      if ((next.join() !== caps.join() || announced !== liveInspector()) && !busy) return socket.close();
+      if ((next.join() !== caps.join() || announced !== liveInspector() || JSON.stringify(extensions) !== JSON.stringify(readiness())) && !busy) return socket.close();
     }
     if (socket.readyState === WebSocket.OPEN) retry = setTimeout(refresh, 1500);
   }
@@ -348,11 +371,12 @@ function connect() {
       if (legacy) return send({ ...base, version: 1 });
       if (closed) return;
       announced = caps.includes('network') && liveInspector();
+      extensions = readiness();
       send({
         ...base,
         version: bridge.version,
         ...(announced && { networkInspector: {
-          policy: bridge.policy.networkInspector.name, fields: inspector.fields,
+          policy: bridge.policy.networkInspector.name, fields: inspector.fields, ...(v4 && { extensions }),
         } }),
         installationId: bridge.installationId,
         policy: bridge.policy,
@@ -369,9 +393,11 @@ function connect() {
     const reject = (code, outcome = 'rejected') => send({ id, ok: false, code, ...(!legacy && { outcome }) });
     const details = q?.op === 'networkInspector';
     if (details && !announced) return reject('UNSUPPORTED');
-    if ((!legacy && !fields(body, ['command', 'timeoutMs'])) || !positive(ms) || ms > 120000 || !valid(q))
+    if ((!legacy && !fields(body, ['command', 'timeoutMs'])) || !positive(ms) || ms > 120000 || !valid(q,id,ms))
       return reject(legacy ? 'UNSUPPORTED' : 'INVALID_REQUEST');
     if (details ? !liveInspector() : !caps.includes(q.op)) return reject('UNSUPPORTED');
+    if (q.ticket && (!announced || !extensions?.correlation?.ready || !liveInspector() ||
+        !caps.includes('react') || !caps.includes('inspect'))) return reject('UNSUPPORTED');
     if (busy) return reject('BUSY');
     busy = true;
     try {

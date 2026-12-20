@@ -45,6 +45,15 @@ module.exports = function createHistory(bytes, cancel, fail) {
       cancel(oldest.key);
     }
   }
+  // Commit observations are read with the detail. They do not generate
+  // request transitions, but still consume the serialized retention budget.
+  function reweigh(record) {
+    if (records.get(record.key) !== record) return;
+    used -= record.bytes;
+    record.bytes = size(record.row) + size(record.sections);
+    used += record.bytes;
+    trim();
+  }
   function save(record, fields) {
     if (records.get(record.key) !== record) return;
     const row = { ...record.row, ...fields, seq: ++seq };
@@ -129,5 +138,5 @@ module.exports = function createHistory(bytes, cancel, fail) {
     pending.clear();
     changes.length = evictedStarts.length = used = 0;
   }
-  return { take, reserve, add, find: key => records.get(key), save, page, get, stop, clear };
+  return { take, reserve, add, find: key => records.get(key), save, reweigh, page, get, stop, clear };
 };
