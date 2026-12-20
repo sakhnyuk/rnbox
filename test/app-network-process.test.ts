@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test, { type TestContext } from 'node:test';
 import { WebSocket } from 'ws';
-import { inspectorRequest, type InspectorCommand } from '@rnbox/client/embedded';
+import { inspectorRequest, inspectorRequestV4, type InspectorCommandV4 } from '@rnbox/client/embedded';
 import { bind } from '../src/app/index.js';
-import { key, readConnection } from '../src/app/registry.js';
+import { installationDirectory, key, readConnection } from '../src/app/registry.js';
 import { startListener } from '../src/embedded-cli/index.js';
 import { bin, child, cli, environment, hosted, install } from './emb-cli-fixture.js';
+import { traceFixture } from './emb-contract-trace-fixture.js';
 import { networkFixture } from './emb-contract-network-fixture.js';
 import { exampleResults } from './embedded-fixture.js';
 import { project } from './fixture.js';
@@ -20,15 +21,23 @@ const start = ['start', '--capture', 'details', '--policy', 'relay'];
 const clear = ['clear', '--details'];
 
 // Real processes and transports, synthetic responses at the authenticated probe boundary.
-async function setup(t: TestContext) {
+async function setup(t: TestContext, tracePlatform?: 'android' | 'ios') {
   const { root, home } = environment(t);
-  const { item, dir } = await install(t, root);
+  const { item, dir } = await install(t, root, tracePlatform);
   const targetId = item.installationId;
-  const { config, hello, exchanges, ready, counters } = networkFixture('android', root);
+  const legacy = networkFixture(item.platform, root);
+  const { exchanges, ready, counters } = legacy;
+  const trace = tracePlatform && traceFixture(tracePlatform, undefined, root);
+  const { config, hello } = trace || legacy;
   const policy = config.installation.policy;
-  policy.capabilities.push('inspect', 'press');
+  if (!trace) policy.capabilities.push('inspect', 'press');
   const installation = { ...config.installation, installationId: targetId };
   writeFileSync(join(dir, 'installation.json'), JSON.stringify(installation));
+  if (trace) {
+    const parent = installationDirectory(home, installation);
+    mkdirSync(parent, { mode: 0o700 });
+    renameSync(dir, join(parent, targetId));
+  }
   await startListener(installation);
   const { port, token, serverToken } = readConnection(targetId);
   const socket = new WebSocket('ws://127.0.0.1:' + port + '/embedded', {
@@ -36,10 +45,10 @@ async function setup(t: TestContext) {
   });
   t.after(() => socket.terminate());
   const [first] = await once(socket, 'message');
-  assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 3 });
+  assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: config.version });
   socket.send(JSON.stringify({ ...hello, installationId: targetId, capabilities: policy.capabilities }));
-  const calls: InspectorCommand[] = [];
-  const state = { active: true, lost: 0, ignoreClear: false, visible: false, presses: 0, rejectNextPoll: false,
+  const calls: InspectorCommandV4[] = [];
+  const state = { pending: false, hidden: false, inject: false, active: true, lost: 0, ignoreClear: false, visible: false, presses: 0, rejectNextPoll: false,
     hold: undefined as PromiseWithResolvers<void> | undefined };
   const results = exampleResults();
   results.inspect.nodes[0]!.testID = 'save';
@@ -50,14 +59,21 @@ async function setup(t: TestContext) {
     if (frame.command.op === 'press') {
       state.visible = true;
       state.presses++;
+      if (trace && frame.command.ticket) {
+        const node = trace.correlation.nodes[0]!;
+        assert(node.kind === 'action');
+        node.actionId = frame.command.ticket.actionId;
+        return reply({ ...results.press, actionId: node.actionId });
+      }
       return reply(results.press);
     }
     if (frame.command.op === 'inspect') return reply(results.inspect);
     if (frame.command.op === 'network') return reply(results.network);
-    const { command } = inspectorRequest.parse(frame);
+    const { command } = (trace ? inspectorRequestV4 : inspectorRequest).parse(frame);
     calls.push(command);
     const { captureId, generation, action } = command;
     const scope = { action, captureId, generation };
+    const row = state.hidden ? { ...ready, url: undefined, request: { state: 'denied' }, response: { state: 'denied' } } : ready;
     if (command.action === 'list') {
       const { mode, after } = command;
       if (mode === 'changes' && state.rejectNextPoll) {
@@ -66,7 +82,7 @@ async function setup(t: TestContext) {
       }
       const through = state.visible ? ready.seq : 0;
       const position = mode === 'snapshot' ? ready.startSeq : ready.seq;
-      const rows = state.visible && mode !== 'head' && after < position ? [ready] : [];
+      const rows = state.visible && mode !== 'head' && after < position ? [row] : [];
       const page = { ...scope, mode, through, next: through, hasMore: false, active: state.active,
         rows, ...counters, lost: state.lost };
       if (state.hold) {
@@ -85,8 +101,12 @@ async function setup(t: TestContext) {
         const body = full.sections[section]!.body!.filter(field => field.pointer === select);
         return reply({ ...scope, row: ready, sections: { [section]: { body } } });
       }
-      if (selection.include) return reply({ ...scope, row: ready, sections:
-        Object.fromEntries(selection.include.map(k => [k, full.sections[k]])) });
+      if (selection.include) {
+        const sections = { ...full.sections, correlation: trace?.correlation,
+          transport: state.pending ? { state: 'pending', dropped: 0 } : trace?.transport };
+        return reply({ ...scope, row, sections: state.hidden && !state.inject ? {} :
+          Object.fromEntries(selection.include.map(k => [k, sections[k]])) });
+      }
       return reply({ ...exchanges.preview.response.result, ...scope });
     }
     if (action === 'clear' && state.ignoreClear) return;
@@ -316,4 +336,64 @@ test('a press waits for the in-flight inspector read before inspect and dispatch
   assert(action.ok);
   assert.equal(state.presses, 1);
   await command(clear);
+});
+
+for (const platform of ['android', 'ios'] as const) {
+  test(platform + ' v4 CLI and SDK share action evidence, metrics and one request across processes', async t => {
+    const { root, state, calls, command } = await setup(t, platform);
+    const status = (await cli(root, ['status'])).result;
+    assert.equal(status.bridgeVersion, 4);
+    assert(status.networkInspector.extensions.correlation.ready);
+    const { cursor } = (await command([...start, '--extensions', 'correlation,transport'])).result;
+    const action = (await cli(root, ['press', '--test-id', 'save'])).result;
+    assert.equal(action.handlerDelivered, 'unknown');
+    assert(action.actionId);
+    const filter = ['--action', action.actionId, '--since', cursor];
+    const { ref } = (await command(['wait', ...filter, '--method', 'PATCH'])).result;
+    const args = ['get', ref, '--timing', '--correlation', '--transport'];
+    const details = (await command(args)).result;
+    const sdk = await child(root, ['--input-type=module', '-e', `
+      import { connect } from '${new URL('../src/index.js', import.meta.url).href}';
+      const app = await connect();
+      try {
+        console.log(JSON.stringify(await app.networkInspector.get(process.argv[1], {
+          include: ['timing', 'correlation', 'transport']
+        })));
+      } finally { await app.close(); }
+    `, ref]);
+    assert.equal(sdk.exit, 0);
+    assert.deepEqual(details, JSON.parse(sdk.out));
+    assert.equal(details.sections.correlation.nodes[0].actionId, action.actionId);
+    const source = platform === 'android' ? 'okhttp' : 'urlSession';
+    assert.equal(details.sections.transport.transactions[0].metrics[0].source, source);
+    const text = await child(root, [bin, 'network', ...args]);
+    for (const value of [source, 'proxy', 'synchronousHandler', 'temporal', 'contextLost', 'observedThroughMs'])
+      assert(text.out.includes(value));
+    const page = (await command(['list', ...filter])).result;
+    assert(!JSON.stringify(page).includes(action.actionId));
+    assert.equal(page.rows[0].ref, ref);
+    assert.deepEqual((await command(['list', '--action', randomUUID()])).result.rows, []);
+    assert.equal((await command(['waterfall', ...filter])).result.rows.length, 1);
+    assert(!('correlation' in (await command(['get', ref])).result.sections));
+    state.pending = true;
+    const pending = (await command(['get', ref, '--transport', '--timeout-ms', '350'])).result;
+    assert.equal(pending.sections.transport.state, 'pending');
+    state.pending = false;
+    await command(['stop']);
+    assert.equal((await command(['watch', ...filter])).result.row.ref, ref);
+    state.hidden = true;
+    assert.deepEqual((await command(['get', ref, '--transport'])).result.sections, {});
+    assert.deepEqual((await command(['list', ...filter])).result.rows, []);
+    state.inject = true;
+    assert.equal((await command(['get', ref, '--transport'], 1)).code, 'BAD_RESPONSE');
+    assert.equal(state.presses, 1);
+    assert.equal(calls.filter(c => c.action === 'start').length, 1);
+    await command(clear);
+  });
+}
+
+test('v3 refuses an extension request without starting or downgrading', async t => {
+  const { calls, command } = await setup(t);
+  assert.equal((await command([...start, '--extensions', 'transport'], 1)).code, 'UNSUPPORTED');
+  assert.deepEqual(calls, []);
 });

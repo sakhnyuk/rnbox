@@ -104,3 +104,24 @@ test('inspector passes filters to SDK and preserves DTO values while escaping te
   assert.equal(JSON.parse(await run(['get', 'ref'], true)).result.sections.request.preview[0].value, value);
   assert.match(await run(['get', 'ref'], false), /\\u001b/);
 });
+
+test('v4 routes each extension and action filter only to the matching SDK option', async () => {
+  const { parse } = await import('../src/app-cli/parse.js');
+  const actionId = randomUUID();
+  const options = (...args: string[]) => {
+    const request = parse(['network', ...args]);
+    assert(request?.op === 'networkInspector' && 'options' in request);
+    return request.options;
+  };
+  assert.deepEqual(Reflect.get(options(...start.slice(1), '--extensions', 'transport,correlation'), 'extensions'), ['transport', 'correlation']);
+  assert.deepEqual(options('get', 'ref', '--correlation', '--transport'), { include: ['correlation', 'transport'] });
+  for (const verb of ['list', 'wait', 'watch', 'waterfall']) {
+    assert.equal(Reflect.get(options(verb, '--action', actionId), 'actionId'), actionId);
+  }
+  for (const args of [
+    ['list', '--action', 'bad'], ['wait', '--extensions', 'correlation'], ['get', 'ref', '--action', actionId],
+    ['list', '--transport'], ['get', 'ref', '--correlation', '--select', '/x'],
+    ['get', 'ref', '--transport', '--transport'], ['unknown', '--action', actionId],
+    ...['', 'unknown', 'transport,', 'transport,transport'].map(raw => [...start.slice(1), '--extensions', raw]),
+  ]) assert.throws(() => parse(['network', ...args]), { code: 'INVALID_OPTIONS' });
+});

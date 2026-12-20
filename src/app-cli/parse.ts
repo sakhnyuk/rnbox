@@ -1,11 +1,12 @@
 import { parseArgs } from 'node:util';
-import { AppError, condition, networkFilters, networkLimits, networkSelection, networkStart, operation, pageOptions, selector } from '@rnbox/client';
+import { AppError, condition, networkFiltersV4, networkLimits, networkSelectionV4, networkStartV4,
+  operation, pageOptions, selector } from '@rnbox/client';
 import { networkOptions, profileOptions } from '@rnbox/client/devtools';
 import { z } from 'zod';
 
 // Include the value-taking options of the legacy parser. Values may themselves be verbs.
-const inspectorStrings = ['capture', 'policy', 'duration-ms', 'limit', 'method', 'status', 'url', 'slower-than', 'select'];
-const inspectorFlags = ['failed', 'pending', 'payload', 'response', 'headers', 'initiator', 'timing', 'details'];
+const inspectorStrings = ['capture', 'policy', 'duration-ms', 'limit', 'method', 'status', 'url', 'slower-than', 'select', 'extensions', 'action'];
+const inspectorFlags = ['failed', 'pending', 'payload', 'response', 'headers', 'initiator', 'timing', 'correlation', 'transport', 'details'];
 const strings = [
   ...inspectorStrings,
   'project', 'platform', 'host', 'device', 'session', 'target', 'host-run-id', 'session-id', 'generation',
@@ -98,28 +99,32 @@ export function parse(args: string[]) {
     }
     switch (action) {
       case 'start': {
-        allow('capture', 'policy', 'duration-ms');
-        const options = valid(networkStart, {
+        allow('capture', 'policy', 'duration-ms', 'extensions');
+        const extensions = text('extensions')?.split(',');
+        const options = valid(networkStartV4, {
+          ...(extensions && { extensions }),
           capture: text('capture'), policy: text('policy'), durationMs: numeric('duration-ms'),
         });
         return { ...base, action, options } as const;
       }
       case 'get': {
-        const fields = ['payload', 'response', 'headers', 'initiator', 'timing'];
+        const fields = ['payload', 'response', 'headers', 'initiator', 'timing', 'correlation', 'transport'];
         allow(...fields, 'select');
         const ref = positionals[2];
         if (!ref || networkOptions.mode.safeParse(ref).success) invalid();
         const include = fields.filter(k => values[k]).map(k => k === 'payload' ? 'request' : k);
         const select = text('select');
         if (select !== undefined && include.length !== 1) invalid();
-        const options = valid(networkSelection, select !== undefined ? { section: include[0], select }
+        const options = valid(networkSelectionV4, select !== undefined ? { section: include[0], select }
           : include.length ? { include } : {});
         return { ...base, action, options, ref } as const;
       }
       case 'list': case 'watch': case 'wait': case 'waterfall': {
-        allow('since', 'method', 'url', 'failed', 'pending', 'slower-than', 'status', ...(action === 'list' ? ['limit'] : []));
+        allow('since', 'action', 'method', 'url', 'failed', 'pending', 'slower-than', 'status', ...(action === 'list' ? ['limit'] : []));
         const status = text('status');
-        const filters = valid(networkFilters, {
+        const actionId = text('action');
+        const filters = valid(networkFiltersV4, {
+          ...(actionId !== undefined && { actionId }),
           status: status && /^\d{3}$/.test(status) ? Number(status) : status,
           method: text('method'), url: text('url'), failed: values.failed, pending: values.pending,
           slowerThanMs: numeric('slower-than', true),
