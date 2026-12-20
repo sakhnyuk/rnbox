@@ -32,7 +32,7 @@ function pack(cwd: string, destination?: string): Archive[] {
           assert(list.includes(file), file);
         }
       }
-      for (const part of ['body', 'history', 'inspector', 'policy', 'stack', 'wire']) {
+      for (const part of ['body', 'history', 'inspector', 'policy', 'stack', 'v4', 'wire']) {
         const file = 'src/devtools/network-' + part + '.cjs';
         assert(list.includes(file), file);
       }
@@ -49,7 +49,7 @@ function pack(cwd: string, destination?: string): Archive[] {
       assert(list.includes('dist/index.js') && list.includes('dist/index.d.ts'));
       if (pkg.name === '@rnbox/client') {
         assert(list.includes('skills/network.md'));
-        for (const name of ['network', 'network-client', 'network-policy', 'network-session', 'network-wire']) {
+        for (const name of ['network', 'network-client', 'network-policy', 'network-session', 'network-trace', 'network-wire']) {
           for (const ext of ['.js', '.d.ts']) {
             const file = 'dist/' + name + ext;
             assert(list.includes(file), file);
@@ -163,12 +163,21 @@ test('private tarballs exclude unrelated files and work together outside the wor
   const check = join(project, 'check.ts');
   put(check, `
     import { Client, connect, type AppClient, type NetworkInspector } from 'rnbox';
+    import type { Correlation, NetworkExtension, Transport } from 'rnbox';
     import { AppError } from '@rnbox/client';
     import { createTest } from '@rnbox/test';
     import { measure } from '@rnbox/performance';
     const open: () => Promise<AppClient> = connect;
     const inspector = async (): Promise<NetworkInspector> => (await connect()).networkInspector;
-    if (![Client, open, inspector, AppError, createTest, measure].every(x => typeof x === 'function')) throw Error();
+    async function evidence(net: NetworkInspector, ref: string, actionId: string) {
+      const include: NetworkExtension[] = ['correlation', 'transport'];
+      const page = await net.list({ actionId });
+      const { sections } = await net.get(ref, { include });
+      const correlation: Correlation | undefined = sections.correlation;
+      const transport: Transport | undefined = sections.transport;
+      return { page, correlation, transport };
+    }
+    if (![Client, open, inspector, evidence, AppError, createTest, measure].every(x => typeof x === 'function')) throw Error();
   `);
   execFileSync(process.execPath, [check], { cwd: project, env });
   execFileSync(join(source, 'node_modules/.bin/tsc'), [
