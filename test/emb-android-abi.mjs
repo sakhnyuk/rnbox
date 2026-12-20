@@ -72,9 +72,11 @@ try {
     public class RNBoxConnection {
       public static final RNBoxConnection INSTANCE = new RNBoxConnection();
       public Map<String,Object> getPolicy(){
-        var rule = Map.of("origin","https://example.org","methods",List.of("GET"),"path","/tasks/:id",
+        var rule = Map.of("origin","https://example.org","methods",List.of("GET","PATCH"),"path","/tasks/:id",
           "extensions",List.of("transport"),"request",Map.of("pointers",List.of()),"response",Map.of("pointers",List.of("/id")));
-        return Map.of("networkInspector",Map.of("routes",List.of(rule)));
+        var other = new HashMap<String,Object>(rule);
+        other.put("path","/other/:id");
+        return Map.of("networkInspector",Map.of("routes",List.of(rule,other)));
       }
     }`);
   add('com.facebook.react.modules.network', 'NetworkingModule', `
@@ -84,6 +86,18 @@ try {
     public class NetworkingModule implements NativeModule {
       public static final int rnboxTraceABI = 1;
       public int calls, callbacks, factories, status = 200;
+      public int acquired, released;
+      public String mode = "";
+      public Connection connection;
+      public Protocol protocol = Protocol.HTTP_2;
+      public static class Link implements Connection {
+        public boolean equals(Object x){return x instanceof Link;}
+        public int hashCode(){return 1;}
+        public Route route(){throw new AssertionError();}
+        public java.net.Socket socket(){throw new AssertionError();}
+        public Handshake handshake(){throw new AssertionError();}
+        public Protocol protocol(){throw new AssertionError();}
+      }
       public boolean fail;
       public ReadableMap body;
       public ReadableArray headers;
@@ -91,29 +105,66 @@ try {
       final OkHttpClient client = new OkHttpClient.Builder().eventListenerFactory(call -> {
         factories++;
         return listener = new okhttp3.EventListener() {
+          public void connectionAcquired(Call c, Connection link){assert link == connection; acquired++;}
+          public void connectionReleased(Call c, Connection link){assert link == connection || mode.equals("wrong"); released++;}
           public void callEnd(Call c) {callbacks++; if(fail)throw new IllegalStateException("client exception");}
         };
       }).build();
       public void sendRequest(String method, String url, double id, ReadableArray h, ReadableMap d,
                               String type, boolean incremental, double timeout, boolean credentials) {
         calls++;
-        assert method.equals("GET") && headers == h && body == d && type.equals("text");
+        assert (method.equals("GET") || method.equals("PATCH")) && headers == h && body == d && type.equals("text");
         assert !incremental && credentials && timeout == 735;
-        sendRequestInternalReal(url, (int) id, d);
+        sendRequestInternalReal(method, url, (int) id, d);
       }
-      private void sendRequestInternalReal(String url, int id, ReadableMap data) {
-        Request req = new Request.Builder().url(url).tag(id).build();
+      private void sendRequestInternalReal(String method, String url, int id, ReadableMap data) {
+        RequestBody payload = method.equals("PATCH") ? RequestBody.create(new byte[]{1}, null) : null;
+        Request req = new Request.Builder().url(url).method(method,payload).tag(id).build();
         Call c = RNBoxNetwork.newCall(client, req, this, id, data);
         // Drive the actual listener created by OkHttp without executing a request.
         var l = ((okhttp3.internal.connection.RealCall)c).getEventListener$okhttp();
-        l.callStart(c);
+        var response = new Response.Builder().code(status).protocol(protocol).message("").request(req).build();
+        if(!mode.equals("noStart")) l.callStart(c);
+        if(mode.equals("conditional")) l.cacheConditionalHit(c,response);
+        l.cacheMiss(c);
+        if(mode.equals("setup") || mode.equals("retry")){
+          var address = java.net.InetSocketAddress.createUnresolved("example.org",443);
+          var proxy = java.net.Proxy.NO_PROXY;
+          l.proxySelectStart(c,req.url());
+          l.proxySelectEnd(c,req.url(),java.util.List.of(proxy));
+          l.dnsStart(c,"example.org");
+          l.dnsEnd(c,"example.org",java.util.List.of());
+          if(mode.equals("retry")){
+            l.connectStart(c,address,proxy);
+            l.connectFailed(c,address,proxy,null,new java.io.IOException());
+          }
+          l.connectStart(c,address,proxy);
+          l.secureConnectStart(c);
+          l.secureConnectEnd(c,null);
+          l.connectEnd(c,address,proxy,protocol);
+        }
+        if(connection!=null && !mode.equals("noAcquire")) l.connectionAcquired(c,connection);
+        if(mode.equals("duplicate")) l.connectionAcquired(c,connection);
+        if(mode.equals("early")) l.connectionReleased(c,connection);
+        if(mode.equals("exchange")){
+          l.requestHeadersStart(c);
+          l.requestHeadersEnd(c,req);
+          l.requestFailed(c,new java.io.IOException());
+        }
         l.requestHeadersStart(c);
         l.requestHeadersEnd(c,req);
+        if(payload!=null && !mode.equals("noSend")){l.requestBodyStart(c); l.requestBodyEnd(c,1);}
         l.responseHeadersStart(c);
-        l.responseHeadersEnd(c,new Response.Builder().code(status).protocol(Protocol.HTTP_2).message("").request(req).build());
+        l.responseHeadersEnd(c,response);
         l.responseBodyStart(c);
-        l.responseBodyEnd(c,12);
-        l.callEnd(c);
+        if(!mode.equals("noBody")) l.responseBodyEnd(c,12);
+        if(mode.equals("cache")) l.cacheHit(c,response);
+        if(mode.equals("cancel")) l.canceled(c);
+        if(mode.equals("overflow")) for(int n=0;n<65;n++) l.cacheMiss(c);
+        if(connection!=null && !mode.equals("noRelease") && !mode.equals("early"))
+          l.connectionReleased(c,mode.equals("wrong") ? new Link() : connection);
+        if(mode.equals("doubleRelease")) l.connectionReleased(c,connection);
+        if(mode.equals("failure")) l.callFailed(c,new java.io.IOException()); else l.callEnd(c);
       }
     }`);
   add(namespace, 'Fixture', `
@@ -187,7 +238,7 @@ try {
         assert cmd("renew",fields().put("remainingMs","100")).equals("false");
         assert cmd("renew",fields().put("remainingMs",100).put("extra",1)).equals("false");
         assert cmd("renew",fields().put("generation",2).put("remainingMs",100)).equals("false");
-        assert !signal("open",permit(1).put("routeIndex",1)).equals("true");
+        assert !signal("open",permit(1).put("routeIndex",2)).equals("true");
         String url = "https://example.org/tasks/101";
         for(int i=1; i<=10; i++){
           final int n=i;
@@ -233,12 +284,157 @@ try {
       }
       public static void main(String[] args) throws Exception {new Fixture().run();}
     }`);
+  add(namespace, 'ReuseFixture', `
+    import com.facebook.react.bridge.*;
+    import com.facebook.react.modules.network.NetworkingModule;
+    import java.util.*;
+    import okhttp3.Protocol;
+    import org.json.*;
+    public class ReuseFixture extends Fixture {
+      final NetworkingModule module = context.module;
+      int attempt, route, budget = 5000;
+      String method = "GET";
+      @Override JSONObject permit(int i){return super.permit(i).put("routeIndex",route).put("remainingMs",budget);}
+      int open() {
+        assert signal("open",permit(++attempt)).equals("true");
+        context.flush();
+        return attempt;
+      }
+      void finish(int i) {
+        module.body = new ReadableMap(){};
+        module.headers = new ReadableArray(){};
+        String url = "https://example.org/" + (route==0 ? "tasks/" : "other/") + i;
+        trace.forward(permit(i).toString(),method,url,i,module.headers,module.body,"text",false,735,true);
+        confirm(i,i);
+        context.flush();
+      }
+      void drain(String... expected) {
+        var rows = new JSONArray(cmd("drain",fields()));
+        assert rows.length()==expected.length : rows;
+        for(int i=0;i<rows.length();i++){
+          var row = rows.getJSONObject(i);
+          var section = row.getJSONObject("section");
+          var result = section.getString("state");
+          if(result.equals("ready")){
+            var tx = section.getJSONArray("transactions");
+            result = tx.getJSONObject(0).getString("reuse");
+            for(int j=1;j<tx.length();j++) assert tx.getJSONObject(j).getString("reuse").equals("unknown");
+            if(module.mode.equals("setup")) assert section.getJSONArray("connections").length()==1;
+          }
+          assert result.equals(expected[i]) : module.mode+" expected "+expected[i]+" "+row;
+          System.out.println(row);
+        }
+        empty();
+      }
+      void sample(String expected) {finish(open()); drain(expected);}
+      boolean revoke(int id){return signal("revoke",fields().put("attempt",id)).equals("true");}
+      void check(Protocol protocol) throws Exception {
+        activate();
+        module.connection = new NetworkingModule.Link();
+        module.protocol = protocol;
+        module.mode = "setup";
+        sample("unknown");
+        module.mode = "";
+        int second = open();
+        assert !revoke(second-1);
+        assert signal("open",permit(second-1)).equals("false");
+        finish(second);
+        drain("reused");
+        assert module.acquired==2 && module.released==2 && module.callbacks==2 && module.factories==2;
+        module.connection = new NetworkingModule.Link();
+        sample("unknown");
+        sample("reused");
+        // Clear just the weak witness deterministically, independent of GC.
+        var field = RNBoxV4.class.getDeclaredField("network");
+        field.setAccessible(true);
+        var previous = RNBoxNetwork.class.getDeclaredField("previous");
+        previous.setAccessible(true);
+        ((java.lang.ref.WeakReference<?>)previous.get(field.get(trace))).clear();
+        budget=25;
+        sample("unknown");
+        budget=5000;
+        finish(open());
+        android.os.SystemClock.now+=25;
+        drain("unknown");
+        var held = (java.lang.ref.WeakReference<?>)previous.get(field.get(trace));
+        finish(open());
+        held.clear();
+        drain("unknown");
+        route=1; sample("unknown");
+        route=0; sample("unknown");
+        method="PATCH"; sample("unknown"); sample("reused");
+        module.mode="noSend"; sample("unknown");
+        module.mode=""; sample("unknown");
+        method="GET"; sample("unknown");
+        module.protocol = protocol==Protocol.HTTP_2 ? Protocol.HTTP_1_1 : Protocol.HTTP_2;
+        sample("unknown");
+        module.protocol = protocol;
+        sample("unknown");
+        module.protocol = Protocol.HTTP_1_0;
+        sample("unknown");
+        module.protocol = protocol;
+        sample("unknown");
+        module.mode="setup"; sample("unknown");
+        module.mode=""; sample("reused");
+        for(String mode : List.of("wrong","noStart","noAcquire","duplicate","noRelease","doubleRelease",
+            "early","noBody","failure","retry","exchange","conditional","cache","cancel","overflow")){
+          module.mode=mode;
+          sample(mode.equals("cancel") ? "interrupted" : mode.equals("overflow") ? "partial" : "unknown");
+          module.mode="";
+          sample("unknown");
+        }
+        for(int code : new int[]{401,302,500,304}){
+          module.status=code;
+          sample(code==401 || code==302 ? "denied" : "unknown");
+          module.status=200;
+          sample("unknown");
+        }
+        int first=open(), next=open();
+        finish(next); finish(first);
+        drain("unknown","unknown");
+        sample("unknown");
+        finish(open());
+        finish(open());
+        drain("unknown","unknown");
+        sample("unknown");
+        finish(open());
+        assert revoke(attempt);
+        empty();
+        sample("unknown");
+        module.fail=true;
+        try {finish(open()); throw new AssertionError();} catch(IllegalStateException e){
+          assert e.getMessage().equals("client exception");
+        }
+        module.fail=false;
+        confirm(attempt,attempt);
+        context.flush();
+        empty();
+        assert revoke(attempt);
+        sample("unknown");
+        sample("reused");
+        assert cmd("close",fields()).equals("true");
+        scope.remove("epoch");
+        activate();
+        sample("unknown");
+        trace.invalidate();
+      }
+      public static void main(String[] args) throws Exception {
+        new ReuseFixture().check(Protocol.HTTP_1_1);
+        new ReuseFixture().check(Protocol.HTTP_2);
+      }
+    }`);
   execFileSync('javac', ['-proc:none', '-cp', cp, '-d', dir, ...files], { stdio: 'inherit' });
   const lines = execFileSync('java', ['-ea', '-cp', cp, namespace + '.Fixture'], { encoding: 'utf8' });
   const records = lines.trim().split('\n').map(line => nativeComplete.parse(JSON.parse(line)));
   assert.deepEqual(records.map(r => r.section.state), ['ready', 'ready', 'denied']);
   assert.deepEqual(records.map(r => r.attempt), [1, 2, 3]);
   assert.ok(records[0].section.transactions[0].metrics.some(m => m.counter === 'responseBodyEnd' && m.bytes === 12));
+  const reuse = execFileSync('java', ['-ea', '-cp', cp, namespace + '.ReuseFixture'], { encoding: 'utf8' });
+  const rows = reuse.trim().split('\n').map(line => nativeComplete.parse(JSON.parse(line)));
+  const reused = rows.flatMap(r => r.section.transactions ?? []).filter(tx => tx.reuse === 'reused');
+  for (const protocol of ['http1', 'http2']) assert.equal(reused.filter(tx => tx.protocol === protocol).length, 5);
+  for (const tx of reused) assert.deepEqual(tx.connectionOrdinals, []);
+  console.log('Android reuse controls passed', rows.length, 'rows,', reused.length, 'reused');
   // Load the real press helper in a fresh JVM, substituting the view and
   // ticket predicate. An invalid ticket must never become an ordinary click.
   files.length = 0;
