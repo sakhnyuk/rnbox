@@ -39,6 +39,8 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
   socket.send(JSON.stringify({ ...hello, installationId: item.installationId }));
   const state = {
     onTicket: undefined as (() => void) | undefined,
+    holdPress: undefined as ((release: () => void) => void) | undefined,
+    holdList: undefined as ((release: () => void) => void) | undefined,
     tickets: [] as ActionTicket[], presses: 0, pending: false, gets: 0, lost: 0, evict: false,
     forged: false, ignorePress: false, ignoreStart: false, active: true, sends: 0, hide: false,
   };
@@ -57,7 +59,8 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
         const node = correlation.nodes[0]!;
         assert(node.kind === 'action');
         node.actionId = q.ticket.actionId;
-        return reply({ ...results.press, actionId: state.forged ? randomUUID() : node.actionId });
+        const respond = () => reply({ ...results.press, actionId: state.forged ? randomUUID() : node.actionId });
+        return state.holdPress ? state.holdPress(respond) : respond();
       }
       return reply(results.press);
     }
@@ -76,8 +79,9 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
       const rows = q.mode === 'head' || state.hide ? [] : snapshots.filter(r =>
         (q.mode === 'snapshot' ? r.startSeq : r.seq) > q.after).slice(0, q.limit);
       const next = rows.at(-1)?.seq ?? through;
-      return reply({ ...scope, mode: q.mode, rows, next, through, hasMore: next < through,
+      const respond = () => reply({ ...scope, mode: q.mode, rows, next, through, hasMore: next < through,
         active: state.active, lost: state.lost, evicted: 0, dropped: 0 });
+      return state.holdList ? state.holdList(respond) : respond();
     }
     state.gets++;
     if (state.evict) return socket.send(JSON.stringify({ id, ok: false, code: 'EVICTED', outcome: 'rejected' }));
@@ -87,9 +91,12 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
       ...(fields?.includes('transport') && { transport: state.pending ? { state: 'pending', dropped: 0 } : transport }),
     } });
   });
-  socket.ping();
-  await once(socket, 'pong');
-  return { root, home, target, state };
+  async function flushPeer() {
+    socket.ping();
+    await once(socket, 'pong');
+  }
+  await flushPeer();
+  return { root, home, target, state, flushPeer };
 }
 
 for (const platform of ['ios','android'] as const) {
@@ -175,6 +182,60 @@ test('transport polling yields to actions, honors abort and returns the last pen
   assert.equal((await net.get(ref, { include: ['transport'] })).sections.transport?.state, 'ready');
   await assert.rejects(net.list({ actionId: randomUUID() }), { code: 'SECURE' });
   await app.close();
+});
+
+test('closing a queued sender frees its slot before the read finishes and never dispatches the press', async t => {
+  const { target, state } = await setup(t);
+  const bound = { ...target, contextId: await bind(target) };
+  const reader = await connect(bound);
+  const sender = await connect(bound);
+  const next = await connect(bound);
+  t.after(async () => { await Promise.all([reader.close(), sender.close(), next.close()]); });
+  const { ref } = (await sender.inspect()).nodes.find(n => n.testID === save.testID)!;
+  const net = reader.networkInspector;
+  await net.start({ ...start, extensions: ['correlation'] });
+  const blocked = Promise.withResolvers<() => void>();
+  state.holdList = blocked.resolve;
+  const read = net.list();
+  const release = await blocked.promise;
+  try {
+    const closed = assert.rejects(sender.press(ref, { timeoutMs: 2500 }), { code: 'CLOSED', outcome: 'unknown' });
+    await new Promise(resolve => setTimeout(resolve, 150));
+    await sender.close();
+    await closed;
+    // A second client can wait behind the same read until its own deadline.
+    await new Promise(resolve => setTimeout(resolve, 60));
+    await assert.rejects(next.press(ref, { timeoutMs: 150 }), { code: 'TIMEOUT' });
+  } finally {
+    release();
+    await read;
+  }
+  await net.clear({ details: true });
+  assert.equal(state.presses, 0);
+  assert.equal(state.tickets.length, 0);
+});
+
+test('closing after WS dispatch preserves the outstanding write until the peer acknowledges it', async t => {
+  const { target, state, flushPeer } = await setup(t);
+  const bound = { ...target, contextId: await bind(target) };
+  const reader = await connect(bound);
+  const sender = await connect(bound);
+  t.after(async () => { await Promise.all([reader.close(), sender.close()]); });
+  const net = reader.networkInspector;
+  await net.start({ ...start, extensions: ['correlation'] });
+  const dispatched = Promise.withResolvers<() => void>();
+  state.holdPress = dispatched.resolve;
+  const closed = assert.rejects(sender.press(save), { code: 'CLOSED', outcome: 'unknown' });
+  const acknowledge = await dispatched.promise;
+  await sender.close();
+  await closed;
+  await assert.rejects(net.list(), { code: 'BUSY' });
+  acknowledge();
+  // The peer processes this ping after its response frame on the same socket.
+  await flushPeer();
+  await net.clear({ details: true });
+  assert.equal(state.presses, 1);
+  assert.equal(state.tickets.length, 1);
 });
 
 test('an unacknowledged start never arms a press and unknown or forged press outcomes never replay', async t => {

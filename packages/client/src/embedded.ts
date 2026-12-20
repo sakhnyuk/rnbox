@@ -142,7 +142,8 @@ export interface Channel {
   status(timeoutMs: number, signal?: AbortSignal): Promise<Peer>;
   inspector?(expected: Peer, owner: InspectorOwner, intent: InspectorIntentV4, timeoutMs: number,
     signal?: AbortSignal): Promise<InspectorResultV4>;
-  call<K extends Command['op']>(expected: Peer, command: Command & { op: K }, timeoutMs: number, owner?: InspectorOwner, beforeSend?: () => void): Promise<Reply[K]>;
+  call<K extends Command['op']>(expected: Peer, command: Command & { op: K }, timeoutMs: number,
+    owner?: InspectorOwner, beforeSend?: () => void, waitSignal?: AbortSignal): Promise<Reply[K]>;
   close(): Promise<void>;
 }
 export interface Handlers {

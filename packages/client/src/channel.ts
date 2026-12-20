@@ -232,14 +232,16 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
       return target.session.run(target.peer, principal.data, input.data, q => send(target, q, ms, signal));
     },
     async call<K extends Command['op']>(expected: Peer, q: Command & { op: K }, ms: number,
-      owner?: wire.InspectorOwner, beforeSend?: () => void) {
+      owner?: wire.InspectorOwner, beforeSend?: () => void, waitSignal?: AbortSignal) {
       // Reserve one bounded wait behind an inspector read. Never retry an action.
       const slot = active().pending;
       if (slot?.reading && !slot.waiting && (q.op === 'inspect' || q.op === 'press' || q.op === 'fill')) {
         slot.waiting = true;
-        try { ms = await drain(slot, ms); }
+        try { ms = await drain(slot, ms, waitSignal); }
         finally { delete slot.waiting; }
       }
+      // IPC can abandon a queued call. Already dispatched writes must settle independently.
+      if (waitSignal?.aborted) throw new AppError('DISCONNECTED');
       const target = targetFor(expected);
       validate(target.peer, q, ms);
       beforeSend?.();

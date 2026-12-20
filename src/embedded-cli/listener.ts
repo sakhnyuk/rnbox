@@ -86,11 +86,10 @@ async function serve(input: unknown) {
           }
         }
         const result = await channel.call(peer, q.command, remaining(), principal, () => {
-          if (signal.aborted) throw new AppError('DISCONNECTED');
           authorizeAction();
           remaining();
           sentWrite = wire.isWrite(q.command);
-        });
+        }, signal);
         authorizeAction();
         if (Date.now() >= q.deadline) throw new AppError('TIMEOUT', sentWrite ? 'unknown' : 'rejected');
         return { id, ok: true, result };
