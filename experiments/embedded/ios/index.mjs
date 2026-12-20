@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { bridgeVersion, config, configV3, configV4 } from '@rnbox/client/embedded';
 import { analyzeEmbedded, planEmbedded } from '../../../dist/src/embedded-setup/index.js';
-
 import { checkScene } from '../../../dist/src/build/ios/scene.js';
 import { checkTraceInputs } from '../../../dist/src/embedded-setup/ios.js';
 
@@ -121,12 +120,16 @@ function traceSources(policy) {
 @end
 #endif
 `;
-  const code = [template('RNBoxTrace.inc'), press && template('RNBoxPress.inc'),
-    transport && template('RNBoxTransport.inc')].filter(Boolean).join('\n');
-  const source = template('RNBoxEmbedded.mm');
-  const anchor = '@interface RNBoxDevToolsBridge';
-  check(source.split(anchor).length === 2);
-  return [h, source.replace(anchor, () => code + '\n' + anchor)];
+  const include = (text, name, enabled) => {
+    const anchor = '#include "' + name + '"';
+    check(text.split(anchor).length === 2);
+    return text.replace(anchor, () => enabled ? template(name) : '');
+  };
+  let source = include(template('RNBoxEmbedded.mm'), 'RNBoxTrace.inc', true);
+  source = include(source, 'RNBoxPress.inc', press);
+  source = include(source, 'RNBoxTransport.inc', transport);
+  return [h, '#define RNBOX_TRACE 1\n#define RNBOX_PRESS ' + Number(press) +
+    '\n#define RNBOX_TRANSPORT ' + Number(transport) + '\n' + source];
 }
 
 function header({ installationId, policy }, { port, token, serverToken }) {
@@ -176,7 +179,7 @@ export async function nativeChanges({ project, adapter, installation, connection
       edit(native.scene, sources ? before => traceScene(before, adapter.js.component) : sceneChange),
       edit(native.project + '/project.pbxproj', projectChange),
       ...['RNBoxEmbedded.h', 'RNBoxEmbedded.mm'].map((name, i) => ({ path: 'ios/RNBoxEmbedded/' + name,
-        before: null, after: sources?.[i] ?? template(name) })),
+        before: null, after: sources?.[i] ?? template(name).replace(/^#if RNBOX_(?:TRACE|PRESS)\n[\s\S]*?^#endif\n/gm, '') })),
       { path: 'ios/RNBoxEmbedded/RNBoxConnection.h', before: null, after: header({ ...installation, policy }, connection) },
     ];
   } catch {
