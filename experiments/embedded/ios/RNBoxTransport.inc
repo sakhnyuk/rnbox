@@ -8,9 +8,7 @@
 @public
   NSDictionary *rule;
   NSNumber *rid;
-  NSData *result;
   double deadline;
-  BOOL completed;
 }
 @end
 @implementation RNBoxAttempt
@@ -19,9 +17,13 @@
 @interface RNBoxPair : NSObject {
 @public
   __weak RCTNetworkTask *owner;
-  __weak RNBoxAttempt *matched;
-  uint64_t ceiling;
-  double started;
+  __weak NSURLSessionTask *task;
+  // Only the original permit objects can qualify, even after RN clears the token.
+  NSMutableDictionary<NSNumber *, RNBoxAttempt *> *eligible;
+  NSNumber *witness;
+  NSData *section;
+  double started, deadline;
+  BOOL finishing, completed;
 }
 @end
 @implementation RNBoxPair
@@ -36,12 +38,25 @@ static BOOL transportBound(RNBoxTrace *s) {
   return s->handler && net && net.moduleRegistry == s->registry && traceHTTPAvailable();
 }
 
+// Reserve the ABI 1 envelope (two UUIDs, three safe integers, keys and punctuation).
+static NSUInteger pairBytes(NSData *section) { return section ? section.length + 256 : 0; }
+
+static void forgetPair(RNBoxTrace *s, RNBoxPair *pair) {
+  if (!pair || ![s->pairs containsObject:pair]) return;
+  s->queued -= pairBytes(pair->section);
+  [s->pairs removeObjectIdenticalTo:pair];
+  pair->eligible = nil;
+  pair->section = nil;
+  pair->witness = nil;
+}
+
 static void forgetAttempt(RNBoxTrace *s, NSNumber *number) {
-  RNBoxAttempt *p = s->attempts[number];
-  if (!p) return;
-  s->queued -= p->result.length;
+  if (!s->attempts[number]) return;
   [s->attempts removeObjectForKey:number];
-  if (!s->attempts.count) [s->pairs removeAllObjects];
+  for (RNBoxPair *pair in [s->pairs copy]) {
+    [pair->eligible removeObjectForKey:number];
+    if (!pair->eligible.count) forgetPair(s, pair);
+  }
 }
 
 static void expireAttempts(RNBoxTrace *s) {
@@ -50,6 +65,34 @@ static void expireAttempts(RNBoxTrace *s) {
     RNBoxAttempt *p = s->attempts[number];
     if (now >= p->deadline) forgetAttempt(s, number);
   }
+  for (RNBoxPair *pair in [s->pairs copy]) {
+    if (now >= pair->deadline || (!pair->finishing && !pair->completed && (!pair->task || !pair->owner)))
+      forgetPair(s, pair);
+  }
+}
+
+// Called on both arrival paths. A confirmed ID excludes every other permit.
+// A seen ID without its original permit is never eligible for another match.
+static BOOL narrowPair(RNBoxTrace *s, RNBoxPair *pair, NSNumber *rid) {
+  BOOL seen = [s->seen containsObject:rid];
+  for (NSNumber *n in pair->eligible.allKeys) {
+    RNBoxAttempt *p = pair->eligible[n];
+    if (s->attempts[n] != p || ((seen || p->rid) && ![p->rid isEqual:rid]))
+      [pair->eligible removeObjectForKey:n];
+  }
+  if (pair->eligible.count && (!seen || pair->eligible.count == 1)) return YES;
+  forgetPair(s, pair);
+  return NO;
+}
+
+static void rejectProof(RNBoxTrace *s, RNBoxAttempt *claimant, NSNumber *rid) {
+  if (s->seen.count < 4096) [s->seen addObject:rid];
+  for (NSNumber *n in s->attempts.allKeys) {
+    RNBoxAttempt *p = s->attempts[n];
+    if (p == claimant || [p->rid isEqual:rid]) forgetAttempt(s, n);
+  }
+  for (RNBoxPair *pair in [s->pairs copy])
+    if ([pair->witness isEqual:rid]) forgetPair(s, pair);
 }
 
 static NSString *attemptCommand(RNBoxTrace *s, NSString *op, NSDictionary *v) {
@@ -71,33 +114,43 @@ static NSString *attemptCommand(RNBoxTrace *s, NSString *op, NSDictionary *v) {
     s->attempts[number] = p;
     return @"true";
   }
-  if (!p) return nil;
-  if ([op isEqual:@"revoke"] && v.count == 4) {
+  if ([op isEqual:@"revoke"] && v.count == 4 && p) {
     forgetAttempt(s, number);
     return @"true";
   }
   if (![op isEqual:@"confirm"] || v.count != 5 || !traceNumber(v[@"rid"], 0)) return nil;
   NSNumber *rid = v[@"rid"];
-  if (p->rid || [s->seen containsObject:rid] || s->seen.count >= 4096) {
-    for (NSNumber *n in s->attempts.allKeys) {
-      RNBoxAttempt *other = s->attempts[n];
-      if (other == p || [other->rid isEqual:rid]) forgetAttempt(s, n);
-    }
+  if ([s->seen containsObject:rid] || (p && (p->rid || s->seen.count >= 4096))) {
+    rejectProof(s, p, rid);
     return nil;
   }
+  if (!p) return nil;
   [s->seen addObject:rid];
   p->rid = rid;
+  for (RNBoxPair *pair in [s->pairs copy])
+    if (pair->witness) narrowPair(s, pair, pair->witness);
   return @"true";
 }
 
 static NSString *drainAttempts(RNBoxTrace *s) {
   expireAttempts(s);
   NSMutableData *out = [NSMutableData dataWithBytes:"[" length:1];
-  for (NSNumber *n in s->attempts.allKeys) {
-    RNBoxAttempt *p = s->attempts[n];
-    if (!p->completed || !p->result) continue;
-    if (out.length > 1) [out appendBytes:"," length:1];
-    [out appendData:p->result];
+  for (RNBoxPair *pair in [s->pairs copy]) {
+    if (!pair->completed || pair->eligible.count != 1) continue;
+    NSNumber *n = pair->eligible.allKeys.firstObject;
+    RNBoxAttempt *p = pair->eligible[n];
+    if (s->attempts[n] != p || ![p->rid isEqual:pair->witness]) continue;
+    NSMutableDictionary *value = [s->key mutableCopy];
+    value[@"attempt"] = n;
+    value[@"rid"] = p->rid;
+    NSData *envelope = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
+    if (envelope.length > 1) {
+      if (out.length > 1) [out appendBytes:"," length:1];
+      [out appendBytes:envelope.bytes length:envelope.length - 1];
+      [out appendBytes:",\"section\":" length:11];
+      [out appendData:pair->section];
+      [out appendBytes:"}" length:1];
+    }
     forgetAttempt(s, n);
   }
   [out appendBytes:"]" length:1];
@@ -273,34 +326,46 @@ static BOOL paired(RNBoxTrace *s, RNBoxHTTP *handler, NSURLSession *session, NSU
       owner && owner.requestToken == task && owner.status == RCTNetworkTaskInProgress;
 }
 
+static RNBoxPair *pairForTask(RNBoxTrace *s, NSURLSessionTask *task) {
+  if (s && task) for (RNBoxPair *pair in s->pairs) if (pair->task == task) return pair;
+  return nil;
+}
+
 @implementation RNBoxHTTP
 - (NSURLSessionDataTask *)sendRequest:(NSURLRequest *)request withDelegate:(id<RCTURLRequestDelegate>)delegate {
   RNBoxTrace *s = self.scope;
   NSDictionary *scope = nil;
-  uint64_t ceiling = 0;
-  double start = 0;
+  RNBoxPair *pair = nil;
   @synchronized (s) {
     if (s && s->transport && s->attempts.count && [s active] && s->handler == self &&
         [delegate isMemberOfClass:RCTNetworkTask.class]) {
-      for (RNBoxAttempt *pending in s->attempts.allValues) {
-        if (traceNow() < pending->deadline && !pending->completed && allowedHop(pending->rule, request)) {
+      expireAttempts(s);
+      NSDictionary *rule = nil;
+      for (NSNumber *n in s->attempts) {
+        RNBoxAttempt *pending = s->attempts[n];
+        if (!allowedHop(pending->rule, request)) continue;
+        if (rule && rule != pending->rule) { pair = nil; break; }
+        if (!pair) {
           scope = s->key;
-          ceiling = s->last;
-          start = traceNow();
-          break;
+          rule = pending->rule;
+          pair = [RNBoxPair new];
+          pair->eligible = [NSMutableDictionary new];
+          pair->started = traceNow();
+          pair->deadline = s->until;
+          pair->owner = (RCTNetworkTask *)delegate;
         }
+        pair->eligible[n] = pending;
       }
     }
   }
   NSURLSessionDataTask *task = [super sendRequest:request withDelegate:delegate];
-  if (scope && task) {
+  if (pair && task) {
     @synchronized (s) {
-      if (s->key == scope && [s active] && s->attempts.count && s->pairs.count < 32) {
-        RNBoxPair *pair = [RNBoxPair new];
-        pair->owner = (RCTNetworkTask *)delegate;
-        pair->ceiling = ceiling;
-        pair->started = start;
-        [s->pairs setObject:pair forKey:task];
+      if (s->key == scope && [s active] && s->pairs.count < 32) {
+        for (NSNumber *n in pair->eligible.allKeys)
+          if (s->attempts[n] != pair->eligible[n]) [pair->eligible removeObjectForKey:n];
+        pair->task = task;
+        if (pair->eligible.count) [s->pairs addObject:pair];
       }
     }
   }
@@ -312,61 +377,87 @@ static BOOL paired(RNBoxTrace *s, RNBoxHTTP *handler, NSURLSession *session, NSU
   RNBoxTrace *s = self.scope;
   if (!s) return;
   @try {
-    RNBoxAttempt *p = nil;
     RNBoxPair *pair;
-    NSNumber *number;
-    NSDictionary *scope;
+    NSNumber *rid;
+    NSDictionary *rule;
+    RCTNetworkTask *owner;
     @synchronized (s) {
-      pair = [s->pairs objectForKey:task];
+      expireAttempts(s);
+      pair = pairForTask(s, task);
       if (!pair) return;
-      RCTNetworkTask *owner = pair->owner;
-      if (!paired(s, self, session, task, owner)) return;
+      owner = pair->owner;
+      if (pair->section || !paired(s, self, session, task, owner) || !traceNumber(owner.requestID, 0)) {
+        forgetPair(s, pair);
+        return;
+      }
       s->session = session;
-      for (NSNumber *n in s->attempts) {
-        RNBoxAttempt *candidate = s->attempts[n];
-        if (n.unsignedLongLongValue <= pair->ceiling && [candidate->rid isEqual:owner.requestID]) {
-          if (p || candidate->result || candidate->completed || traceNow() >= candidate->deadline) return;
-          p = candidate;
-          number = n;
+      rid = owner.requestID;
+      if (!narrowPair(s, pair, rid)) return;
+      RNBoxAttempt *candidate = pair->eligible.allValues.firstObject;
+      rule = candidate->rule;
+      if (!candidate->rid) pair->deadline = MIN(pair->deadline, traceNow() + 2000);
+    }
+    NSDictionary *section = allowedHop(rule, owner.request)
+        ? projectMetrics(metrics, task, rule, traceNow() - pair->started)
+        : @{@"state":@"denied", @"reason":@"policy", @"dropped":@0};
+    NSData *data = [NSJSONSerialization dataWithJSONObject:section options:0 error:nil];
+    @synchronized (s) {
+      expireAttempts(s);
+      if (pairForTask(s, task) != pair) return;
+      if (pair->section || !paired(s, self, session, task, owner) || ![rid isEqual:owner.requestID]) {
+        forgetPair(s, pair);
+        return;
+      }
+      if (!narrowPair(s, pair, rid)) return;
+      // Ambiguity invalidates both proofs even if the new section would not fit.
+      for (RNBoxPair *other in s->pairs) {
+        if ([other->witness isEqual:rid]) {
+          forgetPair(s, pair);
+          rejectProof(s, nil, rid);
+          return;
         }
       }
-      if (!p) return;
-      pair->matched = p;
-      scope = s->key;
-    }
-    NSDictionary *section = allowedHop(p->rule, pair->owner.request)
-        ? projectMetrics(metrics, task, p->rule, traceNow() - pair->started)
-        : @{@"state":@"denied", @"reason":@"policy", @"dropped":@0};
-    NSMutableDictionary *value = [scope mutableCopy];
-    [value addEntriesFromDictionary:@{@"attempt":number, @"rid":p->rid, @"section":section}];
-    NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
-    @synchronized (s) {
-      if (!data || s->key != scope || s->attempts[number] != p || traceNow() >= p->deadline ||
-          [s->pairs objectForKey:task] != pair || !paired(s, self, session, task, pair->owner) ||
-          s->queued + data.length + 33 > 262144) return;
-      p->result = data;
-      s->queued += data.length;
+      if (!data || s->queued + pairBytes(data) > 262144) {
+        forgetPair(s, pair);
+        return;
+      }
+      pair->witness = rid;
+      pair->section = data;
+      s->queued += pairBytes(data);
     }
   } @catch (NSException *) { [s invalidate]; }
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
   RNBoxTrace *s = self.scope;
-  RNBoxAttempt *p = nil;
+  RNBoxPair *pair = nil;
   @synchronized (s) {
-    RNBoxPair *pair = s ? [s->pairs objectForKey:task] : nil;
+    if (s) expireAttempts(s);
+    pair = pairForTask(s, task);
     if (pair) {
-      [s->pairs removeObjectForKey:task];
-      if (paired(s, self, session, task, pair->owner)) {
-        p = pair->matched;
-        if (p) p->deadline = MIN(p->deadline, traceNow() + 3000);
+      RCTNetworkTask *owner = pair->owner;
+      if (error || !pair->section || pair->finishing || pair->completed ||
+          !paired(s, self, session, task, owner) || ![pair->witness isEqual:owner.requestID]) {
+        forgetPair(s, pair);
+        pair = nil;
+      } else {
+        // Stock completion clears the token and may race confirm, revoke or drain.
+        pair->finishing = YES;
+        pair->deadline = MIN(pair->deadline, traceNow() + 3000);
       }
     }
   }
   [super URLSession:session task:task didCompleteWithError:error];
-  if (p) {
+  if (pair) {
     @synchronized (s) {
-      p->completed = !error && [s active] && traceNow() < p->deadline;
+      expireAttempts(s);
+      if (![s->pairs containsObject:pair]) return;
+      if (![s active] || !transportBound(s) || s->handler != self || s->session != session) {
+        forgetPair(s, pair);
+        return;
+      }
+      pair->finishing = NO;
+      pair->completed = YES;
     }
   }
 }
@@ -374,7 +465,7 @@ static BOOL paired(RNBoxTrace *s, RNBoxHTTP *handler, NSURLSession *session, NSU
 - (void)cancelRequest:(NSURLSessionDataTask *)task {
   RNBoxTrace *s = self.scope;
   @synchronized (s) {
-    if (s) [s->pairs removeObjectForKey:task];
+    if (s) forgetPair(s, pairForTask(s, task));
   }
   [super cancelRequest:task];
 }

@@ -23,11 +23,15 @@ test('iOS Foundation validates native permits, ticket deadlines, raw hops and UR
       source('Trace.inc', 'static BOOL traceNumber(', '@class RNBoxTrace'),
       source('Trace.inc', 'static BOOL sameTrace(', '#if RNBOX_PRESS'),
       source('Press.inc', 'static BOOL armPress(', 'static BOOL dispatchTicket('),
-      source('Transport.inc', '@interface RNBoxAttempt', '@interface RNBoxPair'),
-      source('Transport.inc', 'static void forgetAttempt(', '// The selector'),
+      source('Transport.inc', '@interface RNBoxAttempt', 'static BOOL traceHTTPAvailable('),
+      source('Transport.inc', 'static NSUInteger pairBytes(', '// The selector'),
     ];
     const input = readFileSync('test/emb-ios-trace.mm','utf8')
       .replace('// ACTIVE', () => source('Trace.inc','- (BOOL)active {','- (void)close {'))
+      .replace('// FIELDS', () => source('Trace.inc','  __weak id network;', '#endif'))
+      .replace('// CLOSE', () => source('Trace.inc','- (void)close {','- (void)invalidate {'))
+      .replace('// SETUP', () => source('Trace.inc','  if (http) {', '#endif'))
+      .replace('// HANDLER', () => source('Transport.inc','@interface RNBoxHTTP', '@interface RNBoxTraceFactory'))
       .replace('// FUNCTIONS', () => functions.join('\n'));
     const binary = join(dir, 'vectors');
     execFileSync('/usr/bin/xcrun', ['--sdk','macosx','clang++','-std=c++20','-fobjc-arc',
