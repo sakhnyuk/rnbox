@@ -81,3 +81,67 @@ test('no public callback, no lease resurrection, transport requires no JSI press
   assert(!a.activate(s.f.scope,['correlation'],10000));
   assert.equal('bindTrace' in s.api,false);
 });
+
+test('only an accepted pending transport permit can transfer once', () => {
+  const s = stub('android'), { open, scope, confirm } = s.f;
+  const a = adapter(s.bridge, s.api, s.clock, () => assert.fail());
+  assert(a.activate(scope, ['correlation'], 5100));
+  assert(!a.signal('open', open));
+  assert(!a.transfer(open));
+  assert.deepEqual(a.drain(), []);
+  a.close();
+  assert(a.activate(scope, ['transport'], 5100));
+  assert(!a.transfer(open));
+  assert(!a.signal('open', { ...open, epoch: randomUUID() }));
+  assert(a.signal('open', open));
+  assert(!a.signal('open', open));
+  for (const patch of [{ generation: 2 }, { epoch: randomUUID() }, { routeIndex: 1 }, { attempt: 2 }])
+    assert(!a.transfer({ ...open, ...patch }));
+  const send = a.transfer(open);
+  assert(send);
+  assert(!a.transfer(open));
+  send(7);
+  send(7);
+  assert.equal(s.calls.filter(Array.isArray).length, 1);
+  assert(a.signal('confirm', confirm));
+  assert(!a.signal('confirm', confirm));
+  const { rid, ...key } = confirm;
+  assert(a.signal('revoke', key));
+  assert(!a.signal('open', open));
+  assert(!a.transfer(open));
+  for (const attempt of [2,3,4]) {
+    const p = { ...open, attempt };
+    assert(a.signal('open', p));
+    const pending = a.transfer(p);
+    assert(pending);
+    if (attempt === 2) assert(a.signal('revoke', { ...key, attempt }));
+    if (attempt === 3) { a.close(); assert(a.activate(scope, ['transport'], 5100)); }
+    if (attempt === 4) s.tick(2000);
+    pending(7);
+    assert(!a.transfer(p));
+  }
+  assert.equal(s.calls.filter(Array.isArray).length, 1);
+  assert(!a.renew());
+});
+
+test('a duplicate or failed binding invalidates activation and retained handles', () => {
+  for (const mode of ['duplicate','throw','miss','late']) {
+    const s = stub('ios');
+    const original = s.bridge.traceV4;
+    s.bridge.traceV4 = text => {
+      if (JSON.parse(text).op !== 'activate') return original(text);
+      if (mode === 'throw') s.api.bindTrace(() => { throw Error(); });
+      if (mode === 'miss') return JSON.stringify({epoch: s.f.open.epoch});
+      const result = original(text);
+      if (mode === 'duplicate') assert.equal(s.api.bindTrace(() => {}), false);
+      if (mode === 'late') s.tick(2000);
+      return result;
+    };
+    let delivered = 0;
+    const a = adapter(s.bridge, s.api, s.clock, () => delivered++);
+    assert(!a.activate(s.f.scope, ['correlation'], 5100));
+    assert(!('bindTrace' in s.api));
+    s.receive?.({},randomUUID());
+    assert.equal(delivered, 0);
+  }
+});

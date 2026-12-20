@@ -20,18 +20,22 @@ module.exports = function nativeChannel(bridge, api, now, materialize) {
   function close() {
     const s = session;
     session = undefined;
+    if (s) s.permits.clear();
     if (s) send({ op: 'close', ...s.key });
   }
   function activate(scope, extensions, until) {
     const start = now(), remainingMs = Math.floor(until - start);
-    if (session || remainingMs < 1 || remainingMs > 300000 || typeof control !== 'function') return false;
+    if (session || !Number.isSafeInteger(remainingMs) || remainingMs < 1 || remainingMs > 300000 || typeof control !== 'function') return false;
     const press = extensions.includes('correlation');
-    let binding = false, bound = false;
-    const s = { until, lease: Math.min(until, start + 2000) };
+    let binding = false, bound = false, invalid = false;
+    const s = { until, transport: extensions.includes('transport'), permits: new Map(), last: 0, lease: Math.min(until, start + 2000) };
     // Only the synchronous JSI installer can receive the private callback.
     // Never publish materialize, the WeakMap or an operation that returns a handle.
     function bindTrace(install) {
-      if (!binding || bound || typeof install !== 'function') return false;
+      if (!binding || bound || typeof install !== 'function' || arguments.length !== 1) {
+        invalid = true;
+        return false;
+      }
       binding = false;
       install((payload, nonce) => {
         try { if (active(s)) materialize(payload, nonce); } catch {}
@@ -55,7 +59,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize) {
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(response.epoch)) return false;
     s.key = { ...scope, epoch: response.epoch };
     session = s;
-    if (press !== bound || !active(s)) { close(); return false; }
+    if (invalid || press !== bound || !active(s)) { close(); return false; }
     return true;
   }
   function renew() {
@@ -66,22 +70,59 @@ module.exports = function nativeChannel(bridge, api, now, materialize) {
     s.lease = Math.min(s.until, start + 2000);
     return true;
   }
+  function allowed(s, value) {
+    return active(s) && s.transport && value && value.epoch === s.key.epoch &&
+      value.captureId === s.key.captureId && value.generation === s.key.generation &&
+      Number.isSafeInteger(value.attempt) && value.attempt > 0;
+  }
   function signal(op, value) {
     const s = session;
-    return !!active(s) && value.epoch === s.key.epoch && value.captureId === s.key.captureId &&
-      value.generation === s.key.generation && send({ op, value }) === true && !!active(s);
+    if (!allowed(s, value)) return false;
+    const { attempt, routeIndex, remainingMs, rid } = value;
+    if (op === 'open') {
+      if (attempt <= s.last || s.permits.size >= 32 ||
+          !Number.isInteger(routeIndex) || routeIndex < 0 || routeIndex >= 32 ||
+          !Number.isInteger(remainingMs) || remainingMs < 1 || remainingMs > 300000) return false;
+      s.last = attempt;
+      const open = { ...s.key, attempt, routeIndex, remainingMs };
+      const deadline = Math.min(s.until, now() + remainingMs);
+      if (send({ op, value: open }) !== true || !active(s) || now() >= deadline) return false;
+      s.permits.set(attempt, { open, deadline });
+      return true;
+    }
+    const p = s.permits.get(attempt);
+    if (!p) return false;
+    if (op === 'revoke') {
+      s.permits.delete(attempt);
+      return send({ op, value: { ...s.key, attempt } }) === true;
+    }
+    if (op !== 'confirm' || p.confirmed || now() >= p.deadline ||
+        !Number.isSafeInteger(rid) || rid < 0) return false;
+    p.confirmed = true;
+    return send({ op, value: { ...s.key, attempt, rid } }) === true && !!active(s) && now() < p.deadline;
   }
   function drain() {
     const s = session;
-    if (!active(s)) return [];
+    if (!active(s) || !s.transport || !s.permits.size) return [];
     const result = send({ op: 'drain', ...s.key });
     return active(s) && Array.isArray(result) && result.length <= 32 ? result : [];
   }
   function transfer(open) {
-    if (!active(session) || typeof forward !== 'function' || bridge.traceForward !== forward) return;
-    const permit = JSON.stringify(open);
-    // The caller selects this or the original void send once, outside observer catches.
-    return (...args) => Reflect.apply(forward, bridge, [permit, ...args]);
+    const s = session;
+    if (!allowed(s, open) || typeof forward !== 'function' || bridge.traceForward !== forward) return;
+    const p = s.permits.get(open.attempt);
+    if (!p || p.selected || p.confirmed || now() >= p.deadline ||
+        p.open.routeIndex !== open.routeIndex || p.open.remainingMs !== open.remainingMs) return;
+    const permit = JSON.stringify(p.open);
+    p.selected = true;
+    return (...args) => {
+      if (p.sent || !active(s) || s.permits.get(p.open.attempt) !== p || p.confirmed ||
+          now() >= p.deadline || bridge.traceForward !== forward) return false;
+      p.sent = true;
+      // Ownership passes here. Ignore the void result and never retry on exception.
+      Reflect.apply(forward, bridge, [permit, ...args]);
+      return true;
+    };
   }
   return { activate, close, renew, signal, drain, transfer, epoch: () => active(session) ? session.key.epoch : undefined };
 };
