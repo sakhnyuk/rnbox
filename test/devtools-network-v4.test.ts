@@ -172,3 +172,62 @@ for (const os of ['android', 'ios'] as const) test('v4 closed wire and source pe
   Object.defineProperty(first, 'secret', { get() { assert.fail(); } });
   assert(!wire.safe(get.command, result));
 });
+
+function correlationModel() {
+  const s = stub('ios'), { f } = s;
+  const canonical = { publicInstance: { __nativeTag: 7 } };
+  const root = {};
+  const roots = new Set([root]);
+  const matched: number[] = [];
+  const c = load('../../src/devtools/network-correlation.cjs')({
+    inspector: { target: () => canonical, own: Reflect.get }, roots, now: s.clock, observing: () => true,
+  });
+  c.start(() => true, (key: number) => matched.push(key));
+  const listener = () => {};
+  c.hooks.pressable(listener);
+  const ticket = f.press.ticket;
+  const press = () => c.arm(ticket, 7, 2000);
+  const click = (fn: () => unknown, mark = true, other = false) => {
+    const payload = {};
+    if (mark) c.materialize(payload, ticket.nonce);
+    Object.assign(payload, { target: 7, timeStamp: 0 });
+    const event = { nativeEvent: payload, target: canonical.publicInstance, currentTarget: canonical.publicInstance };
+    c.hooks.ingress('topClick', payload);
+    c.hooks.synthetic(payload,event);
+    c.hooks.enterListener(event,other ? () => {} : listener,true);
+    try { return c.hooks.press(event,fn,listener); }
+    finally { c.hooks.leaveListener(); c.hooks.exit(); }
+  };
+  return {s, c, press, click, matched, root};
+}
+
+test('press evidence requires real materialization, exact registered listener and synchronous send', async () => {
+  const {s,c,press,click,matched} = correlationModel();
+  const t = press();
+  click(() => c.sent(1),false);
+  const result = Promise.resolve().then(() => c.sent(4));
+  assert.equal(click(() => { c.sent(2); c.sent(3); return result; }), result);
+  assert.deepEqual(matched, []);
+  c.settle(t,true);
+  await result;
+  assert.deepEqual(matched,[2,3]);
+  assert.equal(press(),undefined);
+  assert.equal(s.calls.length,0);
+});
+
+test('press cancellation, expiry, replay, wrong listener and nesting preserve application calls', () => {
+  for (const mode of ['cancel','expire','wrong','nested','replay']) {
+    const {s,c,press,click,matched} = correlationModel();
+    const t = press();
+    const failure = Error('same exception');
+    assert.throws(() => click(() => {
+      c.sent(1);
+      if (mode === 'nested') click(() => c.sent(2),false);
+      throw failure;
+    }, true, mode === 'wrong'), (e: unknown) => e === failure);
+    if (mode === 'expire') s.tick(1000);
+    if (mode === 'replay') click(() => c.sent(3));
+    c.settle(t,mode !== 'cancel');
+    assert.deepEqual(matched,[]);
+  }
+});
