@@ -31,8 +31,9 @@ struct Ticket {
 class PressPayload final : public DynamicEventPayload {
   std::shared_ptr<Ticket> ticket_;
  public:
-  PressPayload(folly::dynamic&& data, std::shared_ptr<Ticket> ticket)
-      : DynamicEventPayload(std::move(data)), ticket_(std::move(ticket)) {}
+  explicit PressPayload(std::shared_ptr<Ticket> ticket)
+      : DynamicEventPayload(folly::dynamic::object()), ticket_(std::move(ticket)) {}
+  void setData(folly::dynamic&& data) { payload_ = std::move(data); }
   jsi::Value asJSIValue(jsi::Runtime& rt) const override {
     auto value = DynamicEventPayload::asJSIValue(rt);
     try {
@@ -88,11 +89,12 @@ extern "C" JNIEXPORT jboolean JNICALL Java_RNBOX_PACKAGE_RNBoxPress_binding(
   } catch (...) { return JNI_FALSE; }
 }
 
-extern "C" JNIEXPORT jboolean JNICALL Java_RNBOX_PACKAGE_RNBoxPress_emit(
+extern "C" JNIEXPORT jint JNICALL Java_RNBOX_PACKAGE_RNBoxPress_emit(
     JNIEnv* env, jclass, jobject wrapper, jobject map, jint category, jlong millis,
     jobject check, jstring epoch, jstring nonce) {
   using namespace facebook;
   using namespace facebook::react;
+  if (!wrapper || !map || !check) return 0;
   bool transferred = false;
   try {
     auto* emitter = jni::wrap_alias(reinterpret_cast<EventEmitterWrapper::javaobject>(wrapper))->cthis();
@@ -104,14 +106,21 @@ extern "C" JNIEXPORT jboolean JNICALL Java_RNBOX_PACKAGE_RNBoxPress_emit(
         jni::wrap_alias(epoch)->toStdString(), jni::wrap_alias(nonce)->toStdString()});
     auto timestamp = HighResTimeStamp::fromChronoSteadyClockTimePoint(
         std::chrono::steady_clock::time_point(std::chrono::milliseconds(millis)));
+    // Finish optional allocations before consuming the original map.
+    auto marked = std::make_shared<PressPayload>(std::move(ticket));
     transferred = true;
     auto data = nativeMap->consume();
-    SharedEventPayload payload = data.isObject() && data.empty()
-        ? SharedEventPayload(std::make_shared<PressPayload>(std::move(data), std::move(ticket)))
-        : DynamicEventPayload::create(std::move(data));
+    const bool eligible = data.isObject() && data.empty();
+    SharedEventPayload payload;
+    if (eligible) {
+      marked->setData(std::move(data));
+      payload = std::move(marked);
+    } else {
+      payload = DynamicEventPayload::create(std::move(data));
+    }
     emitter->eventEmitter->dispatchEvent("topClick", std::move(payload),
         static_cast<RawEvent::Category>(category), timestamp);
-    return JNI_TRUE;
+    return eligible ? 2 : 1;
   } catch (...) {
     if (!transferred) {
       if (env->ExceptionCheck()) env->ExceptionClear();
