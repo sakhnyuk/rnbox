@@ -400,21 +400,21 @@ function clock(time) {
   return "0:" + String(Math.floor(time / 1000)).padStart(2, "0");
 }
 
-const scenarios = [verify, inspect, network, performanceDemo];
+const scenarios = [inspect, network, verify, performanceDemo];
 const scenarioIcons = {
-  Verify: CheckCheck,
   Inspect: Layers,
   Network: Globe,
+  Verify: CheckCheck,
   Performance: Activity,
 };
 
 export default function Demo({ run, suspended }) {
-  const [scenario, select] = useState(verify);
+  const [scenario, select] = useState(inspect);
   useEffect(() => {
     const name = new URLSearchParams(window.location.search).get("demo");
     if (!name) return;
     select(
-      scenarios.find((item) => item.name.toLowerCase() === name) ?? verify,
+      scenarios.find((item) => item.name.toLowerCase() === name) ?? inspect,
     );
   }, []);
   return (
