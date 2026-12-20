@@ -38,6 +38,7 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
   assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 4 });
   socket.send(JSON.stringify({ ...hello, installationId: item.installationId }));
   const state = {
+    rejectNextProof: false,
     onTicket: undefined as (() => void) | undefined,
     holdPress: undefined as ((release: () => void) => void) | undefined,
     holdList: undefined as ((release: () => void) => void) | undefined,
@@ -84,6 +85,10 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
       return state.holdList ? state.holdList(respond) : respond();
     }
     state.gets++;
+    if (state.rejectNextProof) {
+      state.rejectNextProof = false;
+      return socket.send(JSON.stringify({ id, ok: false, code: 'BUSY', outcome: 'rejected' }));
+    }
     if (state.evict) return socket.send(JSON.stringify({ id, ok: false, code: 'EVICTED', outcome: 'rejected' }));
     const fields = 'include' in q.selection ? q.selection.include : [];
     return reply({ ...scope, row, sections: {
@@ -314,4 +319,21 @@ test('expiry and a new unextended capture both disarm the same temporary owner',
   assert.equal((await app.press(save)).actionId, undefined);
   assert.equal(state.tickets.length, 0);
   await app.close();
+});
+
+test('a rejected correlation read resumes the same wait without repeating the press', async t => {
+  const { target, state } = await setup(t);
+  const app = await connect({ ...target, contextId: await bind(target) });
+  t.after(() => app.close());
+  const net = app.networkInspector;
+  const { cursor } = await net.start({ ...start, extensions: ['correlation'] });
+  const { actionId } = await app.press(save);
+  assert(actionId);
+  state.rejectNextProof = true;
+  const row = await net.wait({ since: cursor, actionId });
+  assert.equal(row.status, 422);
+  assert.equal(state.gets, 3);
+  assert.equal(state.presses, 1);
+  assert.equal(state.tickets.length, 1);
+  await net.clear({ details: true });
 });

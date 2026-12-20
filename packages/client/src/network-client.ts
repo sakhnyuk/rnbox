@@ -93,11 +93,26 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
       catch { left(); }
       left();
     }
+    // A foreground action can hold the bridge during a poll. Retry only
+    // rejected reads, keeping the cursor, target and original deadline.
+    async function poll<A extends 'list' | 'get'>(
+      query: InspectorIntent['query'] & { action: A }, expected?: Scope,
+    ) {
+      for (;;) {
+        try {
+          return await call<A>(query, expected);
+        } catch (error) {
+          if (!(error instanceof AppError && error.code === 'BUSY' && error.outcome === 'rejected')) throw error;
+          await pause();
+        }
+      }
+    }
     async function matching(row: Row, page: Page, q: NetworkFilters): Promise<Row | undefined> {
       if (!q.actionId) return match(row, q) ? row : undefined;
       if (!row.url || row.request.state === 'denied') return;
       try {
-        const result = await call({ action: 'get', rowId: row.id, selection: { include: ['correlation'] } }, identity(page));
+        const read = page.mode === 'changes' ? poll<'get'> : call<'get'>;
+        const result = await read({ action: 'get', rowId: row.id, selection: { include: ['correlation'] } }, identity(page));
         const current = result.row;
         if (current.id !== row.id || current.startSeq !== row.startSeq || current.ms !== row.ms ||
             current.url !== row.url || current.method !== row.method || current.seq < row.seq ||
@@ -111,7 +126,7 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
         throw e;
       }
     }
-    return { call, pause, left, matching };
+    return { call, poll, pause, left, matching };
   }
 
   async function list(options: NetworkRead & { limit?: number } = {}) {
@@ -148,20 +163,8 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
 
   async function* changes(options: NetworkRead, wait: boolean): AsyncGenerator<NetworkChange> {
     const q = parse(reads, options);
-    const { call, pause, left, matching } = operation(q);
+    const { poll, pause, left, matching } = operation(q);
     const since = q.since === undefined ? undefined : decode(cursor, q.since, 'STALE_CURSOR');
-    // A foreground action can hold the bridge during a poll. Retry only
-    // rejected reads, keeping the cursor, target and original deadline.
-    async function poll(query: Extract<InspectorIntent['query'], { action: 'list' }>, expected?: Scope) {
-      for (;;) {
-        try {
-          return await call(query, expected);
-        } catch (error) {
-          if (!(error instanceof AppError && error.code === 'BUSY' && error.outcome === 'rejected')) throw error;
-          await pause();
-        }
-      }
-    }
     const start = since ?? await poll({ action: 'list', mode: 'head', after: 0, limit: 1 });
     const expected = identity(start);
     const boundary = 'after' in start ? start.through ?? start.after : start.through;
