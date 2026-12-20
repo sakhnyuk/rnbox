@@ -150,7 +150,19 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
     const q = parse(reads, options);
     const { call, pause, left, matching } = operation(q);
     const since = q.since === undefined ? undefined : decode(cursor, q.since, 'STALE_CURSOR');
-    const start = since ?? await call({ action: 'list', mode: 'head', after: 0, limit: 1 });
+    // A foreground action can hold the bridge during a poll. Retry only
+    // rejected reads, keeping the cursor, target and original deadline.
+    async function poll(query: Extract<InspectorIntent['query'], { action: 'list' }>, expected?: Scope) {
+      for (;;) {
+        try {
+          return await call(query, expected);
+        } catch (error) {
+          if (!(error instanceof AppError && error.code === 'BUSY' && error.outcome === 'rejected')) throw error;
+          await pause();
+        }
+      }
+    }
+    const start = since ?? await poll({ action: 'list', mode: 'head', after: 0, limit: 1 });
     const expected = identity(start);
     const boundary = 'after' in start ? start.through ?? start.after : start.through;
     if ('lost' in start && start.lost) throw new AppError('EVENTS_LOST');
@@ -158,7 +170,7 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
     let through: number | undefined;
     let limit = wait ? networkLimits.pageSize : 1;
     for (;;) {
-      const page = await call({ action: 'list', mode: 'changes', after, through, limit }, expected);
+      const page = await poll({ action: 'list', mode: 'changes', after, through, limit }, expected);
       if (page.lost || page.dropped > start.dropped) throw new AppError('EVENTS_LOST');
       let row: Row | undefined;
       for (const candidate of page.rows) {

@@ -39,7 +39,7 @@ async function setup(t: TestContext) {
   assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 3 });
   socket.send(JSON.stringify({ ...hello, installationId: targetId, capabilities: policy.capabilities }));
   const calls: InspectorCommand[] = [];
-  const state = { active: true, lost: 0, ignoreClear: false, visible: false, presses: 0,
+  const state = { active: true, lost: 0, ignoreClear: false, visible: false, presses: 0, rejectNextPoll: false,
     hold: undefined as PromiseWithResolvers<void> | undefined };
   const results = exampleResults();
   results.inspect.nodes[0]!.testID = 'save';
@@ -60,6 +60,10 @@ async function setup(t: TestContext) {
     const scope = { action, captureId, generation };
     if (command.action === 'list') {
       const { mode, after } = command;
+      if (mode === 'changes' && state.rejectNextPoll) {
+        state.rejectNextPoll = false;
+        return socket.send(JSON.stringify({ id: frame.id, ok: false, code: 'BUSY', outcome: 'rejected' }));
+      }
       const through = state.visible ? ready.seq : 0;
       const position = mode === 'snapshot' ? ready.startSeq : ready.seq;
       const rows = state.visible && mode !== 'head' && after < position ? [ready] : [];
@@ -165,6 +169,20 @@ test('target asserts the live binding, metadata cannot grant or clear details, o
   assert.deepEqual(calls.map(c => c.action), ['start', 'list']);
 });
 
+test('watch resumes a rejected busy poll at the same cursor without losing a row', async t => {
+  const { command, state, calls } = await setup(t);
+  const { cursor } = (await command(start)).result;
+  state.visible = true;
+  state.active = false;
+  state.rejectNextPoll = true;
+  const change = await command(['watch', '--since', cursor]);
+  assert.equal(change.result.row.status, 422);
+  const polls = calls.filter(c => c.action === 'list');
+  assert.equal(polls.length, 2);
+  assert.deepEqual(polls[1], polls[0]);
+  await command(clear);
+});
+
 for (const mode of ['SIGINT', 'closed pipe', 'loss']) {
   test('watch streams JSONL and releases only its reader on ' + mode, async t => {
     const { root, state, calls, command } = await setup(t);
@@ -183,7 +201,21 @@ for (const mode of ['SIGINT', 'closed pipe', 'loss']) {
       assert.equal(first.result.row.status, 422);
       assert(first.result.cursor);
       if (mode === 'SIGINT') {
-        assert((await cli(root, ['press', '--test-id', 'save'])).ok);
+        // The bridge accepts one request at a time. A watch poll can win
+        // the slot before the CLI dispatches the press. Never retry an unknown write.
+        for (let attempt = 1; ; attempt++) {
+          const run = await child(root, [bin, 'press', '--test-id', 'save', '--json']);
+          assert.equal(run.err, '');
+          const result = JSON.parse(run.out);
+          if (attempt < 3 && run.exit === 1 && result.code === 'BUSY' && result.outcome === 'rejected') {
+            assert.equal(state.presses, 0);
+            continue;
+          }
+          assert.equal(run.exit, 0, result.code);
+          assert.equal(result.ok, true);
+          break;
+        }
+        assert.equal(state.presses, 1);
         proc.kill('SIGINT');
       } else {
         state.lost = 1;
@@ -191,7 +223,8 @@ for (const mode of ['SIGINT', 'closed pipe', 'loss']) {
         assert.equal(failure.code, 'EVENTS_LOST');
         assert.match(failure.hint, /неполная/);
       }
-      assert((await lines.next()).done);
+      const end = await lines.next();
+      assert(end.done, end.done ? undefined : JSON.parse(end.value).code ?? 'unexpected watch row');
     }
     assert.deepEqual(await closed, [mode === 'SIGINT' ? 130 : 1, null]);
     assert.equal(err, '');
