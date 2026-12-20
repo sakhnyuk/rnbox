@@ -199,5 +199,6 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
       body.response(xhr, permitted, paths, key, update(key, end, method), readerCurrent(key));
     } catch { complete('unavailable'); }
   }
-  return { command, disconnect, open, header, send, finish, matches, readiness: trace?.readiness, press: trace?.press };
+  return { command, disconnect, open, header, send, finish, matches, readiness: trace?.readiness, press: trace?.press,
+    ...(trace && { hasDetails: () => !!current() }) };
 };

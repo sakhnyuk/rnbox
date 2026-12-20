@@ -30,7 +30,8 @@ const legacy = bridge && bridge.version === undefined && Platform.OS === 'androi
 const hooks = () => globalThis.__RNBoxEmbeddedHandlers;
 const v4 = bridge?.version === 4;
 const v3 = bridge?.version === 3 || v4;
-const press = v4 && hooks()?.takePress?.();
+const binding = v4 ? hooks()?.takePress?.() : undefined;
+const press = binding?.press;
 const inspector = v3 ? hooks()?.inspector : undefined;
 const inspectorErrors = ['INVALID_REQUEST', 'UNSUPPORTED', 'UNAVAILABLE', 'SESSION_BUSY', 'STALE_REF',
   'STALE_CURSOR', 'SECURE', 'NOT_FOUND', 'EVICTED', 'EXPIRED', 'TOO_LARGE', 'BAD_RESPONSE'];
@@ -334,6 +335,29 @@ function connect() {
   const liveInspector = () => !!inspector && hooks()?.inspector === inspector && ready('networkInspector');
   let announced = false, closed = false, extensions;
   const readiness = () => v4 && liveInspector() ? hooks().extensions?.() : undefined;
+  const endpoint = v4 && hooks();
+  const { extensions: readExtensions, ready: checkReady, dispatch, disconnect } = endpoint || {};
+  const revision = binding?.revision();
+  let deferred;
+  function changedExtensions() {
+    if (hooks() !== endpoint || endpoint?.extensions !== readExtensions || endpoint?.ready !== checkReady ||
+        endpoint?.dispatch !== dispatch || endpoint?.disconnect !== disconnect ||
+        bridge !== NativeModules.RNBoxDevToolsBridge || binding?.revision() !== revision) return true;
+    const next = readiness();
+    const previous = deferred ?? extensions;
+    if (JSON.stringify(next) === JSON.stringify(previous)) return !!deferred && !binding.hasDetails();
+    // A first use of Pressability can install the last missing Fabric site.
+    // Keep the original hello as the ceiling until the last ref expires.
+    if (!announced || !previous || !next || !binding?.hasDetails() ||
+        Object.keys(next).length !== Object.keys(previous).length) return true;
+    for (const key of Object.keys(previous)) {
+      const before = previous[key], after = next[key];
+      if (JSON.stringify(before) === JSON.stringify(after)) continue;
+      if (before.ready !== false || before.reason !== 'unsupported' || after?.ready !== true) return true;
+    }
+    deferred = next;
+    return false;
+  }
   let caps,
     checking = false,
     retry;
@@ -349,7 +373,9 @@ function connect() {
     if (socket.readyState !== WebSocket.OPEN) return;
     if (!busy) {
       const next = await available(caps);
-      if ((next.join() !== caps.join() || announced !== liveInspector() || JSON.stringify(extensions) !== JSON.stringify(readiness())) && !busy) return socket.close();
+      if (!busy && !closed && socket.readyState === WebSocket.OPEN &&
+          (next.join() !== caps.join() || announced !== liveInspector() || (v4 && changedExtensions())))
+        return socket.close();
     }
     if (socket.readyState === WebSocket.OPEN) retry = setTimeout(refresh, 1500);
   }
@@ -401,6 +427,11 @@ function connect() {
     if ((!legacy && !fields(body, ['command', 'timeoutMs'])) || !positive(ms) || ms > 120000 || !valid(q,id,ms))
       return reject(legacy ? 'UNSUPPORTED' : 'INVALID_REQUEST');
     if (details ? !liveInspector() : !caps.includes(q.op)) return reject('UNSUPPORTED');
+    if (v4 && details) {
+      const requested = q.action === 'start' ? q.extensions : q.selection?.include;
+      if (requested?.some(k => (k === 'transport' || k === 'correlation') && !extensions?.[k]?.ready))
+        return reject('UNSUPPORTED');
+    }
     if (q.ticket && (!announced || !extensions?.correlation?.ready || !liveInspector() ||
         !caps.includes('react') || !caps.includes('inspect'))) return reject('UNSUPPORTED');
     if (busy) return reject('BUSY');
@@ -438,7 +469,8 @@ function connect() {
     setTimeout(connect, 1000);
     if (!legacy) {
       try {
-        hooks()?.disconnect?.();
+        if (v4) disconnect?.();
+        else hooks()?.disconnect?.();
       } catch {}
     }
   };

@@ -238,7 +238,7 @@ test('press cancellation, expiry, replay, wrong listener and nesting preserve ap
   }
 });
 
-function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport')[] = ['transport']) {
+function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport')[] = ['transport'], lazyPress = false) {
   const s = stub(os);
   const f = traceFixture(os,extensions);
   const timers = new Map<number, Function>();
@@ -290,7 +290,8 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
     ...['policy','body','history','inspector','wire','stack','v4','v4-wire','correlation'].map(n => get('network-'+n)));
   const api = global.__RNBoxDevTools;
   api.observe();
-  for (const site of ['setup','hmr','renderer','press','dom','synthetic','refresh','react']) api.trace.site(site);
+  for (const site of ['setup','hmr','renderer','dom','synthetic','refresh','react']) api.trace.site(site);
+  if (!lazyPress) api.trace.site('press');
   api.trace.site('xhr',XHR);
   api.trace.site('network', { sendRequest() {} }, native);
   api.connect(bridge,(value:any) => { handlers = value; });
@@ -588,4 +589,158 @@ test('a thrown Android transfer cannot be retried', () => {
   assert(!a.transfer(s.f.open));
   assert.equal(sent,1);
   a.close();
+});
+
+// Drive only the probe's existing refresh and reconnect callbacks. Capture TTL
+// and the independently scheduled native lease use the runtime's fake clock.
+async function lateProbe(os: 'ios' | 'android', transport = true, lazyFill = false) {
+  const { f,s,global,api,handlers,send } = runtime(os,['correlation','transport'],true);
+  const bridge = Object.assign(s.bridge,f.config.connection,{
+    capabilities:[...f.hello.capabilities], installationId:f.hello.installationId,
+    execute() { assert.fail('unannounced press ticket'); },
+  });
+  if (!transport) bridge.traceMeasures.length = 0;
+  if (lazyFill) bridge.capabilities = bridge.capabilities.filter(k => k !== 'fill');
+  const readiness = handlers.network.readiness;
+  let mutate = (_:any) => {};
+  handlers.network.readiness = () => {
+    const value = readiness();
+    mutate(value);
+    return value;
+  };
+  const sockets: Socket[] = [];
+  const timers = new Map<number,Function>();
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    frames: string[] = [];
+    onmessage!: (e:{ data:string }) => Promise<void>;
+    onclose!: () => void;
+    constructor() { sockets.push(this); }
+    send(text:string) { this.frames.push(text); }
+    close() { this.readyState = 3; this.onclose(); }
+  }
+  const binder = readFileSync('experiments/embedded/devtools.js','utf8');
+  Function('module',binder + '\nreturn module.exports;')({})(handlers);
+  const script = readFileSync('experiments/embedded/probe.js','utf8');
+  const modules = { RNBoxDevToolsBridge:bridge };
+  Function('require','globalThis','WebSocket','setTimeout','clearTimeout',script)(
+    () => ({ NativeModules:modules, Platform:{ OS:os } }), global, Socket,
+    (fn:Function,delay:number) => {
+      assert(!timers.has(delay));
+      timers.set(delay,fn);
+      return delay;
+    }, (id:number) => timers.delete(id));
+  const run = async (delay:number) => {
+    assert.equal(timers.size,1);
+    const fn = timers.get(delay);
+    assert(fn);
+    timers.delete(delay);
+    await fn();
+  };
+  const raw = async (request:unknown) => {
+    const socket = sockets.at(-1)!;
+    const before = socket.frames.length;
+    await socket.onmessage({data:JSON.stringify(request)});
+    assert.equal(socket.frames.length,before+1);
+    return JSON.parse(socket.frames.at(-1)!);
+  };
+  const hello = async () => helloV4.parse(await raw({version:4,serverToken:bridge.serverToken}));
+  const initial = await hello();
+  assert.equal(initial.networkInspector?.extensions.correlation?.ready,false);
+  assert.equal(initial.networkInspector?.extensions.transport?.ready,transport);
+  const call = (command:unknown) => raw({id:randomUUID(),timeoutMs:2000,command});
+  const details = (action:string,extra = {}) => call({ op:'networkInspector',...f.scope,action,...extra });
+  const start = async () => {
+    send();
+    assert((await call({ ...f.start.command,extensions:transport ? ['transport'] : undefined })).ok);
+    send().finish(s.f.confirm.rid);
+  };
+  const get = () => details('get',{rowId:1,selection:{include:['transport']}});
+  return { f,s,api,global,bridge,modules,sockets,start,call,details,get,hello,
+    change:(fn:(value:any) => void) => { mutate = fn; },
+    gain:() => api.trace.site('press'), refresh:() => run(1500), reconnect:() => run(1000) };
+}
+
+for (const os of ['ios','android'] as const) {
+  test(os + ' retains a transport ref across lazy correlation and reconnects only after clear', async () => {
+    const m = await lateProbe(os);
+    await m.start();
+    const before = await m.get();
+    assert.deepEqual(before.result.sections.transport,m.f.transport);
+    m.gain();
+    await m.refresh();
+    assert.equal(m.sockets[0]!.readyState,1);
+    await m.refresh();
+    assert.deepEqual((await m.get()).result,before.result);
+    assert.equal((await m.call(m.f.press)).code,'UNSUPPORTED');
+    assert.equal((await m.call(m.f.get.command)).code,'UNSUPPORTED');
+    assert((await m.details('stop')).ok);
+    await m.refresh();
+    assert.deepEqual((await m.get()).result,before.result);
+    assert((await m.details('clear',{details:true})).ok);
+    assert.equal((await m.call(m.f.start.command)).code,'UNSUPPORTED');
+    assert(!m.s.calls.some(q => q.op === 'arm'));
+    await m.refresh();
+    assert.equal(m.sockets[0]!.readyState,3);
+    await m.reconnect();
+    assert.equal((await m.hello()).networkInspector?.extensions.correlation?.ready,true);
+    assert((await m.call(m.f.start.command)).ok);
+  });
+}
+
+test('active TTL keeps the lazy source deferred until read expiry, idle gain reconnects', async () => {
+  for (const idle of [true,false]) {
+    const m = await lateProbe('ios');
+    if (!idle) await m.start();
+    m.gain();
+    if (!idle) {
+      m.s.tick(60000);
+      await m.refresh();
+      assert.equal(m.sockets[0]!.readyState,1);
+      assert((await m.get()).ok);
+      m.s.tick(300000);
+    }
+    await m.refresh();
+    assert.equal(m.sockets[0]!.readyState,3);
+  }
+});
+
+test('v4 closes on lost or replaced sources, capabilities and HMR even with retained details', async () => {
+  for (const mode of ['loss','mixed','revert','caps','gain','measures','sources','handler','bridge','hmr','hmr-unavailable']) {
+    const m = await lateProbe('ios',mode !== 'hmr-unavailable',mode === 'gain');
+    await m.start();
+    assert((await m.details('stop')).ok);
+    if (mode === 'mixed' || mode === 'revert') m.gain();
+    if (mode === 'revert') {
+      await m.refresh();
+      assert.equal(m.sockets[0]!.readyState,1);
+      m.bridge.tracePress = false;
+    }
+    if (mode === 'loss' || mode === 'mixed') m.bridge.traceMeasures.length = 0;
+    if (mode === 'caps') m.bridge.capabilities = m.bridge.capabilities.filter(k => k !== 'fill');
+    if (mode === 'gain') m.bridge.capabilities.push('fill');
+    if (mode === 'measures') m.change(v => v.transport.measures.pop());
+    if (mode === 'sources') m.change(v => { v.transport.sources = ['okhttp']; });
+    if (mode === 'handler') m.global.__RNBoxEmbeddedHandlers = {...m.global.__RNBoxEmbeddedHandlers};
+    if (mode === 'bridge') m.modules.RNBoxDevToolsBridge = {...m.bridge};
+    if (mode.startsWith('hmr')) m.api.trace.invalidate();
+    await m.refresh();
+    assert.equal(m.sockets[0]!.readyState,3,mode);
+  }
+});
+
+test('a second real HMR change invalidates retained v4 details even with no ready extension', async () => {
+  const m = await lateProbe('ios',false);
+  m.api.trace.invalidate();
+  await m.refresh();
+  await m.reconnect();
+  await m.hello();
+  await m.start();
+  assert((await m.details('stop')).ok);
+  await m.refresh();
+  assert.equal(m.sockets[1]!.readyState,1);
+  m.api.trace.invalidate();
+  await m.refresh();
+  assert.equal(m.sockets[1]!.readyState,3);
 });
