@@ -8,7 +8,7 @@ import { project } from './fixture.js';
 
 const start = ['network', 'start', '--capture', 'details', '--policy', 'relay'];
 
-test('details require an existing context even with an explicit target, v2 stays metadata only', async t => {
+test('details require an existing context even with an explicit target, unconfigured targets stay metadata only', async t => {
   const { root } = environment(t);
   const local = await install(t, root);
   await startListener(local.item);
@@ -105,7 +105,7 @@ test('inspector passes filters to SDK and preserves DTO values while escaping te
   assert.match(await run(['get', 'ref'], false), /\\u001b/);
 });
 
-test('v4 routes each extension and action filter only to the matching SDK option', async () => {
+test('the CLI routes each extension and action filter only to the matching SDK option', async () => {
   const { parse } = await import('../src/app-cli/parse.js');
   const actionId = randomUUID();
   const options = (...args: string[]) => {

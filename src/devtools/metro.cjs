@@ -111,7 +111,7 @@ function transform(args, scope) {
   const fiber = allowed('owners') || allowed('react') || allowed('profile');
   const filename = args.filename;
   let src = args.src;
-  if (scope?.version === 4 && scope.files.includes('network-transforms')) {
+  if (scope?.files.includes('network-transforms')) {
     src = require('./network-transforms.cjs')(args,scope);
     args = { ...args,src };
   }
@@ -133,8 +133,8 @@ function transform(args, scope) {
     const bind = scope ? factory('devtools') : null;
     const network = scope?.policy.networkInspector && allowed('network')
       ? ['policy', 'body', 'history', 'inspector', 'wire', 'stack'].map(name => factory('network-' + name)) : [];
-    if (scope?.version === 4 && network.length) {
-      network.push(factory('network-v4'),factory('network-v4-wire'),factory('network-correlation') || 'null');
+    if (network.length && scope.files.includes('network-trace')) {
+      network.push(factory('network-trace'),factory('network-trace-wire'),factory('network-correlation') || 'null');
     }
     const setup = '(' + install + ')(globalThis,' + factory('fiber') + ',' + factory('recorder') +
       ',' + factory('events') + ',' + options + (network.length && network.every(Boolean) ? ',' + network.join(',') : '') + ');\n';

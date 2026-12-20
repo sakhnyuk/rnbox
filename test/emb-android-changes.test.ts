@@ -19,7 +19,7 @@ async function setup(t: TestContext) {
     platform: 'android', operations: ['fill', 'owners'], testData: true,
   });
   assert.ok(adapter);
-  const installation = { version: 1, platform: 'android', projectRoot: project, installationId: randomUUID(), policy: adapter.policy };
+  const installation = { version: 5, platform: 'android', projectRoot: project, installationId: randomUUID(), policy: adapter.policy };
   const connection = { port: 18475, token: 'a'.repeat(64), serverToken: 'b'.repeat(64) };
   return { ...f, input: { project, adapter, installation, connection }, before };
 }

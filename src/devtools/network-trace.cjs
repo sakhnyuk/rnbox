@@ -3,19 +3,19 @@
 // Serialized into setup-env. No module-level runtime, peer or attempt state.
 // Native scopes have an immutable deadline and an independently expiring lease.
 module.exports = function nativeChannel(bridge, api, now, materialize, env) {
-  const control = bridge.traceV4;
+  const control = bridge.traceCommand;
   const forward = bridge.traceForward;
   let session;
   function send(command) {
     try {
-      if (bridge.traceABI !== 1 || control !== bridge.traceV4) return;
+      if (bridge.traceABI !== 1 || control !== bridge.traceCommand) return;
       const result = Reflect.apply(control, bridge, [JSON.stringify(command)]);
       if (typeof result === 'string' && result.length <= 262144) return JSON.parse(result);
     } catch { /* Refuse observation without touching the app operation. */ }
   }
   function active(s) {
     return s && session === s && now() < s.lease && now() < s.until &&
-      bridge.traceV4 === control && bridge.traceABI === 1;
+      bridge.traceCommand === control && bridge.traceABI === 1;
   }
   function close() {
     const s = session;
@@ -135,7 +135,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     const result = {};
     for (const k of validator.names) {
       if (!profile.routes.some(rule => rule.extensions?.includes(k))) continue;
-      const ready = bridge.traceABI === 1 && typeof control === 'function' && bridge.traceV4 === control && verified(k);
+      const ready = bridge.traceABI === 1 && typeof control === 'function' && bridge.traceCommand === control && verified([k]);
       result[k] = { ready:false, reason:'unsupported' };
       if (!ready) continue;
       if (k === 'correlation' && correlation && bridge.tracePress === true) {
@@ -149,7 +149,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     }
     return result;
   }
-  const current = () => !!live && epoch() === live.epoch && live.extensions.every(verified);
+  const current = () => !!live && epoch() === live.epoch && verified(live.extensions);
   function release(p) {
     if (!p || live?.pending.get(p.id) !== p) return;
     live.pending.delete(p.id);

@@ -3,12 +3,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { AppError, type AppIdentity } from './app.js';
 import {
-  directAction, networkFiltersV4 as networkFilters, networkLimits, networkSelectionV4 as networkSelection,
-  networkStartV4 as networkStart,
+  directAction, networkFilters, networkLimits, networkSelection,
+  networkStart,
   type NetworkChange, type NetworkFilters, type NetworkInspector,
   type NetworkRead, type NetworkSummary,
 } from './network.js';
-import type { InspectorIntentV4 as InspectorIntent, InspectorResultV4 as InspectorResult } from './network-wire.js';
+import type { InspectorIntent, InspectorResult } from './network-wire.js';
 
 type Read = { timeoutMs?: number | undefined; signal?: AbortSignal | undefined };
 type Run = (intent: InspectorIntent, left: () => number, signal: AbortSignal | undefined,

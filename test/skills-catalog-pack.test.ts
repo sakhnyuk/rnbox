@@ -33,13 +33,13 @@ function pack(cwd: string, destination?: string): Archive[] {
         }
       }
       for (const part of ['body', 'correlation', 'history', 'inspector', 'policy', 'stack',
-        'transforms', 'v4', 'v4-wire', 'wire']) {
+        'transforms', 'trace', 'trace-wire', 'wire']) {
         const file = 'src/devtools/network-' + part + '.cjs';
         assert(list.includes(file), file);
       }
       for (const name of [
         'trace.mjs', 'RNBoxCall.gradle', 'RNBoxClick.gradle', 'RNBoxJni.gradle', 'RNBoxNetwork.java',
-        'RNBoxMetrics.java', 'RNBoxPress.java', 'RNBoxPress.cpp', 'RNBoxV4.kt',
+        'RNBoxMetrics.java', 'RNBoxPress.java', 'RNBoxPress.cpp', 'RNBoxTrace.kt',
       ]) assert(list.includes('experiments/embedded/android/' + name), name);
       for (const name of ['Trace', 'Press', 'Transport']) {
         const path = 'experiments/embedded/ios/RNBox' + name + '.inc';

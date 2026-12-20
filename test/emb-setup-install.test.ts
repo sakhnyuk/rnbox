@@ -238,11 +238,11 @@ test('different private homes serialize writes to the same project', async t => 
   assert.deepEqual(tree(root), before);
 });
 
-for (const version of [2, 3, 4]) test('v' + version + ' listener rejects revoked keys, verifies live access and closes during remove', async t => {
+for (const mode of ['metadata', 'details', 'transport']) test(mode + ' listener rejects revoked keys, verifies live access and closes during remove', async t => {
   const { createServer } = await import('node:net');
   const { once } = await import('node:events');
   const { WebSocket } = await import('ws');
-  const { run, remove, home, root, file, output } = setup(t, version === 4);
+  const { run, remove, home, root, file, output } = setup(t, mode === 'transport');
   const probe = createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const addr = probe.address();
@@ -251,14 +251,14 @@ for (const version of [2, 3, 4]) test('v' + version + ' listener rejects revoked
   await new Promise<void>(done => probe.close(() => done()));
   const flags = ['--platform', 'android', '--port', String(port), '--operations', 'network,errors'];
   const profile = relayPolicy('android');
-  if (version === 4) Object.assign(profile.routes[0]!, { extensions: ['transport'] });
-  if (version >= 3) {
+  if (mode === 'transport') Object.assign(profile.routes[0]!, { extensions: ['transport'] });
+  if (mode !== 'metadata') {
     file('rules.json', JSON.stringify(profile));
     flags.push('--network-policy', '../rules.json');
   }
   const args = ['apply', ...flags, '--plan', run(['plan', ...flags]).digest];
   const credentialsFor = (id: string) => JSON.parse(readFileSync(
-    join(home, version === 4 ? 'embedded/installations-v4' : 'embedded/installations', id, 'connection.json'), 'utf8'));
+    join(home, 'embedded/installations', id, 'connection.json'), 'utf8'));
   const old = run(args);
   const previous = credentialsFor(old.targetId);
   run(remove(old.targetId));
@@ -275,35 +275,35 @@ for (const version of [2, 3, 4]) test('v' + version + ' listener rejects revoked
       const live = open(current.token);
       const [message] = await once(live, 'message');
       assert(JSON.parse(message.toString()).serverToken === current.serverToken);
-      assert.equal(JSON.parse(message.toString()).version, version);
-      const hello = { version, installationId: targetId, platform: 'android', runtime: randomUUID(),
-        policy: version >= 3 ? { ...policy, networkInspector: profile } : policy, capabilities: policy.capabilities, unavailable: [],
+      assert.equal(JSON.parse(message.toString()).version, 5);
+      const hello = { version: 5, installationId: targetId, platform: 'android', runtime: randomUUID(),
+        policy: mode !== 'metadata' ? { ...policy, networkInspector: profile } : policy, capabilities: policy.capabilities, unavailable: [],
         ...(inspector && { networkInspector: { policy: profile.name, fields: ['request', 'response', 'headers', 'initiator', 'timing'],
-          ...(version === 4 && { extensions: { transport: ready
+          ...(mode === 'transport' && { extensions: { transport: ready
             ? { ready, sources: ['okhttp'], measures: ['bodyRead'] } : { ready, reason: 'unsupported' } } }) } }) };
       await new Promise<void>((resolve, reject) =>
         live.send(JSON.stringify(hello), error => error ? reject(error) : resolve()));
       return live;
     };
     const verify = ['verify', '--target', targetId];
-    if (version >= 3) {
+    if (mode !== 'metadata') {
       const metadata = await connect(false);
       const result = run(verify, 1);
       assert(!result.ready && result.status.capabilities.network);
-      assert.deepEqual(result.unavailable, version === 4 ? ['networkInspector', 'networkInspector.transport'] : ['networkInspector']);
+      assert.deepEqual(result.unavailable, mode === 'transport' ? ['networkInspector', 'networkInspector.transport'] : ['networkInspector']);
       metadata.close();
       await once(metadata, 'close');
     }
-    if (version === 4) {
+    if (mode === 'transport') {
       const inactive = await connect(true, false);
       assert.deepEqual(run(verify, 1).unavailable, ['networkInspector.transport']);
       inactive.close();
       await once(inactive, 'close');
     }
-    const live = await connect(version >= 3);
+    const live = await connect(mode !== 'metadata');
     const checked = run(verify);
     const bindings: string[] = [];
-    if (version >= 3) {
+    if (mode !== 'metadata') {
       assert.equal(checked.status.networkInspector.policy, profile.name);
       const unavailable = run(verify, 1, '', randomUUID());
       assert.equal(unavailable.ready, false);
@@ -338,7 +338,7 @@ for (const version of [2, 3, 4]) test('v' + version + ' listener rejects revoked
 });
 
 for (const platform of ['android', 'ios'] as const) {
-  test(platform + ' explicit v2/v3 changes, exact digest, local input and safe recovery',
+  test(platform + ' metadata and inspector changes, exact digest, local input and safe recovery',
     { skip: platform === 'ios' && process.platform !== 'darwin' }, t => {
       const f = setup(t);
       const { run, root, read, file, home, output, remove } = f;
@@ -356,11 +356,11 @@ for (const platform of ['android', 'ios'] as const) {
       const before = tree(root);
       const preview = run(['plan', ...details]);
       const args = ['apply', ...details, '--plan', preview.digest];
-      const legacy = ['apply', ...flags, '--plan', run(['plan', ...flags]).digest];
+      const metadataOnly = ['apply', ...flags, '--plan', run(['plan', ...flags]).digest];
       assert.deepEqual(tree(root), before);
-      assert.notEqual(legacy.at(-1), preview.digest);
+      assert.notEqual(metadataOnly.at(-1), preview.digest);
       const worker = '.rnbox/embedded/worker.cjs';
-      const first = run(legacy);
+      const first = run(metadataOnly);
       assert(!first.networkInspector);
       assert(!read(worker).includes('network-'));
       assert.equal(run(args, 1).code, 'ALREADY_INSTALLED');
@@ -379,7 +379,7 @@ for (const platform of ['android', 'ios'] as const) {
       assert.deepEqual(current.networkInspector, preview.networkInspector);
       assert.deepEqual(run(['doctor']).active[0].networkInspector, preview.networkInspector);
       assert.deepEqual(run(args), { ...current, changed: false });
-      assert.equal(run(legacy, 1).code, 'ALREADY_INSTALLED');
+      assert.equal(run(metadataOnly, 1).code, 'ALREADY_INSTALLED');
       write(original.replace('/important', '/other'));
       assert.equal(run(args, 1).code, 'ALREADY_INSTALLED');
       assert.deepEqual(tree(root), installed);
@@ -398,7 +398,7 @@ for (const platform of ['android', 'ios'] as const) {
       run(remove(current.targetId), 23, fault("from.includes('/installations/')"));
       assert(run(remove(current.targetId)).removed);
       assert.deepEqual(tree(root), before);
-      const next = run(legacy);
+      const next = run(metadataOnly);
       assert(!next.networkInspector);
       assert(!existsSync(connection));
       assert(run(remove(next.targetId)).removed);
@@ -425,7 +425,7 @@ test('Git excludes the Debug profile worker and rejects a tracked destination be
   assert(!existsSync(join(root, credentials)));
 });
 
-test('v4 publication and withdrawal recover from both sides of rename and refuse foreign state', t => {
+test('trace installation publication and withdrawal recover from both sides of rename and refuse foreign state', t => {
   const { run, file, read, root, home, remove } = setup(t, true);
   const rule = relayPolicy('android');
   const profile = JSON.stringify({ ...rule, routes: rule.routes.map(r => ({ ...r, extensions: ['transport', 'correlation'] })) });
@@ -442,9 +442,8 @@ test('v4 publication and withdrawal recover from both sides of rename and refuse
   file('policy.json', profile + '\n');
   assert.equal(run(args, 1).code, 'PLAN_CHANGED');
   file('policy.json', profile);
-  const legacy = join(home, 'embedded/installations');
   const work = join(home, 'embedded/setup');
-  const published = join(home, 'embedded/installations-v4');
+  const published = join(home, 'embedded/installations');
   const journal = () => join(work, readdirSync(work).find(name => name.endsWith('.json'))!);
   run(args, 23, fault("to.endsWith('/android/app/build.gradle')"));
   const staged = JSON.parse(readFileSync(journal(), 'utf8'));
@@ -455,15 +454,14 @@ test('v4 publication and withdrawal recover from both sides of rename and refuse
   assert.equal(run(args, 1).code, 'SETUP_CONFLICT');
   assert.deepEqual(tree(root), partial);
   writeFileSync(credentials, saved);
-  const publish = "to.includes('/installations-v4/')";
-  const withdraw = "from.includes('/installations-v4/')";
+  const publish = "to.includes('/installations/')";
+  const withdraw = "from.includes('/installations/')";
   run(args, 23, fault(publish, undefined, true));
   assert.deepEqual(readdirSync(published), []);
   run(args, 23, fault(publish));
   const { targetId, changed } = run(args);
   assert(!changed);
   assert.deepEqual(readdirSync(published), [targetId]);
-  assert(!existsSync(legacy));
   const generated = read(gradle);
   file(gradle, generated.replace('RNBoxTrace begin', 'RNBoxTrace edited'));
   assert.equal(run(remove(targetId), 1).file, gradle);
@@ -480,7 +478,7 @@ test('v4 publication and withdrawal recover from both sides of rename and refuse
   run(remove(targetId), 1);
   assert.deepEqual(tree(root), installed);
   const foreign = JSON.parse(state);
-  foreign.files.find((f: { path: string }) => f.path.endsWith('RNBoxV4.kt')).path = 'Example.js';
+  foreign.files.find((f: { path: string }) => f.path.endsWith('RNBoxTrace.kt')).path = 'Example.js';
   writeFileSync(journal(), JSON.stringify(foreign));
   run(remove(targetId), 1);
   assert.deepEqual(tree(root), installed);

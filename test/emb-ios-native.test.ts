@@ -21,7 +21,7 @@ async function input(t: TestContext) {
   });
   const adapter = plan.adapter!;
   assert.ok(adapter && adapter.native.platform === 'ios');
-  const installation = { version: 1, installationId: randomUUID(), projectRoot: project,
+  const installation = { version: 5, installationId: randomUUID(), projectRoot: project,
     platform: 'ios', policy: adapter.policy };
   const connection = { port: 18474, token: randomBytes(32).toString('hex'), serverToken: randomBytes(32).toString('hex') };
   return { f, args: { project, adapter, installation, connection }, scene: adapter.native.scene };

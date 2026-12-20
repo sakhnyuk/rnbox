@@ -176,7 +176,7 @@ Capture defaults to 60 seconds with a 300-second maximum. Stopped data remains a
 
 ### Did this press start the request?
 
-A cursor gives a time boundary. A background refresh can cross it too. For an Embedded Debug v4 target, first check the installed route grants and the live sources in `status.networkInspector.extensions`. Use the [typed example](../packages/client/README.md#read-a-traced-request-from-embedded-debug-v4) to request correlation and transport before one save. Ordinary details still work without these extensions.
+A cursor gives a time boundary. A background refresh can cross it too. For an Embedded Debug target, first check the installed route grants and the live sources in `status.networkInspector.extensions`. Use the [typed example](../packages/client/README.md#read-a-traced-request-from-embedded-debug) to request correlation and transport before one save. Ordinary details still work without these extensions.
 
 1. Keep the action result. An `actionId` identifies the issued action. Filter the capture by that ID and check each matching request. A direct match requires both a verified programmatic press reaching its actual handler and that handler synchronously starting the XHR. A timer, an effect or an `await` can break this chain. Never assign the nearest request to fill a gap.
 2. Check the matching row's `ref`, source and permitted fields. For example, the string `"false"` and the boolean `false` imply different JSON payloads. A second deliberate save gets a separate action. A redirect or retry inside the native operation can produce several exchanges for one XHR.

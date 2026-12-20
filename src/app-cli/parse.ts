@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { AppError, condition, networkFiltersV4, networkLimits, networkSelectionV4, networkStartV4,
+import { AppError, condition, networkFilters, networkLimits, networkSelection, networkStart,
   operation, pageOptions, selector } from '@rnbox/client';
 import { networkOptions, profileOptions } from '@rnbox/client/devtools';
 import { z } from 'zod';
@@ -101,7 +101,7 @@ export function parse(args: string[]) {
       case 'start': {
         allow('capture', 'policy', 'duration-ms', 'extensions');
         const extensions = text('extensions')?.split(',');
-        const options = valid(networkStartV4, {
+        const options = valid(networkStart, {
           ...(extensions && { extensions }),
           capture: text('capture'), policy: text('policy'), durationMs: numeric('duration-ms'),
         });
@@ -115,7 +115,7 @@ export function parse(args: string[]) {
         const include = fields.filter(k => values[k]).map(k => k === 'payload' ? 'request' : k);
         const select = text('select');
         if (select !== undefined && include.length !== 1) invalid();
-        const options = valid(networkSelectionV4, select !== undefined ? { section: include[0], select }
+        const options = valid(networkSelection, select !== undefined ? { section: include[0], select }
           : include.length ? { include } : {});
         return { ...base, action, options, ref } as const;
       }
@@ -123,7 +123,7 @@ export function parse(args: string[]) {
         allow('since', 'action', 'method', 'url', 'failed', 'pending', 'slower-than', 'status', ...(action === 'list' ? ['limit'] : []));
         const status = text('status');
         const actionId = text('action');
-        const filters = valid(networkFiltersV4, {
+        const filters = valid(networkFilters, {
           ...(actionId !== undefined && { actionId }),
           status: status && /^\d{3}$/.test(status) ? Number(status) : status,
           method: text('method'), url: text('url'), failed: values.failed, pending: values.pending,

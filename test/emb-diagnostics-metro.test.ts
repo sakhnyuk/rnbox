@@ -18,7 +18,7 @@ async function setup(t: TestContext, operations: Capability[], platform: 'androi
   const project = realpathSync(f.root);
   const { adapter } = planEmbedded(await analyzeEmbedded({ project }), { platform, operations });
   assert.ok(adapter);
-  const installation = { version: 1, platform, projectRoot: project, installationId: randomUUID(), policy: adapter.policy };
+  const installation = { version: 5, platform, projectRoot: project, installationId: randomUUID(), policy: adapter.policy };
   const input = { project, adapter, installation };
   const changes = await jsChanges(input);
   assert.deepEqual(await jsChanges(input), changes);
@@ -68,7 +68,7 @@ async function model(t: TestContext, operations: Capability[], os: 'android' | '
   let request: ((json: string) => void) | undefined, response: string;
   let exception: ((e: object) => void) | undefined;
   const bridge = {
-    ...installation, version: 2, runtime: randomUUID(), port: 1, token: 'token', serverToken: 'server',
+    ...installation, version: 5, runtime: randomUUID(), port: 1, token: 'token', serverToken: 'server',
     capabilities: ['inspect', 'press', 'fill', 'owners'], ready() {}, reply(json: string) { response = json; },
     async owners(tag: number, id: string) {
       request!(JSON.stringify({ id, op: 'owners', tags: tag ? [tag] : [], timeoutMs: 500 }));
@@ -140,7 +140,7 @@ async function model(t: TestContext, operations: Capability[], os: 'android' | '
     const prior = context.console.warn;
     context.console.warn = (...args: unknown[]) => prior(...args);
   }
-  const handshake = hello.parse(await socket!.receive({ version: 2, serverToken: 'server' }));
+  const handshake = hello.parse(await socket!.receive({ version: 5, serverToken: 'server' }));
   assert.deepEqual(handshake.capabilities, adapter.policy.capabilities);
   async function call(op: Capability, data: object = {}, failure?: string) {
     const id = randomUUID();
@@ -154,7 +154,17 @@ async function model(t: TestContext, operations: Capability[], os: 'android' | '
     root, hook, bridge, timers, call, XHR, context, exception, transform, api: context.__RNBoxDevTools,
     commit() { clock++; hook.onCommitFiberRoot(1, root, null, false); },
     raw(op: string) { request!(JSON.stringify({ id: 'x', op, timeoutMs: 500 })); return JSON.parse(response); },
-    close() { socket.onclose(); }, advance(ms: number) { clock += ms; },
+    close() { socket.onclose(); },
+    async reconnect() {
+      const previous = socket;
+      const last = previous.last;
+      await previous.onmessage({ data: JSON.stringify({ id: randomUUID(), timeoutMs: 500, command: { op: 'profile', mode: 'start' } }) });
+      assert.equal(previous.last, last);
+      timers.get(1000)!();
+      assert.notEqual(socket, previous);
+      hello.parse(await socket.receive({ version: 5, serverToken: 'server' }));
+    },
+    advance(ms: number) { clock += ms; },
   };
 }
 
@@ -213,6 +223,7 @@ for (const os of ['ios', 'android'] as const)
     await profile('start');
     m.close();
     assert.equal(m.timers.has(60000), false);
+    await m.reconnect();
     await profile('stop', 'NOT_FOUND');
     m.hook.onCommitFiberRoot = () => {};
     assert.equal(m.context.__RNBoxEmbeddedHandlers.ready('react'), false);

@@ -64,13 +64,13 @@ module.exports = function createNetworkPolicy() {
   const direction = d => exact(d, ['headers', 'pointers']) &&
     list(d.headers, h => /^[a-z0-9-]{1,64}$/.test(h) && !sensitive(h)) && list(d.pointers, pointer);
   const literal = s => /^[a-zA-Z0-9._~-]{1,128}$/.test(s) && s !== '.' && s !== '..';
-  function compile(profile, v4 = false) {
+  function compile(profile) {
     if (!exact(profile, ['name', 'routes']) || typeof profile.name !== 'string' ||
         !/^[a-z][a-z0-9_-]{0,63}$/.test(profile.name) || !Array.isArray(profile.routes) ||
         !profile.routes.length || profile.routes.length > 32) return;
     const routes = [];
     for (const r of profile.routes) {
-      const extended = v4 && r && 'extensions' in Object(r);
+      const extended = r && 'extensions' in Object(r);
       if (!exact(r, ['origin', 'methods', 'path', 'query', 'request', 'response', ...(extended ? ['extensions'] : [])]) ||
           (extended && (!list(r.extensions, k => ['transport', 'correlation'].includes(k)) || !r.extensions.length)) ||
           !origin(r.origin) || !list(r.methods, m => methods.includes(m)) || !r.methods.length ||
@@ -85,7 +85,6 @@ module.exports = function createNetworkPolicy() {
           segments.every((s, i) => s === null || rule.segments[i] === null || s === rule.segments[i]))) return;
       routes.push({ ...r, segments });
     }
-    if (v4 && !routes.some(r => r.extensions)) return;
     if (bytes(JSON.stringify(profile)) <= 32768) return routes;
   }
 

@@ -1,6 +1,6 @@
 'use strict';
 
-// Closed Hermes projection of the supported subset of the v4 trace schemas.
+// Closed Hermes projection of the supported subset of the trace schemas.
 // Control responses have already been parsed from JSON. The WebSocket boundary
 // additionally checks own data descriptors before calling these predicates.
 module.exports = function traceWire(platform, measures) {

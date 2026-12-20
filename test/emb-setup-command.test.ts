@@ -55,7 +55,7 @@ test('network profile is explicit, independent of inspect and redacted even in a
   const args = ['plan', '--platform', 'android', '--operations', 'network', '--test-data', ...options];
   const plan = run(root, 0, ...args);
   assert.deepEqual(plan.adapter.policy, { capabilities: ['network'], testData: false });
-  assert.equal(plan.networkInspector.bridgeVersion, 3);
+  assert.equal(plan.networkInspector.bridgeVersion, 5);
   assert.equal(plan.networkInspector.request.pointers, 1);
   assert.equal(plan.networkInspector.response.pointers, 0);
   assert.equal(plan.networkInspector.limits.bodyBytes, 65536);

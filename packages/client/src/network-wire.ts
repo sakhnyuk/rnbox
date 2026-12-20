@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { networkSectionsV4, networkSelectionV4, networkStartV4, transport } from './network.js';
-import { networkLimits as limits, networkRow, networkSections, networkSelection, networkStart } from './network.js';
+import { networkLimits as limits, networkRow, networkSections, networkSelection, networkStart, transport } from './network.js';
 
 const count = z.int().nonnegative();
 const positive = z.int().positive();
@@ -22,7 +21,7 @@ export const inspectorCommand = z.discriminatedUnion('action', [
 export type InspectorCommand = z.infer<typeof inspectorCommand>;
 export const inspectorRequest = z.strictObject({
   id: z.uuid(), timeoutMs: positive.max(120000), command: inspectorCommand,
-}).refine(req => JSON.stringify(req).length <= 16384);
+}).refine(req => Buffer.byteLength(JSON.stringify(req)) <= 16384);
 export type InspectorRequest = z.infer<typeof inspectorRequest>;
 
 // through is fixed at the first read. Snapshot pages advance by startSeq, changes by seq.
@@ -44,7 +43,7 @@ export type InspectorResult = z.infer<typeof inspectorResult>;
 export const inspectorFailure = z.strictObject({
   id: z.uuid(), ok: z.literal(false),
   code: z.enum([
-    'UNSUPPORTED', 'UNAVAILABLE', 'INVALID_REQUEST', 'SESSION_BUSY', 'BUSY', 'STALE_REF', 'STALE_CURSOR',
+    'VERSION_MISMATCH', 'UNSUPPORTED', 'UNAVAILABLE', 'INVALID_REQUEST', 'SESSION_BUSY', 'BUSY', 'STALE_REF', 'STALE_CURSOR',
     'STALE_TARGET', 'NOT_FOUND', 'SECURE', 'TIMEOUT', 'DISCONNECTED', 'CLOSED', 'BAD_RESPONSE',
     'PROBE_ERROR', 'HOST_ERROR', 'EVICTED', 'EXPIRED', 'TOO_LARGE',
   ]),
@@ -67,7 +66,7 @@ export function validInspectorResponse(request: InspectorRequest, value: unknown
 }
 
 // Reuse the same correlation checks after the IPC envelope has already been validated.
-export function matchesInspectorResult(q: InspectorCommandV4, result: InspectorResultV4) {
+export function matchesInspectorResult(q: InspectorCommand, result: InspectorResult) {
   if (result.captureId !== q.captureId || result.generation !== q.generation || result.action !== q.action)
     return false;
   if (result.action === 'list' && q.action === 'list') {
@@ -112,6 +111,7 @@ export const inspectorOwner = z.discriminatedUnion('kind', [
 ]);
 export type InspectorOwner = z.infer<typeof inspectorOwner>;
 export const inspectorIntent = z.strictObject({
+  requireCorrelation: z.literal(true).optional(),
   expected: z.strictObject({ captureId: scope.captureId, generation: positive.optional() }).optional(),
   query: z.discriminatedUnion('action', [
     networkStart.extend({ action: z.literal('start') }),
@@ -120,53 +120,11 @@ export const inspectorIntent = z.strictObject({
     z.strictObject({ action: z.literal('stop') }),
     z.strictObject({ action: z.literal('clear'), details: z.literal(true) }),
   ]),
-}).refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
-export type InspectorIntent = z.infer<typeof inspectorIntent>;
-export function inspectorWrite(q: InspectorIntentV4['query']) {
-  return q.action !== 'get' && q.action !== 'list';
-}
-
-// V4 reuses the unchanged row, pagination and mutation acknowledgements.
-export const inspectorCommandV4 = z.discriminatedUnion('action', [
-  networkStartV4.extend({ ...base, action: z.literal('start') }),
-  page.safeExtend(base),
-  z.strictObject({ ...base, action: z.literal('get'), rowId: positive, selection: networkSelectionV4 }),
-  inspectorCommand.options[3], inspectorCommand.options[4],
-]);
-export const inspectorRequestV4 = z.strictObject({
-  id: z.uuid(), timeoutMs: positive.max(120000), command: inspectorCommandV4,
-}).refine(req => Buffer.byteLength(JSON.stringify(req)) <= 16384);
-export const inspectorResultV4 = z.discriminatedUnion('action', [
-  inspectorResult.options[0], pageResult,
-  z.strictObject({ ...scope, action: z.literal('get'), row: networkRow, sections: networkSectionsV4 }),
-  inspectorResult.options[3], inspectorResult.options[4],
-]);
-export const inspectorResponseV4 = z.discriminatedUnion('ok', [
-  z.strictObject({ id: z.uuid(), ok: z.literal(true), result: inspectorResultV4 }), inspectorFailure,
-]);
-export const inspectorIntentV4 = z.strictObject({
-  expected: inspectorIntent.shape.expected,
-  requireCorrelation: z.literal(true).optional(),
-  query: z.discriminatedUnion('action', [
-    networkStartV4.extend({ action: z.literal('start') }), page,
-    z.strictObject({ action: z.literal('get'), rowId: positive, selection: networkSelectionV4 }),
-    inspectorIntent.shape.query.options[3], inspectorIntent.shape.query.options[4],
-  ]),
 }).refine(i => !i.requireCorrelation || i.query.action === 'list')
   .refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
-export type InspectorIntentV4 = z.infer<typeof inspectorIntentV4>;
-export type InspectorCommandV4 = z.infer<typeof inspectorCommandV4>;
-export type InspectorRequestV4 = z.infer<typeof inspectorRequestV4>;
-export type InspectorResultV4 = z.infer<typeof inspectorResultV4>;
-export type InspectorResponseV4 = z.infer<typeof inspectorResponseV4>;
-
-export function validInspectorResponseV4(request: InspectorRequestV4, value: unknown): boolean {
-  const parsed = inspectorResponseV4.safeParse(value);
-  if (!parsed.success || parsed.data.id !== request.id ||
-      Buffer.byteLength(JSON.stringify(parsed.data)) + 1 > limits.responseBytes) return false;
-  const r = parsed.data;
-  return r.ok ? matchesInspectorResult(request.command, r.result)
-    : r.outcome === 'rejected' || inspectorWrite(request.command);
+export type InspectorIntent = z.infer<typeof inspectorIntent>;
+export function inspectorWrite(q: InspectorIntent['query']) {
+  return q.action !== 'get' && q.action !== 'list';
 }
 
 // Private JS/native exchange. Instance and owner identity stay in the authenticated channel.

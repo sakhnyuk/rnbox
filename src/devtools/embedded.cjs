@@ -11,11 +11,9 @@ function check(ok) {
 // Planning only. The installer rechecks before/paths and owns every write.
 exports.jsChanges = async function jsChanges({ project, adapter, installation }) {
   try {
-    const { installation: v2 } = await import('@rnbox/client');
-    const { bridgeVersion, installationV3, installationV4 } = await import('@rnbox/client/embedded');
+    const { installation: schema } = await import('@rnbox/client');
+    const { EMBEDDED_VERSION } = await import('@rnbox/client/embedded');
     const { analyzeEmbedded, planEmbedded, traceGrants } = await import('../../dist/src/embedded-setup/index.js');
-    const version = bridgeVersion(installation.policy);
-    const schema = version === 4 ? installationV4 : version === 3 ? installationV3 : v2;
     const { platform, projectRoot, policy } = schema.parse(installation);
     check(realpathSync(project) === project && projectRoot === project);
     const plan = planEmbedded(await analyzeEmbedded({ project }), {
@@ -59,14 +57,17 @@ exports.jsChanges = async function jsChanges({ project, adapter, installation })
       if (has('xhr') && policy.networkInspector) {
         for (const name of ['policy', 'body', 'history', 'inspector', 'wire', 'stack']) sources.add('network-' + name);
       }
-      if (version === 4) {
-        for (const name of ['network-v4', 'network-v4-wire', 'network-transforms']) sources.add(name);
-        const { correlation } = traceGrants(policy);
-        if (correlation.routes && !correlation.missing.length) sources.add('network-correlation');
+      const { correlation, transport } = traceGrants(policy);
+      if (correlation.routes || transport.routes) {
+        sources.add('network-trace');
+        sources.add('network-trace-wire');
+        const press = correlation.routes && !correlation.missing.length;
+        if (press || transport.routes) sources.add('network-transforms');
+        if (press) sources.add('network-correlation');
       }
       for (const name of sources) add(name + '.cjs', readFileSync(join(__dirname, name + '.cjs'), 'utf8'));
       add('devtools.cjs', template('devtools.js'));
-      const scope = { ...(version === 4 && { version }), platform, policy, files: [...sources, 'devtools'] };
+      const scope = { version: EMBEDDED_VERSION, platform, policy, files: [...sources, 'devtools'] };
       add('worker.cjs', "module.exports = require('./metro.cjs').scoped(__filename, " + JSON.stringify(scope) + ");\n");
     }
     return changes;

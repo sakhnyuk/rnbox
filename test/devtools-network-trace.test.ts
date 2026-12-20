@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { helloV4, nativeOpen, nativeConfirm, nativeRevoke } from '@rnbox/client/embedded';
+import { hello as helloSchema, nativeOpen, nativeConfirm, nativeRevoke } from '@rnbox/client/embedded';
 import { traceFixture } from './emb-contract-trace-fixture.js';
 
-const adapter = createRequire(import.meta.url)('../../src/devtools/network-v4.cjs');
+const adapter = createRequire(import.meta.url)('../../src/devtools/network-trace.cjs');
 
 // Simulates synchronous control and a JS-thread JSI registration. No app installation.
 function stub(os: 'android' | 'ios') {
@@ -19,7 +19,7 @@ function stub(os: 'android' | 'ios') {
   const bridge = {
     traceABI: 1, tracePress: true, traceMeasures: os === 'android' ? ['waitForHeaders','bodyRead'] : ['waitForResponse','response'],
     traceForward(...args: unknown[]) { calls.push(args); },
-    traceV4(text: string) {
+    traceCommand(text: string) {
       const q = JSON.parse(text);
       calls.push(q);
       if (q.op === 'activate') {
@@ -46,7 +46,7 @@ function stub(os: 'android' | 'ios') {
     get receive() { return receive; }, get lease() { return lease; } };
 }
 
-for (const os of ['android','ios'] as const) test('private v4 bridge, ' + os, () => {
+for (const os of ['android','ios'] as const) test('private trace bridge, ' + os, () => {
   const s = stub(os), { f, api, bridge } = s;
   const received: object[] = [];
   const a = adapter(bridge, api, s.clock, (v: object) => received.push(v));
@@ -83,7 +83,7 @@ test('no public callback, no lease resurrection, transport requires no JSI press
   assert(!a.signal('confirm',s.f.confirm));
   assert.deepEqual(a.drain(),[]);
   a.close();
-  s.bridge.traceV4=()=>{throw Error('redacted');};
+  s.bridge.traceCommand=()=>{throw Error('redacted');};
   assert(!a.activate(s.f.scope,['correlation'],10000));
   assert.equal('bindTrace' in s.api,false);
 });
@@ -133,8 +133,8 @@ test('only an accepted pending transport permit can transfer once', () => {
 test('a duplicate or failed binding invalidates activation and retained handles', () => {
   for (const mode of ['duplicate','throw','miss','late']) {
     const s = stub('ios');
-    const original = s.bridge.traceV4;
-    s.bridge.traceV4 = text => {
+    const original = s.bridge.traceCommand;
+    s.bridge.traceCommand = text => {
       if (JSON.parse(text).op !== 'activate') return original(text);
       if (mode === 'throw') s.api.bindTrace(() => { throw Error(); });
       if (mode === 'miss') return JSON.stringify({epoch: s.f.open.epoch});
@@ -152,13 +152,13 @@ test('a duplicate or failed binding invalidates activation and retained handles'
   }
 });
 const load = createRequire(import.meta.url);
-for (const os of ['android', 'ios'] as const) test('v4 closed wire and source permissions, ' + os, () => {
+for (const os of ['android', 'ios'] as const) test('closed wire and source permissions, ' + os, () => {
   const { hello, result, get, start } = traceFixture(os);
   const profile = hello.policy.networkInspector;
   const policy = load('../../src/devtools/network-policy.cjs')();
-  assert(!policy.compile(profile));
-  assert(policy.compile(profile, true));
-  const validator = load('../../src/devtools/network-v4-wire.cjs')(os);
+  assert(policy.compile(profile));
+  assert(!policy.compile({ ...profile, routes: [{ ...profile.routes[0], extensions: [] }] }));
+  const validator = load('../../src/devtools/network-trace-wire.cjs')(os);
   const wire = load('../../src/devtools/network-wire.cjs')(policy, profile, validator);
   assert(wire.valid(start.command));
   assert(wire.valid(get.command));
@@ -275,9 +275,9 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
     setTimeout(fn:Function) { timers.set(++serial,fn); return serial; },
     clearTimeout(n:number) { timers.delete(n); } };
   const get = (name:string) => load('../../src/devtools/' + name + '.cjs');
-  const bridge = Object.assign(s.bridge, {version:4, policy:f.hello.policy, platform:os, runtime:f.hello.runtime});
-  const original = bridge.traceV4;
-  bridge.traceV4 = text => {
+  const bridge = Object.assign(s.bridge, {version:5, policy:f.hello.policy, platform:os, runtime:f.hello.runtime});
+  const original = bridge.traceCommand;
+  bridge.traceCommand = text => {
     const q = JSON.parse(text);
     if (q.op === 'activate') s.api.bindTrace = global.__RNBoxDevTools.bindTrace;
     if (q.op === 'drain') {
@@ -286,8 +286,8 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
     }
     return original(text);
   };
-  get('runtime')(global, get('fiber'), null, get('events'), { version:4, platform:os, policy:f.hello.policy },
-    ...['policy','body','history','inspector','wire','stack','v4','v4-wire','correlation'].map(n => get('network-'+n)));
+  get('runtime')(global, get('fiber'), null, get('events'), { version:5, platform:os, policy:f.hello.policy },
+    ...['policy','body','history','inspector','wire','stack','trace','trace-wire','correlation'].map(n => get('network-'+n)));
   const api = global.__RNBoxDevTools;
   api.observe();
   for (const site of ['setup','hmr','renderer','dom','synthetic','refresh','react']) api.trace.site(site);
@@ -388,8 +388,8 @@ for (const proof of ['yes','no','unknown','malformed','js']) test('ticketed prob
     assert.equal(frames.length,before+1);
     return frames.at(-1);
   };
-  const hello = helloV4.parse(await raw({ version:4,serverToken:bridge.serverToken }));
-  assert(hello.networkInspector?.extensions.correlation?.ready);
+  const hello = helloSchema.parse(await raw({ version:5,serverToken:bridge.serverToken }));
+  assert(hello.networkInspector?.extensions?.correlation?.ready);
   assert((await raw(f.start)).ok);
   const request = { id:randomUUID(),timeoutMs:1500,command:{ ...f.press,ref:{ ...f.press.ref,tag:7 } } };
   const reply = await raw(request);
@@ -564,10 +564,10 @@ test('loss of the JS lease followed by a denied final URL leaves no transport ev
 });
 
 test('replaced observer or native method blocks fresh capture and metadata does not renew', () => {
-  for (const site of ['react','traceV4','xhr']) {
+  for (const site of ['react','traceCommand','xhr']) {
     const {f,s,command,global,handlers} = runtime('android',['correlation','transport']);
     if (site === 'react') global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot = () => {};
-    if (site === 'traceV4') s.bridge.traceV4 = () => 'false';
+    if (site === 'traceCommand') s.bridge.traceCommand = () => 'false';
     if (site === 'xhr') global.XMLHttpRequest.prototype.send = () => {};
     assert.throws(() => command(f.start.command),/UNSUPPORTED/);
     assert.equal(s.calls.length,0);
@@ -645,10 +645,10 @@ async function lateProbe(os: 'ios' | 'android', transport = true, lazyFill = fal
     assert.equal(socket.frames.length,before+1);
     return JSON.parse(socket.frames.at(-1)!);
   };
-  const hello = async () => helloV4.parse(await raw({version:4,serverToken:bridge.serverToken}));
+  const hello = async () => helloSchema.parse(await raw({version:5,serverToken:bridge.serverToken}));
   const initial = await hello();
-  assert.equal(initial.networkInspector?.extensions.correlation?.ready,false);
-  assert.equal(initial.networkInspector?.extensions.transport?.ready,transport);
+  assert.equal(initial.networkInspector?.extensions?.correlation?.ready,false);
+  assert.equal(initial.networkInspector?.extensions?.transport?.ready,transport);
   const call = (command:unknown) => raw({id:randomUUID(),timeoutMs:2000,command});
   const details = (action:string,extra = {}) => call({ op:'networkInspector',...f.scope,action,...extra });
   const start = async () => {
@@ -684,7 +684,7 @@ for (const os of ['ios','android'] as const) {
     await m.refresh();
     assert.equal(m.sockets[0]!.readyState,3);
     await m.reconnect();
-    assert.equal((await m.hello()).networkInspector?.extensions.correlation?.ready,true);
+    assert.equal((await m.hello()).networkInspector?.extensions?.correlation?.ready,true);
     assert((await m.call(m.f.start.command)).ok);
   });
 }
@@ -706,7 +706,7 @@ test('active TTL keeps the lazy source deferred until read expiry, idle gain rec
   }
 });
 
-test('v4 closes on lost or replaced sources, capabilities and HMR even with retained details', async () => {
+test('the probe closes on lost or replaced sources, capabilities and HMR even with retained details', async () => {
   for (const mode of ['loss','mixed','revert','caps','gain','measures','sources','handler','bridge','hmr','hmr-unavailable']) {
     const m = await lateProbe('ios',mode !== 'hmr-unavailable',mode === 'gain');
     await m.start();
@@ -730,7 +730,7 @@ test('v4 closes on lost or replaced sources, capabilities and HMR even with reta
   }
 });
 
-test('a second real HMR change invalidates retained v4 details even with no ready extension', async () => {
+test('a second real HMR change invalidates retained details even with no ready extension', async () => {
   const m = await lateProbe('ios',false);
   m.api.trace.invalidate();
   await m.refresh();

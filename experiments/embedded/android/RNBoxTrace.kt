@@ -59,7 +59,7 @@ private fun Fields.uuid(key: String): String = (get(key) as String).also {
 }
 private fun Fields.budget() = (get("remainingMs") as Long).also { require(it in 1..300000L) }
 
-internal class RNBoxV4(private val context: ReactApplicationContext) {
+internal class RNBoxTrace(private val context: ReactApplicationContext) {
     private val keys = setOf("captureId", "generation", "epoch")
     @Volatile private var key: Fields? = null
     private var expires = 0L
@@ -136,7 +136,7 @@ internal class RNBoxV4(private val context: ReactApplicationContext) {
         armed = null
     }
 
-    internal class Check(owner: RNBoxV4, val epoch: String, val nonce: String,
+    internal class Check(owner: RNBoxTrace, val epoch: String, val nonce: String,
                          private val surface: Long, private val serial: Long, private val deadline: Long) {
         private val owner = WeakReference(owner)
         private val consumed = java.util.concurrent.atomic.AtomicBoolean()

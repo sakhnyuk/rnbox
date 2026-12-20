@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test, { type TestContext } from 'node:test';
 import { WebSocket } from 'ws';
-import { inspectorRequest, inspectorRequestV4, type InspectorCommandV4 } from '@rnbox/client/embedded';
+import { inspectorRequest, type InspectorCommand } from '@rnbox/client/embedded';
 import { bind } from '../src/app/index.js';
-import { installationDirectory, key, readConnection } from '../src/app/registry.js';
+import { key, readConnection } from '../src/app/registry.js';
 import { startListener } from '../src/embedded-cli/index.js';
 import { bin, child, cli, environment, hosted, install } from './emb-cli-fixture.js';
 import { traceFixture } from './emb-contract-trace-fixture.js';
@@ -25,19 +25,14 @@ async function setup(t: TestContext, tracePlatform?: 'android' | 'ios') {
   const { root, home } = environment(t);
   const { item, dir } = await install(t, root, tracePlatform);
   const targetId = item.installationId;
-  const legacy = networkFixture(item.platform, root);
-  const { exchanges, ready, counters } = legacy;
+  const plain = networkFixture(item.platform, root);
+  const { exchanges, ready, counters } = plain;
   const trace = tracePlatform && traceFixture(tracePlatform, undefined, root);
-  const { config, hello } = trace || legacy;
+  const { config, hello } = trace || plain;
   const policy = config.installation.policy;
   if (!trace) policy.capabilities.push('inspect', 'press');
   const installation = { ...config.installation, installationId: targetId };
   writeFileSync(join(dir, 'installation.json'), JSON.stringify(installation));
-  if (trace) {
-    const parent = installationDirectory(home, installation);
-    mkdirSync(parent, { mode: 0o700 });
-    renameSync(dir, join(parent, targetId));
-  }
   await startListener(installation);
   const { port, token, serverToken } = readConnection(targetId);
   const socket = new WebSocket('ws://127.0.0.1:' + port + '/embedded', {
@@ -47,7 +42,7 @@ async function setup(t: TestContext, tracePlatform?: 'android' | 'ios') {
   const [first] = await once(socket, 'message');
   assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: config.version });
   socket.send(JSON.stringify({ ...hello, installationId: targetId, capabilities: policy.capabilities }));
-  const calls: InspectorCommandV4[] = [];
+  const calls: InspectorCommand[] = [];
   const state = { pending: false, hidden: false, inject: false, active: true, lost: 0, ignoreClear: false, visible: false, presses: 0, rejectNextPoll: false,
     hold: undefined as PromiseWithResolvers<void> | undefined };
   const results = exampleResults();
@@ -69,7 +64,7 @@ async function setup(t: TestContext, tracePlatform?: 'android' | 'ios') {
     }
     if (frame.command.op === 'inspect') return reply(results.inspect);
     if (frame.command.op === 'network') return reply(results.network);
-    const { command } = (trace ? inspectorRequestV4 : inspectorRequest).parse(frame);
+    const { command } = inspectorRequest.parse(frame);
     calls.push(command);
     const { captureId, generation, action } = command;
     const scope = { action, captureId, generation };
@@ -339,10 +334,10 @@ test('a press waits for the in-flight inspector read before inspect and dispatch
 });
 
 for (const platform of ['android', 'ios'] as const) {
-  test(platform + ' v4 CLI and SDK share action evidence, metrics and one request across processes', async t => {
+  test(platform + ' CLI and SDK share action evidence, metrics and one request across processes', async t => {
     const { root, state, calls, command } = await setup(t, platform);
     const status = (await cli(root, ['status'])).result;
-    assert.equal(status.bridgeVersion, 4);
+    assert.equal(status.bridgeVersion, 5);
     assert(status.networkInspector.extensions.correlation.ready);
     const { cursor } = (await command([...start, '--extensions', 'correlation,transport'])).result;
     const action = (await cli(root, ['press', '--test-id', 'save'])).result;
@@ -392,7 +387,7 @@ for (const platform of ['android', 'ios'] as const) {
   });
 }
 
-test('v3 refuses an extension request without starting or downgrading', async t => {
+test('a plain details policy refuses an extension request without starting or downgrading', async t => {
   const { calls, command } = await setup(t);
   assert.equal((await command([...start, '--extensions', 'transport'], 1)).code, 'UNSUPPORTED');
   assert.deepEqual(calls, []);

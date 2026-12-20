@@ -1,6 +1,6 @@
 'use strict';
 
-// Hermes counterpart of the v3 inspector schemas. Check the producer's output
+// Hermes counterpart of the inspector schemas. Check the producer's output
 // against the installed rule and the requested selection before JSON.stringify.
 module.exports = function createNetworkWire(policy, profile, trace) {
   const fields = ['request', 'response', 'headers', 'initiator', 'timing'];
@@ -124,8 +124,8 @@ module.exports = function createNetworkWire(policy, profile, trace) {
       if (--budget < 0 || depth > 10) return false;
       if (value === null || typeof value !== 'object') return ['boolean', 'number', 'string'].includes(typeof value) || value === null;
       const array = Array.isArray(value);
-      if (trace && (Object.getOwnPropertySymbols(value).length ||
-          Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype))) return false;
+      if (Object.getOwnPropertySymbols(value).length ||
+          Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
       if ('toJSON' in value || (array && value.length > 64)) return false;
       const keys = Object.getOwnPropertyNames(value);
       if (array && keys.length !== value.length + 1) return false;

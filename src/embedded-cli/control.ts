@@ -32,7 +32,7 @@ export function frame(socket: Socket, receive: (value: unknown) => void) {
   });
 }
 
-function exchange(path: string, request: wire.AnyIpcRequest) {
+function exchange(path: string, request: wire.IpcRequest) {
   return new Promise<unknown>((resolve, reject) => {
     const socket = createConnection(path);
     let sent = false;
@@ -62,7 +62,7 @@ function exchange(path: string, request: wire.AnyIpcRequest) {
 }
 
 function base({ installationId, platform }: Address) {
-  return { version: 1 as const, installationId, platform, id: randomUUID(), deadline: Date.now() + 3000 };
+  return { version: wire.EMBEDDED_VERSION, installationId, platform, id: randomUUID(), deadline: Date.now() + 3000 } as const;
 }
 
 // Only the holder of the installation lock may reclaim a refused, unchanged socket.
@@ -72,20 +72,11 @@ export async function owner(path: string, item: Installation, stopping = false) 
   if (!before.isSocket() || before.uid !== process.getuid!() || before.nlink !== 1)
     throw new AppError('UNSAFE_STATE');
   try {
-    const version = wire.bridgeVersion(item.policy);
-    const legacy = await exchange(path, { ...base(item), op: 'status' }).catch(e => {
-      if (e instanceof AppError && e.code === 'UNSUPPORTED') return null;
-      throw e;
-    });
-    if ((legacy === null) !== (version === 4)) throw new AppError('VERSION_MISMATCH');
-    const state = version === 4 ? wire.listenerStatusV4.safeParse(
-      await exchange(path, { ...base(item), version: 4, op: 'status' })) : wire.listenerStatus.safeParse(legacy);
-    if (!state.success) throw new AppError('BAD_RESPONSE');
-    if (state.data.installationId !== item.installationId || state.data.platform !== item.platform)
+    const state = wire.parseListenerStatus(await exchange(path, { ...base(item), op: 'status' }));
+    if (state.installationId !== item.installationId || state.platform !== item.platform)
       throw new AppError('STALE_TARGET');
-    if (!stopping && version !== (state.data.bridgeVersion ?? 2))
-      throw new AppError('VERSION_MISMATCH');
-    return state.data.processId;
+    if (!stopping && state.peerError) throw new AppError(state.peerError);
+    return state.processId;
   } catch (e) {
     if (!(e instanceof AppError && e.code === 'NO_LISTENER')) throw e;
     const now = lstatSync(path, { throwIfNoEntry: false });
@@ -100,7 +91,7 @@ export async function stop(item: Installation, path: string, expected?: string) 
   const processId = await owner(path, item, true);
   if (!processId) return { stopped: false };
   if (expected !== undefined && processId !== expected) throw new AppError('STALE_TARGET');
-  const result = wire.stopped.safeParse(await exchange(path, { ...base(item), version: wire.bridgeVersion(item.policy) === 4 ? 4 : 1, op: 'stop', processId }));
+  const result = wire.stopped.safeParse(await exchange(path, { ...base(item), op: 'stop', processId }));
   if (!result.success) throw new AppError('BAD_RESPONSE', 'unknown');
   return result.data;
 }

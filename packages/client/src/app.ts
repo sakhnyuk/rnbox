@@ -1,3 +1,4 @@
+import { networkPolicy } from './network-policy.js';
 import type { NetworkInspector, NetworkStatus } from './network.js';
 import { z } from 'zod';
 import { evidence, owner, results, source } from './devtools.js';
@@ -18,11 +19,14 @@ export const capabilities = z
   .array(operation)
   .max(operation.options.length)
   .refine((a) => new Set(a).size === a.length);
-export const policy = z.strictObject({ capabilities, testData: z.boolean() });
+export const EMBEDDED_VERSION = 5;
+export const policy = z.strictObject({
+  capabilities, testData: z.boolean(), networkInspector: networkPolicy.optional(),
+}).refine(p => !p.networkInspector || p.capabilities.includes('network'));
 export type Policy = z.infer<typeof policy>;
 export const platform = z.enum(['android', 'ios']);
 export const installation = z.strictObject({
-  version: z.literal(1),
+  version: z.literal(EMBEDDED_VERSION),
   projectRoot: z.string().startsWith('/'),
   installationId: z.uuid(),
   platform,
@@ -127,8 +131,8 @@ export type ProfileMode = 'start' | 'read' | 'stop';
 export type NetworkMode = 'read' | 'clear';
 export type Timeout = { timeoutMs?: number };
 export type AppStatus = {
-  /** Negotiated Embedded protocol for opt-in installations, independent of capture permissions. */
-  bridgeVersion?: 3 | 4;
+  /** Embedded protocol, independent of capture permissions. */
+  bridgeVersion?: typeof EMBEDDED_VERSION;
   networkInspector?: NetworkStatus;
   connected: boolean;
   mode: 'embedded' | 'hosted';

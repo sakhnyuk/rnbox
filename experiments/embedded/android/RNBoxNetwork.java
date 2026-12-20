@@ -81,7 +81,7 @@ public final class RNBoxNetwork {
 
   static final class Permit {
     final Map<String, ?> fields;
-    final WeakReference<RNBoxV4> scope;
+    final WeakReference<RNBoxTrace> scope;
     final String epoch;
     final Route route;
     final long deadline;
@@ -93,7 +93,7 @@ public final class RNBoxNetwork {
     int assigned;
     volatile RNBoxMetrics metrics;
 
-    Permit(RNBoxV4 owner, Map<String, ?> fields, Route route, long deadline) {
+    Permit(RNBoxTrace owner, Map<String, ?> fields, Route route, long deadline) {
       this.fields = fields;
       scope = new WeakReference<>(owner);
       epoch = (String) fields.get("epoch");
@@ -102,7 +102,7 @@ public final class RNBoxNetwork {
     }
 
     boolean live() {
-      RNBoxV4 owner = scope.get();
+      RNBoxTrace owner = scope.get();
       return !revoked && owner != null && SystemClock.elapsedRealtime() < deadline && owner.live(epoch);
     }
 
@@ -117,7 +117,7 @@ public final class RNBoxNetwork {
   // Both queue markers are submitted from synchronous JS control. The
   // callback can run before queued dispatch, but a later replay cannot pass
   // the end marker. Neither marker alone identifies a call.
-  synchronized boolean open(RNBoxV4 owner, Map<String, ?> fields, long deadline) {
+  synchronized boolean open(RNBoxTrace owner, Map<String, ?> fields, long deadline) {
     long attempt = (Long) fields.get("attempt");
     long index = (Long) fields.get("routeIndex");
     if (attempt <= last || pending.size() >= 32 || index < 0 || index >= routes.size()) return false;

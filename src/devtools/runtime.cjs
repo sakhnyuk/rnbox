@@ -39,14 +39,16 @@ module.exports = function install(global, createInspector, createRecorder, creat
 
   const events = createEvents?.({ global, inspector, recorder, fail, now });
 
-  const v4 = scope?.version === 4;
   const sites = new Map();
   let trace, invalidations = 0;
-  const correlation = v4 && allowed('react') && allowed('inspect') && allowed('press') &&
+  const correlation = createTrace && allowed('react') && allowed('inspect') && allowed('press') &&
     createCorrelation?.({ inspector, roots, now, observing });
-  function verified(k) {
+  function verified(extensions) {
     if (invalidations || !events.detailsReady() || sites.get('xhr') !== global.XMLHttpRequest ||
         !sites.has('setup') || !sites.has('hmr') || global.__RNBoxDevTools?.trace !== traceHooks) return false;
+    return extensions.every(sourceReady);
+  }
+  function sourceReady(k) {
     if (k === 'transport') {
       const net = sites.get('network');
       return net && typeof net.send === 'function' && net.object.sendRequest === net.send &&
@@ -66,7 +68,7 @@ module.exports = function install(global, createInspector, createRecorder, creat
   function guard(fn) {
     return (...args) => { try { return fn(...args); } catch {} };
   }
-  const traceHooks = v4 && Object.freeze({
+  const traceHooks = createTrace && Object.freeze({
     ...correlation?.hooks, site:guard(observeSite), invalidate:guard(invalidate),
     begin:guard(xhr => trace?.begin(xhr)),
     callback:guard((xhr,token,original) => trace?.callback(xhr,token,original)),
@@ -167,7 +169,7 @@ module.exports = function install(global, createInspector, createRecorder, creat
   function connect(bridge, bind) {
     if (scope) {
       const profile = scope.policy.networkInspector;
-      if (connected || !bridge || bridge.version !== (v4 ? 4 : profile ? 3 : 2) || bridge.platform !== scope.platform ||
+      if (connected || !bridge || bridge.version !== scope.version || bridge.platform !== scope.platform ||
           bridge.policy?.testData !== scope.policy.testData ||
           JSON.stringify(bridge.policy?.capabilities) !== JSON.stringify(scope.policy.capabilities)) return;
       connected = true;
@@ -176,20 +178,20 @@ module.exports = function install(global, createInspector, createRecorder, creat
         if (profile && createPolicy && same(scope.policy, bridge.policy)) {
           try {
             const policy = createPolicy();
-            const validator = v4 && createValidator(scope.platform,bridge.traceMeasures?.slice?.());
-            if (v4) trace = createTrace(bridge,global.__RNBoxDevTools,now,correlation?.materialize,
+            const validator = createValidator?.(scope.platform,bridge.traceMeasures?.slice?.());
+            if (createTrace) trace = createTrace(bridge,global.__RNBoxDevTools,now,correlation?.materialize,
               { global,profile,platform:scope.platform,validator,correlation,verified,bytes:policy.bytes });
             wire = createWire(policy, profile, validator);
             const serviceOrigin = /^https?:\/\/[^/]+/.exec(global.__RNBoxNetworkMap?.url)?.[0];
             network = createNetwork({ global, now, profile, policy, body: createBody(global, policy),
               createHistory, initiator: createStack(global, wire.location), serviceOrigin,
-              trace, matches: () => bridge.version === (v4 ? 4 : 3) && same(scope.policy, bridge.policy) });
+              trace, matches: () => bridge.version === scope.version && same(scope.policy, bridge.policy) });
           } catch {}
         }
         try { events.observeNetwork(network); } catch {}
       }
       bind({ global, bridge, allowed, observing, dispatch, events, recorder, network, wire,
-        ...(v4 && { revision: () => global.__RNBoxDevTools?.trace === traceHooks ? invalidations : -1 }) });
+        ...(traceHooks && { revision: () => global.__RNBoxDevTools?.trace === traceHooks ? invalidations : -1 }) });
       if (!allowed('owners') || typeof global.RN$registerCallableModule !== 'function') return;
     } else {
       global.__RNBoxDiagnostics?.connect(bridge);
@@ -241,7 +243,7 @@ module.exports = function install(global, createInspector, createRecorder, creat
       const next = global.__REACT_DEVTOOLS_GLOBAL_HOOK__?.onCommitFiberRoot;
       if (prior === observer && typeof next === 'function') observer = next;
     } }),
-    ...(v4 && { trace:traceHooks }),
+    ...(traceHooks && { trace:traceHooks }),
     observe, connect, ...events?.helpers,
   };
 };

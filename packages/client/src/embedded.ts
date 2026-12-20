@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  AppError,
+  EMBEDDED_VERSION,
   action,
   capabilities,
   eventPage,
@@ -11,35 +13,49 @@ import {
   policy,
   profileResult,
 } from './app.js';
-import { evidence, networkOptions, profileOptions, results } from './devtools.js';
+import { evidence, owners as devOwners, networkOptions, profileOptions, results } from './devtools.js';
 import {
-  inspectorRequest, inspectorIntent, inspectorRequestV4, inspectorIntentV4, inspectorOwner, type InspectorIntentV4, type InspectorOwner, type InspectorResultV4,
+  inspectorRequest, inspectorIntent, inspectorOwner, type InspectorIntent, type InspectorOwner, type InspectorResult,
 } from './network-wire.js';
-import { networkPolicy, networkReadiness, networkPolicyV4, networkReadinessV4 } from './network.js';
-import { connection, owners } from './protocol.js';
+import { networkReadiness } from './network.js';
 
+export const connection = z.strictObject({
+  serverToken: z.string().regex(/^[a-f0-9]{64}$/),
+  port: z.int().min(1024).max(65535),
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const owners = devOwners.refine(r => r.owners.length === 1);
+export type Connection = z.infer<typeof connection>;
+
+export { EMBEDDED_VERSION };
+const version = z.literal(EMBEDDED_VERSION);
 const uuid = z.uuid();
 const tag = z.int().positive().max(2147483647);
-export const config = z.strictObject({ version: z.literal(2), installation, connection });
+export const config = z.strictObject({ version, installation, connection });
 export type Config = z.infer<typeof config>;
 const target = { installationId: uuid, platform };
-export const hello = z
-  .strictObject({
-    version: z.literal(2),
-    ...target,
-    runtime: uuid,
-    policy,
-    capabilities,
-    unavailable: capabilities,
-  })
-  .refine(
-    (h) =>
-      [...h.capabilities, ...h.unavailable].every((op) => h.policy.capabilities.includes(op)) &&
-      !h.capabilities.some((op) => h.unavailable.includes(op)),
-  );
-export type HelloV2 = z.infer<typeof hello>;
+export const hello = z.strictObject({
+  version, ...target, runtime: uuid, policy, capabilities, unavailable: capabilities,
+  networkInspector: networkReadiness.optional(),
+}).refine(h => {
+  const caps = h.capabilities, ready = h.networkInspector;
+  if (![...caps, ...h.unavailable].every(op => h.policy.capabilities.includes(op)) ||
+      caps.some(op => h.unavailable.includes(op))) return false;
+  if (!ready) return true;
+  const profile = h.policy.networkInspector;
+  if (!profile || !caps.includes('network') || ready.policy !== profile.name) return false;
+  const { correlation, transport } = ready.extensions ?? {};
+  for (const name of ['correlation','transport'] as const)
+    if (!!ready.extensions?.[name] !== profile.routes.some(r => r.extensions?.includes(name))) return false;
+  if (correlation?.ready && (!caps.includes('inspect') || (!caps.includes('press') && !caps.includes('fill')) ||
+      (correlation.measures.includes('press') && (!caps.includes('press') || !caps.includes('react'))) ||
+      (correlation.sources.includes('react') && !caps.includes('react')))) return false;
+  return !transport?.ready || transport.sources[0] === (h.platform === 'android' ? 'okhttp' : 'urlSession');
+});
 export const peer = hello.safeExtend({ connectionId: uuid });
-export type Peer = z.infer<typeof peer> | PeerV3 | PeerV4;
+export type Hello = z.infer<typeof hello>;
+export type Peer = z.infer<typeof peer>;
+
 export const reference = z.strictObject({
   runtime: uuid,
   root: uuid,
@@ -47,7 +63,7 @@ export const reference = z.strictObject({
   testID: label,
   tag: tag.optional(),
 });
-export type ReferenceV2 = z.infer<typeof reference>;
+export type Reference = z.infer<typeof reference>;
 export const node = reference
   .omit({ runtime: true })
   .extend({
@@ -93,11 +109,12 @@ export const reply = {
   errors: eventPage,
 };
 export type Reply = { [K in keyof typeof reply]: z.infer<(typeof reply)[K]> };
-export const request = z.strictObject({ id: uuid, timeoutMs: timeout, command });
+const ordinaryRequest = z.strictObject({ id: uuid, timeoutMs: timeout, command });
 export const failure = z.strictObject({
   id: uuid,
   ok: z.literal(false),
   code: z.enum([
+    'VERSION_MISMATCH',
     'NO_ROOT',
     'AMBIGUOUS_ROOT',
     'STALE_REF',
@@ -126,22 +143,14 @@ export const response = z.discriminatedUnion('ok', [
   failure,
 ]);
 export type Response = z.infer<typeof response>;
-export const start = z.strictObject({ version: z.literal(1), ...target });
+export const start = z.strictObject({ version, ...target });
 const ipc = start.extend({ id: uuid, deadline: z.int().positive() });
-export const ipcRequest = z.discriminatedUnion('op', [
-  ipc.extend({ op: z.literal('status') }),
-  ipc.extend({ op: z.literal('call'), connectionId: uuid, runtime: uuid, command }),
-  ipc.extend({ op: z.literal('inspector'), connectionId: uuid, runtime: uuid, owner: inspectorOwner, intent: inspectorIntent }),
-  ipc.extend({ op: z.literal('stop'), processId: uuid }),
-]);
-export type IpcRequest = z.infer<typeof ipcRequest>;
-
 export const stopped = z.strictObject({ stopped: z.literal(true) });
 export const maxBytes = 1024 * 1024;
 export interface Channel {
   status(timeoutMs: number, signal?: AbortSignal): Promise<Peer>;
-  inspector?(expected: Peer, owner: InspectorOwner, intent: InspectorIntentV4, timeoutMs: number,
-    signal?: AbortSignal): Promise<InspectorResultV4>;
+  inspector?(expected: Peer, owner: InspectorOwner, intent: InspectorIntent, timeoutMs: number,
+    signal?: AbortSignal): Promise<InspectorResult>;
   call<K extends Command['op']>(expected: Peer, command: Command & { op: K }, timeoutMs: number,
     owner?: InspectorOwner, beforeSend?: () => void, waitSignal?: AbortSignal): Promise<Reply[K]>;
   close(): Promise<void>;
@@ -161,71 +170,11 @@ export function isWrite(q: Command) {
 }
 export { projectReact, projectNetwork, projectProfile } from './projection.js';
 
-// v3 is an explicit installation choice. The v2 schemas above remain closed.
 export * from './network-wire.js';
 export { networkClient } from './network-client.js';
-export const policyV3 = policy.extend({ networkInspector: networkPolicy })
-  .refine(p => p.capabilities.includes('network'));
-export const installationV3 = installation.extend({ policy: policyV3 });
-export const configV3 = config.extend({ version: z.literal(3), installation: installationV3 });
-export type ConfigV3 = z.infer<typeof configV3>;
-export type InstallationV3 = z.infer<typeof installationV3>;
-export const helloV3 = z.strictObject({
-  version: z.literal(3), ...target, runtime: uuid, policy: policyV3,
-  capabilities, unavailable: capabilities, networkInspector: networkReadiness.optional(),
-}).refine(h =>
-  [...h.capabilities, ...h.unavailable].every(op => h.policy.capabilities.includes(op)) &&
-  !h.capabilities.some(op => h.unavailable.includes(op)) &&
-  (!h.networkInspector || (h.capabilities.includes('network') &&
-    h.networkInspector.policy === h.policy.networkInspector.name)));
-export type HelloV3 = z.infer<typeof helloV3>;
-export const peerV3 = helloV3.safeExtend({ connectionId: uuid });
-export type PeerV3 = z.infer<typeof peerV3>;
-export const requestV3 = z.union([request, inspectorRequest]);
-export type RequestV3 = z.infer<typeof requestV3>;
-export function supportsInspector(peer: HelloV2 | HelloV3 | HelloV4) {
-  return peer.version !== 2 && peer.capabilities.includes('network') && !!peer.networkInspector;
+export function supportsInspector(peer: Hello) {
+  return peer.capabilities.includes('network') && !!peer.networkInspector;
 }
-
-export const listenerStatus = start.extend({
-  processId: uuid, bridgeVersion: z.literal(3).optional(), peer: z.union([peer, peerV3]).nullable(),
-});
-export type ListenerStatus = z.infer<typeof listenerStatus>;
-
-// A V4 profile must grant at least one extension. Never infer support from the profile alone.
-export const policyV4 = policy.extend({ networkInspector: networkPolicyV4 })
-  .refine(p => p.capabilities.includes('network'));
-export const installationV4 = installation.extend({ policy: policyV4 });
-export const configV4 = config.extend({ version: z.literal(4), installation: installationV4 });
-export type ConfigV4 = z.infer<typeof configV4>;
-export type InstallationV4 = z.infer<typeof installationV4>;
-export function bridgeVersion(p: z.infer<typeof policy>): 2 | 3 | 4 {
-  if (!('networkInspector' in p)) return 2;
-  if (networkPolicyV4.safeParse(p.networkInspector).success) return 4;
-  networkPolicy.parse(p.networkInspector);
-  return 3;
-}
-export const helloV4 = z.strictObject({
-  version: z.literal(4), ...target, runtime: uuid, policy: policyV4, capabilities, unavailable: capabilities,
-  networkInspector: networkReadinessV4.optional(),
-}).refine(h => {
-  const caps = h.capabilities, ready = h.networkInspector;
-  if (![...caps, ...h.unavailable].every(op => h.policy.capabilities.includes(op)) ||
-      caps.some(op => h.unavailable.includes(op))) return false;
-  if (!ready) return true;
-  const profile = h.policy.networkInspector;
-  if (!caps.includes('network') || ready.policy !== profile.name) return false;
-  const { correlation, transport } = ready.extensions;
-  for (const name of ['correlation','transport'] as const)
-    if (!!ready.extensions[name] !== profile.routes.some(r => r.extensions?.includes(name))) return false;
-  if (correlation?.ready && (!caps.includes('inspect') || (!caps.includes('press') && !caps.includes('fill')) ||
-      (correlation.measures.includes('press') && (!caps.includes('press') || !caps.includes('react'))) ||
-      (correlation.sources.includes('react') && !caps.includes('react')))) return false;
-  return !transport?.ready || transport.sources[0] === (h.platform === 'android' ? 'okhttp' : 'urlSession');
-});
-export const peerV4 = helloV4.safeExtend({ connectionId: uuid });
-export type HelloV4 = z.infer<typeof helloV4>;
-export type PeerV4 = z.infer<typeof peerV4>;
 
 // Only the authenticated socket owner can issue a ticket. IPC callers supply no ticket.
 export const actionTicket = z.strictObject({
@@ -233,25 +182,28 @@ export const actionTicket = z.strictObject({
 }).refine(t => new Set([t.captureId,t.actionId,t.nonce]).size === 3);
 export type ActionTicket = z.infer<typeof actionTicket>;
 export const ticketedPress = z.strictObject({ op: z.literal('press'), ref: reference, ticket: actionTicket });
-export const actionV4 = action.extend({ actionId: uuid });
-export const requestV4 = z.union([request, inspectorRequestV4,
-  request.extend({ command: ticketedPress }).refine(q => q.command.ticket.remainingMs <= q.timeoutMs &&
+export const ticketedAction = action.extend({ actionId: uuid });
+export const request = z.union([ordinaryRequest, inspectorRequest,
+  ordinaryRequest.extend({ command: ticketedPress }).refine(q => q.command.ticket.remainingMs <= q.timeoutMs &&
     q.id !== q.command.ticket.nonce && q.id !== q.command.ticket.actionId)]);
-export type RequestV4 = z.infer<typeof requestV4>;
+export type Request = z.infer<typeof request>;
 
-const ipc4 = ipc.extend({ version: z.literal(4) });
-export const ipcRequestV4 = z.discriminatedUnion('op', [
-  ipc4.extend({ op: z.literal('status') }),
-  ipc4.extend({ op: z.literal('call'), connectionId: uuid, runtime: uuid, command, owner: inspectorOwner.optional() })
+export const ipcRequest = z.discriminatedUnion('op', [
+  ipc.extend({ op: z.literal('status') }),
+  ipc.extend({ op: z.literal('call'), connectionId: uuid, runtime: uuid, command, owner: inspectorOwner.optional() })
     .refine(q => !q.owner || q.command.op === 'press'),
-  ipc4.extend({ op: z.literal('inspector'), connectionId: uuid, runtime: uuid, owner: inspectorOwner, intent: inspectorIntentV4 }),
-  ipc4.extend({ op: z.literal('stop'), processId: uuid }),
+  ipc.extend({ op: z.literal('inspector'), connectionId: uuid, runtime: uuid, owner: inspectorOwner, intent: inspectorIntent }),
+  ipc.extend({ op: z.literal('stop'), processId: uuid }),
 ]);
-export type IpcRequestV4 = z.infer<typeof ipcRequestV4>;
-export const listenerStatusV4 = start.extend({
-  processId: uuid, bridgeVersion: z.literal(4), peer: peerV4.nullable(),
-});
+export type IpcRequest = z.infer<typeof ipcRequest>;
+export const listenerStatus = start.extend({
+  processId: uuid, peer: peer.nullable(), peerError: z.literal('VERSION_MISMATCH').optional(),
+}).refine(status => !status.peerError || !status.peer);
+export function parseListenerStatus(value: unknown) {
+  if (value && typeof value === 'object' && 'version' in value && value.version !== EMBEDDED_VERSION)
+    throw new AppError('VERSION_MISMATCH');
+  const parsed = listenerStatus.safeParse(value);
+  if (!parsed.success) throw new AppError('BAD_RESPONSE');
+  return parsed.data;
+}
 export { checkIntent, checkedResult } from './network-session.js';
-
-export type AnyIpcRequest = IpcRequest | IpcRequestV4;
-export const listenerConfig = z.discriminatedUnion('version', [config, configV3, configV4]);

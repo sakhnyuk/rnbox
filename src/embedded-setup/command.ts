@@ -2,7 +2,6 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { bridgeVersion } from '@rnbox/client/embedded';
 import { AppError } from '@rnbox/client';
 import { installations } from '../app/registry.js';
 import { apply, remove, verify } from './lifecycle.js';
@@ -81,7 +80,7 @@ export async function setupCommand(args: string[], observations: Observations = 
     if (port && exists(join(project, '.rnbox/embedded'))) overlap();
     const devices = device ? { [request.platform]: device } : {};
     const plan = planEmbedded(await analyzeEmbedded({ project, devices }, observations), request);
-    if (!port && plan.adapter && bridgeVersion(plan.adapter.policy) === 4) checkTraceSites(project, plan.adapter);
+    if (!port && plan.adapter) checkTraceSites(project, plan.adapter);
     if (!port || !plan.adapter) return print(publicPlan(plan), plan.state === 'candidate' ? 0 : 1);
     const store = new Store(project);
     const { digest, files } = await store.exclusive(async state => {

@@ -5,7 +5,7 @@ import type { InstalledPackages } from '../skills/index.js';
 const names = z.enum(['rnbox', '@rnbox/client', '@rnbox/test', '@rnbox/performance']);
 const protocol = z.int().min(1).max(65535);
 const modes = z.enum(['embedded', 'hosted']);
-const defaultProtocol = { embedded: 2, hosted: 1 } as const;
+const supportedProtocol = { embedded: 5, hosted: 1 } as const;
 const stable = z.string().max(64).regex(/^\d+\.\d+\.\d+$/).refine(v => semver.valid(v) === v);
 const version = stable.refine(v => v !== '0.0.0');
 const range = z.string().max(65).regex(/^[~^]?\d+\.\d+\.\d+$/).refine(v => !!semver.validRange(v));
@@ -61,9 +61,7 @@ const client = '@rnbox/client';
 function checkBridge(value: BridgeFact | undefined): UpdateReport['bridge'] {
   const parsed = fact.safeParse(value);
   if (!parsed.success) return 'unknown';
-  // Opt-in profiles do not change the default Embedded protocol.
-  const expected = parsed.data.mode === 'embedded' && [3, 4].includes(parsed.data.protocol)
-    ? parsed.data.protocol : defaultProtocol[parsed.data.mode];
+  const expected = supportedProtocol[parsed.data.mode];
   return { ...parsed.data, supported: expected, state: parsed.data.protocol === expected ? 'compatible' : 'incompatible' };
 }
 
@@ -115,7 +113,7 @@ export function evaluateUpdates({ installed, bridge }: UpdateInput, snapshot: Re
       issues.push({ package: p.name, code: 'incompatible-target' });
       continue;
     }
-    const changed = p.protocols && modes.options.some(m => p.protocols![m] !== defaultProtocol[m]);
+    const changed = p.protocols && modes.options.some(m => p.protocols![m] !== supportedProtocol[m]);
     const change = { package: p.name, current: local.version, target: p.version,
       rebuild: changed && live === 'unknown' ? 'unknown' : 'no' } as const;
     if (p.protocols && live !== 'unknown' && live.state === 'incompatible') {

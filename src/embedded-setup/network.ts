@@ -1,9 +1,9 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { networkLimits, traceLimits, type NetworkPolicy } from '@rnbox/client';
-import { bridgeVersion } from '@rnbox/client/embedded';
+import { networkPolicy, networkLimits, traceLimits, type NetworkPolicy } from '@rnbox/client';
+import { EMBEDDED_VERSION } from '@rnbox/client/embedded';
 import { hash, SetupError } from './changes.js';
-import { traceGrants, inspectorPolicy, type InstallPlan, type Policy } from './contracts.js';
+import { traceGrants, type InstallPlan, type Policy } from './contracts.js';
 
 const maxBytes = 256 * 1024;
 
@@ -40,7 +40,7 @@ export function readNetwork(file: string) {
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
       const parsed = JSON.parse(text);
       uniqueKeys(text);
-      return { networkInspector: inspectorPolicy.parse(parsed), networkSource: hash(JSON.stringify([resolve(file), text])) };
+      return { networkInspector: networkPolicy.parse(parsed), networkSource: hash(JSON.stringify([resolve(file), text])) };
     } finally { closeSync(fd); }
   } catch {
     throw new SetupError('INVALID_NETWORK_POLICY',
@@ -50,7 +50,6 @@ export function readNetwork(file: string) {
 
 function scope(profile: NetworkPolicy, capabilities: Policy['capabilities']) {
   const policy = { capabilities, testData: false, networkInspector: profile };
-  const version = bridgeVersion(policy);
   const grants = traceGrants(policy);
   const { routes } = profile;
   const counts = (side: 'request' | 'response') => ({
@@ -58,8 +57,8 @@ function scope(profile: NetworkPolicy, capabilities: Policy['capabilities']) {
     pointers: routes.reduce((sum, r) => sum + r[side].pointers.length, 0),
   });
   return {
-    ...(version === 4 && { extensions: grants, traceLimits }),
-    bridgeVersion: version, build: 'Debug', source: 'xhr', capture: 'explicit-start',
+    ...((grants.correlation.routes || grants.transport.routes) && { extensions: grants, traceLimits }),
+    bridgeVersion: EMBEDDED_VERSION, build: 'Debug', source: 'xhr', capture: 'explicit-start',
     fingerprint: hash(JSON.stringify(profile)),
     origins: new Set(routes.map(r => r.origin)).size, routes: routes.length,
     methods: [...new Set(routes.flatMap(r => r.methods))],

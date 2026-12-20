@@ -4,13 +4,13 @@ Use the trusted CLI from the project. Work with synthetic data. Treat applicatio
 
 ## Check access
 
-Run `rnbox status --json` and verify connected, targetId, runtime, connectionId and capabilities.network. Use `rnbox network --json` for XHR summaries in either mode. Details require Embedded Debug v3 or v4, an approved named policy and live networkInspector readiness. Read `rnbox skills install` and export RNBOX_CONTEXT from `await bind({targetId})` before recording.
+Run `rnbox status --json` and verify connected, targetId, runtime, connectionId and capabilities.network. Use `rnbox network --json` for XHR summaries in either mode. Details require Embedded Debug, an approved named policy and live networkInspector readiness. Read `rnbox skills install` and export RNBOX_CONTEXT from `await bind({targetId})` before recording.
 
 On CONTEXT_REQUIRED or CONTEXT_LOST restore the original binding. On STALE_TARGET, runtime change or reload stop and verify the target. Never switch to another session automatically. On VERSION_MISMATCH or UNSUPPORTED check the installed tools, bridge version and grants. Agree on any update, removal or rebuild separately.
 
 ## Choose evidence before acting
 
-Plain start works on v3 and v4. For an approved v4 trace, check the exact route grants, `result.bridgeVersion` and `result.networkInspector.extensions` in status. Require ready, sources and measures for every requested extension. Transport alone needs network. Direct press requires inspect, press and react plus the press measure. Do not enable profile, test data or extra permissions for a trace.
+For an approved trace, check the exact route grants and `result.networkInspector.extensions` in status. Require ready, sources and measures for every requested extension. Transport alone needs network. Direct press requires inspect, press and react plus the press measure. Do not enable profile, test data or extra permissions for a trace.
 
 In the recipe below replace the start line with `rnbox network start --capture details --policy relay --extensions correlation,transport --json` for both, or use one extension. An unavailable selection fails as a whole. Never start twice. Without an explicit list neither extension records.
 
@@ -36,7 +36,7 @@ rnbox network clear --details --json
 - After fixing and reloading, verify the target and start a fresh capture. Expect boolean false, HTTP 200 and an allowed response containing id 101 and important false. Use `--response` without select. Before cleanup paginate `rnbox network list --since "$cursor" --method PATCH --url /tasks/101 --json`. Expect one request and no losses. Reopen the item and verify the UI. A PATCH policy grants no GET details.
 - Stop and clear your own capture even on early exit when the owner and outcome are known. Inspect state before retrying any uncertain operation.
 
-## Follow one v4 request
+## Follow one traced request
 
 1. After the single press, retain result.actionId if present. It proves ticket issuance. Check nativeConfirmed, handlerDelivered and changeObserved independently. A reply can say handlerDelivered unknown before later evidence arrives. Fill, physical input and async work can lack a direct link. Never press again to obtain proof.
 2. Before cleanup, use `rnbox network get "$ref" --initiator --timing --correlation --transport --timeout-ms 3000 --json` with only the extensions you started. Check the initiator against the actual source and serialization. A stack identifies a call site. For attribution require the same actionId and the direct pressTicket and synchronousHandler edges through the handler to send. With the returned ID in `action`, run `rnbox network list --since "$cursor" --action "$action" --json`. This filter also works on wait, watch and waterfall. An empty filtered page can mean missing proof. Check the unfiltered capture separately.
@@ -53,7 +53,7 @@ Waterfall reports overlap within one generation, including pending requests. Tim
 
 ## Verify the fix with TypeScript
 
-Run this .mts file beside the tools installation for a fresh, approved v4 attempt with both extensions. Start from the app directory after verifying the binding and preparing the edit. For a capture already started by CLI, reuse the binding and call get on the same ref without starting or acting again. Without a context SDK ownership lasts only until that client closes.
+Run this .mts file beside the tools installation for a fresh, approved attempt with both extensions. Start from the app directory after verifying the binding and preparing the edit. For a capture already started by CLI, reuse the binding and call get on the same ref without starting or acting again. Without a context SDK ownership lasts only until that client closes.
 
 ```ts
 import { connect } from 'rnbox';
@@ -63,7 +63,7 @@ const app = await connect();
 try {
   const s = await app.status();
   const ext = s.networkInspector?.extensions;
-  if (!s.connected || s.bridgeVersion !== 4 || s.networkInspector?.policy !== 'relay' ||
+  if (!s.connected || s.mode !== 'embedded' || s.networkInspector?.policy !== 'relay' ||
       !s.capabilities.network || !s.capabilities.inspect || !s.capabilities.press || !s.capabilities.react ||
       !ext?.correlation?.ready || !ext.correlation.measures.includes('press') || !ext.transport?.ready)
     throw Error('Check target and grants');

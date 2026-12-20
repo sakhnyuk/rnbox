@@ -37,7 +37,7 @@ test('iOS Foundation validates native permits, ticket deadlines, raw hops and UR
     execFileSync('/usr/bin/xcrun', ['--sdk','macosx','clang++','-std=c++20','-fobjc-arc',
       '-x','objective-c++','-','-framework','Foundation','-o',binary], {input});
     const rows = JSON.parse(execFileSync(binary, {encoding:'utf8'}));
-    const wire = createRequire(import.meta.url)(resolve('src/devtools/network-v4-wire.cjs'))('ios');
+    const wire = createRequire(import.meta.url)(resolve('src/devtools/network-trace-wire.cjs'))('ios');
     const side = {pointers:['/ok'], headers:['content-type']};
     for (const [name, section] of Object.entries(rows)) {
       assert.equal(transport.safeParse(section).success, true, name);

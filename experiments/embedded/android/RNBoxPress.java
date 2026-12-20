@@ -12,14 +12,14 @@ public final class RNBoxPress {
   public static volatile boolean armed;
   private static RNBoxPress current;
   private final View view;
-  private final RNBoxV4.Check check;
+  private final RNBoxTrace.Check check;
   private Object event;
   private Object payload;
   private boolean invalid;
   private boolean delivered;
   private boolean attempted;
 
-  private RNBoxPress(View view, RNBoxV4.Check check) {
+  private RNBoxPress(View view, RNBoxTrace.Check check) {
     this.view = view;
     this.check = check;
   }
@@ -46,7 +46,7 @@ public final class RNBoxPress {
 
   // 0 means no successful click, 1 means an unconfirmed click, 2 means
   // the verified emitter actually accepted this ticket's map.
-  static int press(View view, RNBoxV4.Check check) {
+  static int press(View view, RNBoxTrace.Check check) {
     if (check == null || !check.valid()) return 0;
     // A valid action can outlive our ability to prove listener identity.
     // Execute it once without a marker, preserving its original result.

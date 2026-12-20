@@ -5,7 +5,8 @@ import { mkdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:f
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { WebSocket } from 'ws';
-import { requestV4, type ActionTicket } from '@rnbox/client/embedded';
+import { AppError } from '@rnbox/client';
+import { request, type ActionTicket } from '@rnbox/client/embedded';
 import { bind, connect } from '../src/app/index.js';
 import { installations, installationDirectory, key, readConnection } from '../src/app/registry.js';
 import { startListener } from '../src/embedded-cli/index.js';
@@ -23,10 +24,7 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
   const { config, hello, result, correlation, transport } = traceFixture(platform, undefined, root);
   const target = { targetId: item.installationId, project: root };
   const record = { ...config.installation, installationId: item.installationId };
-  const parent = installationDirectory(home, record);
-  mkdirSync(parent, { mode: 0o700 });
   writeFileSync(join(dir, 'installation.json'), JSON.stringify(record));
-  renameSync(dir, join(parent, item.installationId));
   const { processId } = await startListener(record);
   assert.deepEqual(await startListener(record), { started: false, processId });
   const { port, token, serverToken } = readConnection(item.installationId);
@@ -35,7 +33,7 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
   });
   t.after(() => socket.terminate());
   const [first] = await once(socket, 'message');
-  assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 4 });
+  assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 5 });
   socket.send(JSON.stringify({ ...hello, installationId: item.installationId }));
   const state = {
     rejectNextProof: false,
@@ -49,7 +47,7 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
   results.inspect.nodes[0]!.testID = save.testID;
   delete results.inspect.nodes[0]!.value;
   socket.on('message', data => {
-    const { id, command: q } = requestV4.parse(JSON.parse(data.toString()));
+    const { id, command: q } = request.parse(JSON.parse(data.toString()));
     const reply = (result: object) => socket.send(JSON.stringify({ id, ok: true, result }));
     if (q.op === 'press') {
       state.presses++;
@@ -112,7 +110,7 @@ for (const platform of ['ios','android'] as const) {
     const b = await connect({ ...target, contextId: await bind(target) });
     const limited = await connect({ ...target, contextId: await bind({ ...target, networkInspector: false }) });
     t.after(async () => { await Promise.all([a.close(), b.close(), limited.close()]); });
-    assert.equal((await a.status()).bridgeVersion, 4);
+    assert.equal((await a.status()).bridgeVersion, 5);
     assert.equal((await limited.status()).networkInspector, undefined);
     const net = a.networkInspector;
     const { cursor } = await net.start({ ...start, extensions: ['correlation'] });
@@ -172,11 +170,23 @@ test('transport polling yields to actions, honors abort and returns the last pen
   await net.start({ ...start, extensions: ['transport'] });
   const ref = (await net.list()).rows[0]!.ref;
   state.pending = true;
-  const read = net.get(ref, { include: ['transport'], timeoutMs: 350 });
-  for (let i = 0; i < 50 && !state.gets; i++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.equal(state.gets, 1);
-  await new Promise(resolve => setTimeout(resolve, 12));
+  let finished = false;
+  const read = net.get(ref, { include: ['transport'], timeoutMs: 1000 })
+    .finally(() => { finished = true; });
+  // The peer sees the request before its response crosses IPC. Wait for the
+  // client to yield between polls, without ever retrying the press.
+  while (!finished) {
+    try {
+      await app.status();
+      break;
+    } catch (error) {
+      if (!(error instanceof AppError && error.code === 'BUSY')) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+  }
+  assert(!finished && state.gets > 0);
   assert.equal((await app.press(save)).actionId, undefined);
+  assert.equal(state.presses, 1);
   assert.equal((await read).sections.transport?.state, 'pending');
   const controller = new AbortController();
   const aborted = net.get(ref, { include: ['transport'], signal: controller.signal, timeoutMs: 1000 });
@@ -265,14 +275,13 @@ test('an unacknowledged start never arms a press and unknown or forged press out
   await app.close();
 });
 
-test('staged v4 records are invisible and conflicting records never shadow a legacy installation', async t => {
+test('staged records are invisible and mismatched identifiers fail closed', async t => {
   const { root, home } = environment(t);
   const old = await install(t, root);
   const next = traceFixture('ios', ['transport'], project(t)).config;
   const stage = join(home, 'embedded', 'setup', next.installation.installationId);
-  const dir = installationDirectory(home, next.installation);
+  const dir = installationDirectory(home);
   const record = join(dir, next.installation.installationId);
-  mkdirSync(dir, { mode: 0o700 });
   mkdirSync(stage, { mode: 0o700, recursive: true });
   const write = (path: string, item: object) =>
     writeFileSync(join(path, 'installation.json'), JSON.stringify(item), { mode: 0o600 });
@@ -282,13 +291,9 @@ test('staged v4 records are invisible and conflicting records never shadow a leg
   renameSync(stage, record);
   assert.equal(installations(home).length, 2);
   assert(readConnection(next.installation.installationId).port === next.connection.port);
-  write(record, { ...next.installation, projectRoot: root });
-  assert.throws(() => installations(home), { code: 'INVALID_STATE' });
   write(record, { ...next.installation, installationId: old.item.installationId });
-  const conflict = join(dir, old.item.installationId);
-  renameSync(record, conflict);
   assert.throws(() => readConnection(old.item.installationId), { code: 'INVALID_STATE' });
-  renameSync(conflict, stage);
+  renameSync(record, stage);
   assert.equal(readConnection(old.item.installationId).port, old.port);
   rmSync(stage, { recursive: true });
   assert.deepEqual(installations(home), [old.item]);

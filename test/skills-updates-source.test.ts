@@ -143,7 +143,7 @@ test('explicit CLI waits for local source, checks the active target only on requ
     import { installedFixture } from './dist/test/skills-fixture.js';
     process.exitCode = await updatesCommand(process.argv.slice(1), async ({connected}) => {
       if (process.env.FAIL) throw Error('canary');
-      return { installed: installedFixture(), ...(connected && {bridge:{mode:'embedded', protocol:2}}) };
+      return { installed: installedFixture(), ...(connected && {bridge:{mode:'embedded', protocol:5}}) };
     });
   `;
   function run(args: string[], env = {}, expected = 0) {

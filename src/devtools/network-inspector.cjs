@@ -1,7 +1,7 @@
 'use strict';
 
 module.exports = function createNetworkInspector({ global, now, profile, policy, body, createHistory, initiator, matches, serviceOrigin, trace }) {
-  const rules = policy.compile(profile, !!trace);
+  const rules = policy.compile(profile);
   if (!rules) return;
   const fail = code => { throw Error(code); };
   let session, timer, expired = false;
@@ -199,6 +199,7 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
       body.response(xhr, permitted, paths, key, update(key, end, method), readerCurrent(key));
     } catch { complete('unavailable'); }
   }
-  return { command, disconnect, open, header, send, finish, matches, readiness: trace?.readiness, press: trace?.press,
+  return { command, disconnect, open, header, send, finish, matches, active: () => session?.active === true,
+    readiness: trace?.readiness, press: trace?.press,
     ...(trace && { hasDetails: () => !!current() }) };
 };

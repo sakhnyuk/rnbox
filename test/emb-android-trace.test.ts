@@ -19,12 +19,12 @@ async function setup(t: TestContext, extensions: string[]) {
     operations: ['inspect', 'press', 'react', 'network'], networkInspector: { name: 'demo', routes: [rule] } });
   assert.ok(adapter);
   const policy = { ...adapter.policy, networkInspector: { name: 'demo', routes: [{ ...rule, extensions }] } };
-  const installation = { version: 1, platform: 'android', projectRoot: project, installationId: randomUUID(), policy };
+  const installation = { version: 5, platform: 'android', projectRoot: project, installationId: randomUUID(), policy };
   const connection = { port: 18475, token: 'a'.repeat(64), serverToken: 'b'.repeat(64) };
   return { ...f, input: { project, adapter: { ...adapter, policy }, installation, connection } };
 }
 
-test('Android v4 scopes native registration and JNI to Debug correlation', async t => {
+test('Android scopes native registration and JNI to Debug correlation', async t => {
   const { input, read } = await setup(t, ['correlation']);
   const changes = await nativeChanges(input);
   assert.deepEqual(changes, await nativeChanges(input));
@@ -51,7 +51,7 @@ test('Android transport alone preserves all nine send arguments and omits JNI', 
   assert.match(changes.find(c => c.path.endsWith('build.gradle'))!.after, /'okhttp', '4.9.2', 'jar'/);
 });
 
-test('Android v4 refuses unknown Gradle ownership and conflicting native sources', async t => {
+test('Android refuses unknown Gradle ownership and conflicting native sources', async t => {
   const { input, read, file } = await setup(t, ['correlation', 'transport']);
   const build = 'android/app/build.gradle';
   const original = read(build);

@@ -10,7 +10,8 @@ import { WebSocket } from 'ws';
 import { AppError, listenEmbedded, networkLimits } from '@rnbox/client';
 import { inspectorRequest } from '@rnbox/client/embedded';
 import { connect, embeddedApp } from '../src/app/index.js';
-import { startListener } from '../src/embedded-cli/index.js';
+import { readConnection } from '../src/app/registry.js';
+import { startListener, stopListener } from '../src/embedded-cli/index.js';
 import { environment, hosted, install } from './emb-cli-fixture.js';
 import { networkFixture } from './emb-contract-network-fixture.js';
 import { exampleResults, installationFixture } from './embedded-fixture.js';
@@ -45,11 +46,12 @@ async function freePort() {
   return address.port;
 }
 
-for (const version of [2, 3] as const) {
-  test('v' + version + ' SIGTERM releases an accepted partial upgrade, listener socket and port', async t => {
+const version = 5;
+for (const profile of ['metadata', 'details']) {
+  test(profile + ' SIGTERM releases an accepted partial upgrade, listener socket and port', async t => {
     const { home, root } = environment(t);
     const { item, port, path, dir } = await install(t, root);
-    if (version === 3) {
+    if (profile === 'details') {
       const { config } = networkFixture(item.platform, root);
       writeFileSync(dir + '/installation.json', JSON.stringify({ ...item, policy: config.installation.policy }));
     }
@@ -58,7 +60,7 @@ for (const version of [2, 3] as const) {
     });
     const exited = once(child, 'exit');
     try {
-      child.send({ version: 1, installationId: item.installationId, platform: item.platform });
+      child.send({ version: 5, installationId: item.installationId, platform: item.platform });
       const [reply] = await once(child, 'message');
       assert.equal(reply.started, true);
       const raw = createConnection(port, '127.0.0.1');
@@ -85,11 +87,11 @@ for (const version of [2, 3] as const) {
     }
   });
 
-  test('v' + version + ' preserves authentication and closes the peer and pending write exactly once', async t => {
+  test(profile + ' preserves authentication and closes the peer and pending write exactly once', async t => {
     const { config } = networkFixture();
     const { connection } = config;
     connection.port = await freePort();
-    const options = version === 3 ? config : { version, installation: installationFixture(), connection };
+    const options = { ...config, installation: profile === 'details' ? config.installation : installationFixture() };
     const listener = await listenEmbedded(options);
     t.after(() => listener.close());
     await assert.rejects(listenEmbedded(options), { code: 'EADDRINUSE' });
@@ -118,7 +120,7 @@ for (const version of [2, 3] as const) {
   });
 }
 
-async function localV3(t: TestContext) {
+async function localInspector(t: TestContext) {
   const { config, hello } = networkFixture();
   config.connection.port = await freePort();
   const listener = await listenEmbedded(config);
@@ -142,8 +144,8 @@ async function localV3(t: TestContext) {
   return { app, hello, attach, ready };
 }
 
-test('v3 rejects v2, policy drift and a missing handler without downgrading', async t => {
-  const { app, hello, attach, ready } = await localV3(t);
+test('the inspector rejects mismatched peers, policy drift and a missing handler without downgrading', async t => {
+  const { app, hello, attach, ready } = await localInspector(t);
   const { networkInspector, ...metadata } = hello;
   for (const bad of [{ ...metadata, version: 2, policy: { capabilities: ['network'], testData: false } },
     { ...hello, installationId: randomUUID() }, { ...hello, policy: { ...hello.policy, testData: true } }]) {
@@ -159,7 +161,7 @@ test('v3 rejects v2, policy drift and a missing handler without downgrading', as
 });
 
 test('retention, expiry and owner checks apply even if JS timers have not fired', async t => {
-  const { app, hello, attach, ready } = await localV3(t);
+  const { app, hello, attach, ready } = await localInspector(t);
   const ws = await attach(hello);
   await ready();
   let writes = 0;
@@ -185,14 +187,22 @@ test('retention, expiry and owner checks apply even if JS timers have not fired'
   assert.equal(writes, 3);
 });
 
-test('mismatched client and listener versions report a manual upgrade without starting a replacement', async t => {
+test('an incompatible peer reports a version error and leaves the listener stoppable', async t => {
   const { root } = environment(t);
-  const { item, dir } = await install(t, root);
-  await startListener(item);
-  const next = networkFixture('android', root).config.installation;
-  writeFileSync(dir + '/installation.json', JSON.stringify({ ...next, installationId: item.installationId }));
+  const { item, port } = await install(t, root);
+  const { processId } = await startListener(item);
   const app = await connect({ project: root });
+  t.after(() => app.close());
+  const { token } = readConnection(item.installationId);
+  const ws = new WebSocket('ws://127.0.0.1:' + port + '/embedded', {
+    headers: { authorization: 'Bearer ' + token, origin: 'rnbox://embedded' },
+  });
+  await once(ws, 'message');
+  ws.send(JSON.stringify({ version: 4 }));
+  const [code, reason] = await once(ws, 'close');
+  assert.equal(code, 1002);
+  assert.equal(reason.toString(), 'VERSION_MISMATCH');
   await assert.rejects(app.status(), e => e instanceof AppError && e.code === 'VERSION_MISMATCH' && /Обновите/.test(e.hint));
   await assert.rejects(startListener(item), { code: 'VERSION_MISMATCH' });
-  await app.close();
+  assert.deepEqual(await stopListener(item, processId), { stopped: true });
 });

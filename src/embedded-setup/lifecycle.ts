@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { bridgeVersion } from '@rnbox/client/embedded';
+import { EMBEDDED_VERSION } from '@rnbox/client/embedded';
 import { AppError } from '@rnbox/client';
 import { publicPolicy, readNetwork } from './network.js';
 import { connect } from '../app/index.js';
@@ -122,8 +122,8 @@ export function apply(root: string, options: Apply, observations: Observations) 
     const plan = planEmbedded(await analyzeEmbedded({ project: root, devices }, observations), request);
     if (!plan.adapter) throw new SetupError('BLOCKED', 'Сверьте embedded doctor и повторите plan.');
     const secret = () => randomBytes(32).toString('hex');
-    const input = setupConfig.parse({ version: bridgeVersion(plan.adapter.policy),
-      installation: { version: 1, installationId: randomUUID(), projectRoot: root,
+    const input = setupConfig.parse({ version: EMBEDDED_VERSION,
+      installation: { version: EMBEDDED_VERSION, installationId: randomUUID(), projectRoot: root,
         platform: request.platform, policy: plan.adapter.policy },
       connection: { token: secret(), serverToken: secret(), port },
     });
@@ -214,9 +214,9 @@ export function verify(root: string, target: string) {
         throw new AppError('STALE_TARGET');
       const policy = state.installation.policy;
       const unavailable: string[] = policy.capabilities.filter(op => !status.capabilities[op]);
-      if ('networkInspector' in policy && status.networkInspector?.policy !== policy.networkInspector.name)
+      if (policy.networkInspector && status.networkInspector?.policy !== policy.networkInspector.name)
         unavailable.push('networkInspector');
-      if (bridgeVersion(policy) === 4) {
+      if (policy.networkInspector) {
         const grants = traceGrants(policy);
         for (const name of ['correlation', 'transport'] as const) {
           if (grants[name].routes && !status.networkInspector?.extensions?.[name]?.ready) unavailable.push('networkInspector.' + name);

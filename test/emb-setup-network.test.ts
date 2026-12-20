@@ -4,8 +4,8 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
-import { networkPolicy, networkPolicyV4, type NetworkPolicy } from '@rnbox/client';
-import { helloV3 } from '@rnbox/client/embedded';
+import { networkPolicy, type NetworkPolicy } from '@rnbox/client';
+import { hello } from '@rnbox/client/embedded';
 import { analyzeEmbedded, planEmbedded } from '../src/embedded-setup/index.js';
 import { prepare } from '../src/embedded-setup/changes.js';
 import { readNetwork } from '../src/embedded-setup/network.js';
@@ -17,10 +17,10 @@ const base = '.rnbox/embedded/';
 const factories = ['body', 'history', 'inspector', 'policy', 'stack', 'wire'].map(s => 'network-' + s);
 type Platform = 'android' | 'ios';
 
-function maximum(platform: Platform, v4 = false) {
+function maximum(platform: Platform, transport = false) {
   const profile = relayPolicy(platform);
   const route = profile.routes[0]!;
-  if (v4) Object.assign(route, { extensions: ['transport'] });
+  if (transport) Object.assign(route, { extensions: ['transport'] });
   route.response.headers = [];
   route.query = ['filter', 'order', '0'.repeat(64), '00000000-0000-4000-8000-000000000000'];
   route.request.pointers = [];
@@ -34,7 +34,7 @@ function maximum(platform: Platform, v4 = false) {
   const left = 32768 - Buffer.byteLength(JSON.stringify(profile));
   route.response.pointers[63] += 'c'.repeat(left);
   assert.equal(Buffer.byteLength(JSON.stringify(profile)), 32768);
-  return (v4 ? networkPolicyV4 : networkPolicy).parse(profile);
+  return networkPolicy.parse(profile);
 }
 
 test('local policy files enforce the shared schema, exact JSON, file type and both byte budgets', t => {
@@ -92,7 +92,8 @@ for (const platform of ['android', 'ios'] as const) {
       const plan = planEmbedded(report, { platform, operations: ['network'], networkInspector: profile });
       const { changes, digest } = await prepare(project, plan, connection.port, undefined, config);
       assert.equal((await prepare(project, plan, connection.port)).digest, digest);
-      await assert.rejects(prepare(project, plan, connection.port, undefined, { ...config, version: 2 }));
+      // @ts-expect-error A mismatched config coming from disk must fail at runtime too.
+      await assert.rejects(prepare(project, plan, connection.port, undefined, { ...config, version: 4 }));
       const wrong = structuredClone(config);
       wrong.installation.policy.networkInspector.routes[0]!.query.reverse();
       await assert.rejects(prepare(project, plan, connection.port, undefined, wrong));
@@ -102,8 +103,8 @@ for (const platform of ['android', 'ios'] as const) {
           assert.equal(after.includes(key), privateFile);
         if (privateFile) {
           assert.deepEqual(nativeProfile(after, platform), profile);
-          if (platform === 'ios') assert.match(after, /^#if DEBUG[\s\S]*@"version": @3/);
-          else assert.match(after, /const val version = 3/);
+          if (platform === 'ios') assert.match(after, /^#if DEBUG[\s\S]*@"version": @5/);
+          else assert.match(after, /const val version = 5/);
         }
         f.file(path, after);
       }
@@ -144,7 +145,7 @@ for (const platform of ['android', 'ios'] as const) {
           onmessage!: (e: { data: string }) => Promise<void>;
         }
         const { runtime } = networkFixture(platform).hello;
-        const bridge = { ...installation, ...connection, runtime, version: 3, capabilities: [],
+        const bridge = { ...installation, ...connection, runtime, version: 5, capabilities: [],
           policy: { ...installation.policy, networkInspector } };
         const NativeModules = { RNBoxDevToolsBridge: bridge };
         const context = createContext({
@@ -153,8 +154,8 @@ for (const platform of ['android', 'ios'] as const) {
         });
         runInContext(start, context);
         runInContext('(function(){' + f.read(base + 'probe.' + platform + '.js') + '})()', context);
-        await socket!.onmessage({ data: JSON.stringify({ version: 3, serverToken: connection.serverToken }) });
-        return helloV3.parse(JSON.parse(socket!.frame));
+        await socket!.onmessage({ data: JSON.stringify({ version: 5, serverToken: connection.serverToken }) });
+        return hello.parse(JSON.parse(socket!.frame));
       };
       const ready = await handshake({ routes: profile.routes, name: profile.name });
       assert.equal(ready.networkInspector?.policy, profile.name);
@@ -164,7 +165,7 @@ for (const platform of ['android', 'ios'] as const) {
 }
 
 for (const platform of ['android', 'ios'] as const) {
-  test(platform + ' v4 transport worker carries the complete profile and keys the selected helpers', async t => {
+  test(platform + ' transport worker carries the complete profile and keys the selected helpers', async t => {
     const f = fixture(t);
     const project = realpathSync(f.root);
     const profile = maximum(platform, true);
@@ -182,13 +183,13 @@ for (const platform of ['android', 'ios'] as const) {
     const worker = load(join(project, base + 'worker.cjs'));
     const text = f.read(base + 'worker.cjs');
     assert(text.includes(JSON.stringify(profile)));
-    assert(text.includes('"version":4'));
+    assert(text.includes('"version":5'));
     assert(!text.includes('network-correlation') && !text.includes('fiber'));
     const upstream = plan.adapter.js.transformer;
     f.file(upstream, 'exports.transform = args => args; exports.getCacheKey = () => "base";');
     const cache = () => worker.getCacheKey({ projectRoot: project });
     const key = cache();
-    for (const name of ['worker', 'network-v4', 'network-v4-wire', 'network-transforms']) {
+    for (const name of ['worker', 'network-trace', 'network-trace-wire', 'network-transforms']) {
       const path = base + name + '.cjs';
       const before = f.read(path);
       f.file(path, before + '\n');
@@ -201,7 +202,7 @@ for (const platform of ['android', 'ios'] as const) {
       src: 'void 0;', options: { projectRoot: project, dev, platform: os } }).src;
     assert.equal(transform(platform, false), 'void 0;');
     assert.equal(transform(platform === 'ios' ? 'android' : 'ios', true), 'void 0;');
-    assert(transform(platform, true).includes('network-v4-wire'));
+    assert(transform(platform, true).includes('network-trace-wire'));
     assert.equal(f.read(base + 'probe.js'), '// No bridge for this platform.\n');
   });
 }

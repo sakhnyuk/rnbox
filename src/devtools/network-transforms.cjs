@@ -20,7 +20,7 @@ const pins = {
 };
 module.exports = function transform({ filename,src,options }, scope) {
   const { projectRoot,platform,dev } = options;
-  if (!dev || scope.version !== 4 || scope.platform !== platform) return src;
+  if (!dev || scope.platform !== platform) return src;
   const modules = join(projectRoot,'node_modules');
   const path = resolve(projectRoot,filename);
   const file = relative(modules,path);

@@ -50,7 +50,7 @@ function validPath(path: string, template: boolean) {
 const route = z.strictObject({
   origin, methods: unique(grantedMethod, 16, 1),
   path: z.string().max(512).refine(path => validPath(path, true)),
-  query: unique(queryName, 64), request: direction, response: direction,
+  extensions: extensions.optional(), query: unique(queryName, 64), request: direction, response: direction,
 });
 
 // A parameter covers exactly one non-empty segment. Never use route order as precedence.
@@ -66,10 +66,7 @@ export const networkPolicy = z.strictObject({
 }).refine(({ routes }) => routes.every((r, i) => !routes.slice(0, i).some(other =>
   r.origin === other.origin && r.methods.some(method => other.methods.includes(method)) && overlap(r.path, other.path))))
   .refine(value => Buffer.byteLength(JSON.stringify(value)) <= 32768);
-const routeV4 = route.extend({ extensions: extensions.optional() });
-export const networkPolicyV4 = networkPolicy.safeExtend({ routes: z.array(routeV4).min(1).max(32) })
-  .refine(p => p.routes.some(r => r.extensions !== undefined));
-export type NetworkPolicy = z.infer<typeof networkPolicyV4>;
+export type NetworkPolicy = z.infer<typeof networkPolicy>;
 
 // Match the original spelling before URL normalization could remove dot segments or credentials.
 // Opening a request and authorizing its response must resolve to the same installed rule.

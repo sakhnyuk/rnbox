@@ -58,11 +58,11 @@ export function traceChanges(project, policy, namespace, bridge, write) {
   if (network) {
     for (const name of ['RNBoxNetwork.java', 'RNBoxMetrics.java']) changes.push(write(name, source(name)));
   }
-  changes.push(write('RNBoxV4.kt', source('RNBoxV4.kt')));
-  bridge = replace(bridge, '    override fun initialize() {', `    private val trace = RNBoxV4(context)
+  changes.push(write('RNBoxTrace.kt', source('RNBoxTrace.kt')));
+  bridge = replace(bridge, '    override fun initialize() {', `    private val trace = RNBoxTrace(context)
 
     @ReactMethod(isBlockingSynchronousMethod = true)
-    fun traceV4(command: String): String = trace.command(command)
+    fun traceCommand(command: String): String = trace.command(command)
 
     override fun initialize() {`);
   bridge = replace(bridge, '"policy" to RNBoxConnection.policy\n    )',
@@ -77,7 +77,7 @@ export function traceChanges(project, policy, namespace, bridge, write) {
       '            surface = WeakReference(current)\n            trace.attach()');
     bridge = replace(bridge, '        attachments.clear()', '        trace.retire()\n        attachments.clear()');
     bridge = replace(bridge, 'dispatch(op: String, ref: String, value: String)',
-      'dispatch(op: String, ref: String, value: String, ticket: RNBoxV4.Check?)');
+      'dispatch(op: String, ref: String, value: String, ticket: RNBoxTrace.Check?)');
     bridge = replace(bridge, '        main.post { respond(promise) { dispatch(op, ref, value) } }',
       '        val ticket = if (op == "press" && value.isNotEmpty()) trace.ticket(value) else null\n        main.post { respond(promise) { dispatch(op, ref, value, ticket) } }');
     bridge = replace(bridge, ` || !view.callOnClick())

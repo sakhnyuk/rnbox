@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { bridgeVersion, config, configV3, configV4 } from '@rnbox/client/embedded';
-import { analyzeEmbedded, planEmbedded } from '../../../dist/src/embedded-setup/index.js';
+import { EMBEDDED_VERSION, config } from '@rnbox/client/embedded';
+import { analyzeEmbedded, planEmbedded, traceGrants } from '../../../dist/src/embedded-setup/index.js';
 import { checkScene } from '../../../dist/src/build/ios/scene.js';
 import { checkTraceInputs } from '../../../dist/src/embedded-setup/ios.js';
 
@@ -100,13 +100,6 @@ export function traceScene(before, component) {
   return before.slice(0, start) + '#if DEBUG' + eol + debug + '#else' + eol + original + '#endif // RNBoxTraceFactory' + eol;
 }
 
-export function tracePolicy(input) {
-  const { version, installation: { policy } } = configV4.parse(input);
-  const inspector = policy.networkInspector;
-  const routes = inspector.routes.map(({ extensions, ...rule }) => rule);
-  return { version, policy, comparison: { ...policy, networkInspector: { ...inspector, routes } } };
-}
-
 const template = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 
 function traceSources(policy) {
@@ -144,7 +137,7 @@ function header({ installationId, policy }, { port, token, serverToken }) {
 ` : '';
   return `#if DEBUG
 static NSDictionary *RNBoxConnection(void) {
-${load}  return @{@"version": @${bridgeVersion(policy)}, @"platform": @"ios", @"installationId": @"${installationId}",
+${load}  return @{@"version": @${EMBEDDED_VERSION}, @"platform": @"ios", @"installationId": @"${installationId}",
            @"port": @${port}, @"token": @"${token}", @"serverToken": @"${serverToken}",
            @"policy": @{@"capabilities": @[${operations}], @"testData": @${policy.testData ? 'YES' : 'NO'}${inspector ? ', @"networkInspector": (profile ?: @{})' : ''}}};
 }
@@ -155,18 +148,17 @@ ${load}  return @{@"version": @${bridgeVersion(policy)}, @"platform": @"ios", @"
 export async function nativeChanges({ project, adapter, installation, connection }) {
   try {
     check(realpathSync(project) === project && installation.projectRoot === project && installation.platform === 'ios');
-    const version = bridgeVersion(installation.policy);
-    const input = { version, installation, connection };
-    const { policy, comparison = policy } = version === 4 ? tracePolicy(input)
-      : (version === 3 ? configV3 : config).parse(input).installation;
+    const { policy } = config.parse({ version: EMBEDDED_VERSION, installation, connection }).installation;
     check(connection.token !== connection.serverToken && isDeepStrictEqual(adapter.policy, policy));
     const plan = planEmbedded(await analyzeEmbedded({ project }), {
-      platform: 'ios', operations: comparison.capabilities, testData: comparison.testData,
-      ...(version !== 2 && { networkInspector: comparison.networkInspector }),
+      platform: 'ios', operations: policy.capabilities, testData: policy.testData,
+      ...(policy.networkInspector && { networkInspector: policy.networkInspector }),
     });
-    check(plan.adapter && isDeepStrictEqual({ ...adapter, policy: comparison }, plan.adapter));
-    if (version === 4) checkTraceInputs(project, policy.networkInspector.routes.some(r => r.extensions?.includes('transport')));
-    const sources = version === 4 ? traceSources(policy) : undefined;
+    check(plan.adapter && isDeepStrictEqual(adapter, plan.adapter));
+    const { correlation, transport } = traceGrants(policy);
+    const tracing = transport.routes > 0 || (correlation.routes > 0 && !correlation.missing.length);
+    if (tracing) checkTraceInputs(project, transport.routes > 0);
+    const sources = tracing ? traceSources(policy) : undefined;
     const native = plan.adapter.native;
     check(native.pods !== 'drift' && !lstatSync(join(project, 'ios/RNBoxEmbedded'), { throwIfNoEntry: false }));
     function edit(path, transform) {

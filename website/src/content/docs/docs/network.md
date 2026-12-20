@@ -38,7 +38,7 @@ RNBox observes XHR, including fetch routed through XHR. Raw URLs, headers and bo
 
 ## Link a save to a request
 
-A new XHR after Save could also be a background refresh. For a bound Embedded Debug v4 target, check which extensions the installed route allows and which sources are ready. Request them explicitly when starting a details capture. Without them the journal still supplies timing and status.
+A new XHR after Save could also be a background refresh. For a bound Embedded Debug target, check which extensions the installed route allows and which sources are ready. Request them explicitly when starting a details capture. Without them the journal still supplies timing and status.
 
 - **Correlation** can link a programmatic press to its handler and an XHR sent synchronously from that handler. Keep the returned action ID and filter by it. The ID alone cannot prove delivery. A timer or an asynchronous continuation can leave a gap.
 - **Transport** describes confirmed native exchanges. Inspect the wait and response intervals separately. TLS is part of connection time. A reused connection may skip DNS and TLS, and multiple HTTP/2 streams can share one connection.

@@ -121,8 +121,8 @@ export function ios(files: Files, checks: Check[], component?: string): IOSInput
   if (scheme && scene && pods) return { platform: 'ios', ...app, scheme, pods, entry: 'SceneDelegate.startReactNative' };
 }
 
-// Only the v4 factory relies on the prebuilt module provider and delegate order.
-// Keep this check out of the legacy doctor and never evaluate a Podfile.
+// Only the trace factory relies on the prebuilt module provider and delegate order.
+// Keep this check scoped to tracing and never evaluate a Podfile.
 export function checkTraceInputs(project: string, transport: boolean) {
   const files = new Files(project);
   const lock = files.read('ios/Podfile.lock');

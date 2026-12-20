@@ -174,7 +174,7 @@ try {
     import java.util.*;
     public class Fixture {
       final ReactApplicationContext context = new ReactApplicationContext();
-      final RNBoxV4 trace = new RNBoxV4(context);
+      final RNBoxTrace trace = new RNBoxTrace(context);
       final JSONObject scope = new JSONObject().put("generation",1).put("captureId",UUID.randomUUID().toString());
       String cmd(String name, JSONObject fields) {
         return trace.command(new JSONObject(fields.toString()).put("op", name).toString());
@@ -345,7 +345,7 @@ try {
         sample("unknown");
         sample("reused");
         // Clear just the weak witness deterministically, independent of GC.
-        var field = RNBoxV4.class.getDeclaredField("network");
+        var field = RNBoxTrace.class.getDeclaredField("network");
         field.setAccessible(true);
         var previous = RNBoxNetwork.class.getDeclaredField("previous");
         previous.setAccessible(true);
@@ -451,7 +451,7 @@ try {
     }
   }`);
   add('com.facebook.react.views.view', 'ReactViewGroup', 'public class ReactViewGroup extends android.view.View {}');
-  add(namespace, 'RNBoxV4', `public class RNBoxV4 {
+  add(namespace, 'RNBoxTrace', `public class RNBoxTrace {
     public static class Check {
       boolean active;
       public boolean valid(){return active;}
@@ -462,7 +462,7 @@ try {
     public class ClickFixture {
       public static void main(String[] args) {
         var view = new ReactViewGroup();
-        var ticket = new RNBoxV4.Check();
+        var ticket = new RNBoxTrace.Check();
         RNBoxPress.listener = ClickFixture.class;
         RNBoxPress.press(view, null);
         RNBoxPress.press(view, ticket);

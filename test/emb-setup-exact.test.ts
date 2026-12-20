@@ -11,11 +11,11 @@ test('exact plan uses real Android and JS generators and reversible additions wi
   const project = realpathSync(root);
   const plan = planEmbedded(await analyzeEmbedded({ project }), { platform: 'android', operations: ['owners', 'fill'] });
   const dry = await prepare(project, plan, 18765);
-  const installation = { version: 1, projectRoot: project, installationId: randomUUID(), platform: 'android',
+  const installation = { version: 5, projectRoot: project, installationId: randomUUID(), platform: 'android',
     policy: plan.adapter!.policy } as const;
   const token = () => randomBytes(32).toString('hex');
   const connection = { port: 18765, token: token(), serverToken: token() };
-  const real = await prepare(project, plan, 18765, undefined, { version: 2, installation, connection });
+  const real = await prepare(project, plan, 18765, undefined, { version: 5, installation, connection });
   assert.equal(dry.digest, real.digest);
   for (const secret of [connection.token, connection.serverToken]) assert(!JSON.stringify(real.files).includes(secret));
   for (const [i, item] of real.files.entries()) {

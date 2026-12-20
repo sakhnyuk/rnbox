@@ -21,7 +21,7 @@ async function tracked(t: TestContext, home: string, item: Awaited<ReturnType<ty
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await exited;
   });
-  child.send({ version: 1, installationId: item.installationId, platform: item.platform });
+  child.send({ version: 5, installationId: item.installationId, platform: item.platform });
   const [reply] = await once(child, 'message');
   assert.equal(reply.started, true);
   return { child, exited, processId: reply.processId };
@@ -58,6 +58,22 @@ test('stop and signals release the socket, process and port, SIGKILL recovers wi
     await assert.rejects(startListener(item), { code: 'UNSAFE_STATE' });
     assert.equal(readFileSync(path, 'utf8'), String(process.pid));
   } finally { unlinkSync(path); }
+});
+
+test('an incompatible installation cannot select a peer, bind or start a listener', async t => {
+  const { root } = environment(t);
+  const { item, path, dir, calls } = await install(t, root);
+  const file = join(dir, 'installation.json');
+  try {
+    for (const version of [1, 4, 6]) {
+      writeFileSync(file, JSON.stringify({ ...item, version }));
+      await assert.rejects(bind({ project: root, targetId: item.installationId }), { code: 'VERSION_MISMATCH' });
+      await assert.rejects(connect({ project: root }), { code: 'VERSION_MISMATCH' });
+      await assert.rejects(startListener(item), { code: 'VERSION_MISMATCH' });
+      assert(!existsSync(path));
+      assert.deepEqual(calls, []);
+    }
+  } finally { writeFileSync(file, JSON.stringify(item)); }
 });
 
 test('unsafe installation, key file, socket and lock cannot authorize startup', async t => {
@@ -98,14 +114,14 @@ test('one bounded IPC frame, matching address, deadline and generation before di
   await startListener(item);
   await attach();
   const { runtime, connectionId } = (await cli(root, ['status'])).result;
-  const q = { version: 1, op: 'call', deadline: Date.now() + 10000, platform: item.platform,
+  const q = { version: 5, op: 'call', deadline: Date.now() + 10000, platform: item.platform,
     installationId: item.installationId, id: randomUUID(), connectionId, runtime,
     command: { op: 'network', mode: 'clear' } };
   const line = (value: object) => JSON.stringify(value) + '\n';
-  for (const frame of [line({ ...q, version: 2 }), line({ ...q, id: 0 }), line(q) + line(q), 'bad\n',
+  for (const frame of [line({ ...q, id: 0 }), line(q) + line(q), 'bad\n',
     line({ ...q, extra: true }), ' '.repeat(maxBytes) + line(q)]) assert.equal(await raw(path, frame), '');
   for (const [changes, code] of [
-    [{ deadline: Date.now() - 1 }, 'TIMEOUT'], [{ runtime: randomUUID() }, 'DISCONNECTED'],
+    [{ version: 4 }, 'VERSION_MISMATCH'], [{ deadline: Date.now() - 1 }, 'TIMEOUT'], [{ runtime: randomUUID() }, 'DISCONNECTED'],
     [{ installationId: randomUUID() }, 'STALE_TARGET'], [{ connectionId: randomUUID() }, 'DISCONNECTED'],
     [{ platform: 'ios' }, 'STALE_TARGET'],
   ] as const) {

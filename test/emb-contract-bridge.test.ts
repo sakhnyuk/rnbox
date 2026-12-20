@@ -36,7 +36,7 @@ function model(platform: 'ios' | 'android', missing = false) {
   }
   const bridge = {
     ...item,
-    version: 2,
+    version: 5,
     port: 1234,
     runtime: randomUUID(),
     serverToken: 'server',
@@ -89,10 +89,10 @@ for (const platform of ['android', 'ios'] as const)
     assert.equal(model(platform, true).sockets.length, 0);
     const { sockets, bridge, timers, writes, data, enable } = model(platform);
     assert.equal(sockets.length, 1);
-    await sockets[0]!.receive({ version: 2, serverToken: 'wrong' });
+    await sockets[0]!.receive({ version: 5, serverToken: 'wrong' });
     assert.deepEqual(sockets[0]!.sent, []);
     await timers.get(1000)!();
-    const auth = { version: 2, serverToken: bridge.serverToken };
+    const auth = { version: 5, serverToken: bridge.serverToken };
     await sockets[1]!.receive(auth);
     assert(!hello.parse(JSON.parse(sockets[1]!.sent[0]!)).capabilities.includes('owners'));
     enable();
@@ -120,7 +120,7 @@ test('bridge rechecks sources even when every operation was available', async ()
   const { context, sockets, bridge, timers, enable } = model('ios');
   enable();
   context.__RNBoxEmbeddedHandlers = { ready: () => true, disconnect: () => {}, dispatch: () => {} };
-  const auth = { version: 2, serverToken: bridge.serverToken };
+  const auth = { version: 5, serverToken: bridge.serverToken };
   await sockets[0]!.receive(auth);
   assert.deepEqual(hello.parse(JSON.parse(sockets[0]!.sent[0]!)).capabilities, bridge.policy.capabilities);
   delete context.__REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -154,7 +154,7 @@ test('probe strips text and rejects non-metadata responses before the socket', a
     dispatch: () => ({ ...data.network, requests: [{ url: marker }] }),
   };
   const peer = sockets[0]!;
-  await peer.receive({ version: 2, serverToken: bridge.serverToken });
+  await peer.receive({ version: 5, serverToken: bridge.serverToken });
   for (const op of ['inspect', 'network']) {
     await peer.receive({
       id: randomUUID(),

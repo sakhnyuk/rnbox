@@ -292,7 +292,7 @@ RCT_EXPORT_MODULE(RNBoxDevToolsBridge)
 }
 
 #if RNBOX_TRACE
-RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceV4:(NSString *)text) {
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceCommand:(NSString *)text) {
   @try { return [self.trace command:text] ?: @"false"; }
   @catch (NSException *) { [self.trace invalidate]; return @"false"; }
 }

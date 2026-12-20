@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { installation } from '@rnbox/client';
-import { bridgeVersion, listenerConfig, installationV3, installationV4 } from '@rnbox/client/embedded';
+import { EMBEDDED_VERSION, config } from '@rnbox/client/embedded';
 import { planRequest, traceGrants, type AdapterInput, type InstallPlan } from './contracts.js';
 
 export class SetupError extends Error {
@@ -34,7 +34,7 @@ const entry = z.strictObject({
 export type Entry = z.infer<typeof entry>;
 // A journal can authorize removal only within the generated layout. Never
 // treat a user file as a newly created file just because its bytes match.
-function traceEntry({ path, before, insertions }: Entry, platform: 'android' | 'ios') {
+function managedEntry({ path, before, insertions }: Entry, platform: 'android' | 'ios') {
   if (path === '.gitignore') return insertions.length === 1;
   if (before !== null) {
     if (!insertions.length) return false;
@@ -48,23 +48,22 @@ function traceEntry({ path, before, insertions }: Entry, platform: 'android' | '
       /^\.rnbox\/embedded\/[a-z0-9-]+\.cjs$/.test(path)) return true;
   return platform === 'android'
     ? path === 'android/app/src/debug/rnbox/RNBoxPress.cpp' ||
-      /^android\/app\/src\/debug\/java\/(?:\w+\/)+RNBox(?:Embedded\.kt|Connection\.kt|V4\.kt|Press\.java|Network\.java|Metrics\.java)$/.test(path)
+      /^android\/app\/src\/debug\/java\/(?:\w+\/)+RNBox(?:Embedded\.kt|Connection\.kt|Trace\.kt|Press\.java|Network\.java|Metrics\.java)$/.test(path)
     : /^ios\/RNBoxEmbedded\/RNBox(?:Embedded\.(?:mm|h)|Connection\.h)$/.test(path);
 }
 
 export const journal = z.strictObject({
   version: z.literal(1), phase: z.enum(['applying', 'installed', 'removing']),
-  sourceRoot: z.string().startsWith('/'), installation: z.union([installation, installationV3, installationV4]),
+  sourceRoot: z.string().startsWith('/'), installation,
   request: planRequest, port: z.int().min(1024).max(65535), device: z.string().optional(),
   digest, files: z.array(entry).nonempty(), directories: z.array(z.strictObject({ path: relativeFile, dev: z.string(), ino: z.string() })), connectionHash: digest,
   pending: z.int().nonnegative(), restored: z.record(relativeFile, digest.nullable()),
 }).refine(({ installation: { policy, platform }, request }) =>
-  platform === request.platform && isDeepStrictEqual(request.networkInspector,
-    'networkInspector' in policy ? policy.networkInspector : undefined))
+  platform === request.platform && isDeepStrictEqual(request.networkInspector, policy.networkInspector))
   .refine(({ phase, files, pending, restored, directories, installation }) => {
-    if (bridgeVersion(installation.policy) === 4 &&
-        (!files.every(item => traceEntry(item, installation.platform)) ||
-          files.filter(item => secretFile(item.path)).length !== 1 || !files.some(item => item.path === worker))) return false;
+    if (!files.every(item => managedEntry(item, installation.platform)) ||
+        files.filter(item => secretFile(item.path)).length !== 1 ||
+        (installation.policy.networkInspector && !files.some(item => item.path === worker))) return false;
     const paths = new Set(files.map(item => item.path.toLowerCase()));
     if (paths.size !== files.length || pending > files.length ||
         (phase !== 'applying' && pending !== files.length) ||
@@ -147,8 +146,8 @@ export const secretFile = (path: string) => /\/RNBoxConnection\.(kt|h)$/.test(pa
 
 const worker = '.rnbox/embedded/worker.cjs';
 export const protectedFile = (path: string, policy: Journal['installation']['policy']) =>
-  secretFile(path) || (path === worker && 'networkInspector' in policy);
-export const setupConfig = listenerConfig;
+  secretFile(path) || (path === worker && !!policy.networkInspector);
+export const setupConfig = config;
 
 // Exercise the packaged transform on disk bytes without loading app code or
 // copying pins. A missing marker or hash mismatch leaves the source unchanged.
@@ -161,7 +160,7 @@ export function traceSites(root: string, platform: 'android' | 'ios', press = tr
       rn + 'src/private/webapis/dom/events/EventTarget.js', rn + 'src/private/renderer/events/dispatchNativeEvent.js',
       lib + 'Pressability/Pressability.js', lib + 'Renderer/implementations/ReactFabric-dev.js'] : []),
   ];
-  const scope = { version: 4, platform, files: press ? ['network-correlation'] : [],
+  const scope = { version: EMBEDDED_VERSION, platform, files: press ? ['network-correlation'] : [],
     policy: { networkInspector: { routes: [{ extensions: transport ? ['transport'] : [] }] } } };
   const options = { projectRoot: root, platform, dev: true };
   return paths.map(path => {
@@ -179,6 +178,7 @@ export function traceSites(root: string, platform: 'android' | 'ios', press = tr
 export function checkTraceSites(root: string, adapter: AdapterInput) {
   const { correlation, transport } = traceGrants(adapter.policy);
   const press = correlation.routes > 0 && !correlation.missing.length;
+  if (!press && !transport.routes) return;
   if (traceSites(root, adapter.native.platform, press, transport.routes > 0).some(site => site.state !== 'confirmed'))
     throw new SetupError('UNSUPPORTED_TRACE_INPUT', 'Сверьте версии и исходные файлы React Native и Metro в embedded doctor.');
 }
@@ -195,7 +195,7 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
   // Bind preview markers to the policy and normalize them out of the digest.
   const marker = hash(JSON.stringify(adapter.policy));
   const input = setupConfig.parse(actual ?? {
-    version: bridgeVersion(adapter.policy), installation: { version: 1, platform, projectRoot: root, policy: adapter.policy,
+    version: EMBEDDED_VERSION, installation: { version: EMBEDDED_VERSION, platform, projectRoot: root, policy: adapter.policy,
       installationId: '00000000-0000-4000-8000-' + marker.slice(0, 12) },
     connection: { port, token: marker, serverToken: hash(marker) },
   });
@@ -203,13 +203,13 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
   check(connection.port === port && installation.platform === platform &&
     isDeepStrictEqual(installation.policy, adapter.policy));
   const templates: [string, string][] = [];
-  if (input.version === 4) {
+  const grants = traceGrants(adapter.policy);
+  if (grants.correlation.routes || grants.transport.routes) {
     checkTraceSites(root, adapter);
-    const grants = traceGrants(adapter.policy);
     const press = grants.correlation.routes > 0 && !grants.correlation.missing.length;
     const transport = grants.transport.routes > 0;
     const native = platform === 'android' ? [
-      'RNBoxEmbedded.kt', 'trace.mjs', 'RNBoxV4.kt',
+      'RNBoxEmbedded.kt', 'trace.mjs', 'RNBoxTrace.kt',
       ...(press || transport ? ['RNBoxJni.gradle'] : []),
       ...(press ? ['RNBoxClick.gradle', 'RNBoxPress.java', 'RNBoxPress.cpp'] : []),
       ...(transport ? ['RNBoxCall.gradle', 'RNBoxNetwork.java', 'RNBoxMetrics.java'] : []),
@@ -235,7 +235,7 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
   const ignore = inspectFile(root, '.gitignore')?.text ?? null;
   const eol = ignore?.includes('\r\n') ? '\r\n' : '\n';
   const ignored = changes.filter(c => protectedFile(c.path, installation.policy)).map(c => '/' + c.path);
-  check(ignored.length === (input.version >= 3 ? 2 : 1));
+  check(ignored.length === (installation.policy.networkInspector ? 2 : 1));
   const block = ['', '# RNBoxEmbedded begin', ...ignored, '# RNBoxEmbedded end', ''].join(eol);
   check(!ignore?.includes('# RNBoxEmbedded begin'), '.gitignore');
   changes.unshift({ path: '.gitignore', before: ignore, after: (ignore ?? '') + block });

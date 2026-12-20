@@ -171,7 +171,7 @@ export class Store {
   }
 
   stage(state: Journal) { return join(this.work, state.installation.installationId); }
-  record(state: Journal) { return join(installationDirectory(this.home, state.installation), state.installation.installationId); }
+  record(state: Journal) { return join(installationDirectory(this.home), state.installation.installationId); }
 
   // Record inode ownership before publication. If interrupted after mkdir,
   // only a private, uniquely named staging directory can be left behind.

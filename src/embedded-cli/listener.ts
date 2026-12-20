@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type Socket } from 'node:net';
+import { z } from 'zod';
 import { AppError, listenEmbedded, networkLimits } from '@rnbox/client';
 import * as wire from '@rnbox/client/embedded';
 import { authorizeInspector, readConnection } from '../app/registry.js';
 import { exclusive, frame, owner } from './control.js';
+
+const envelope = z.object({ version: z.int(), id: z.uuid() });
 
 async function serve(input: unknown) {
   const address = wire.start.parse(input);
@@ -12,8 +15,7 @@ async function serve(input: unknown) {
     const existing = await owner(path, installation);
     if (existing) return { processId: existing, started: false };
     const connection = readConnection(address.installationId, home);
-    const version = wire.bridgeVersion(installation.policy);
-    const channel = await listenEmbedded(wire.listenerConfig.parse({ version, installation, connection }));
+    const channel = await listenEmbedded({ version: wire.EMBEDDED_VERSION, installation, connection });
     const processId = randomUUID();
     const idle = new Set<Socket>();
     let stopping: Promise<void> | undefined;
@@ -27,7 +29,7 @@ async function serve(input: unknown) {
       })();
     }
 
-    async function dispatch(q: wire.AnyIpcRequest, signal: AbortSignal): Promise<wire.Response | wire.InspectorResponseV4> {
+    async function dispatch(q: wire.IpcRequest, signal: AbortSignal): Promise<wire.Response | wire.InspectorResponse> {
       const { id } = q;
       let sentWrite = false;
       function remaining() {
@@ -37,7 +39,6 @@ async function serve(input: unknown) {
         return ms;
       }
       try {
-        if ((q.version === 4) !== (version === 4)) throw new AppError('UNSUPPORTED');
         if (stopping) throw new AppError('CLOSED');
         if (q.installationId !== address.installationId || q.platform !== address.platform)
           throw new AppError('STALE_TARGET');
@@ -49,17 +50,20 @@ async function serve(input: unknown) {
           return { id, ok: true, result: { stopped: true } };
         }
         if (q.op === 'status') {
-          const peer = await channel.status(ms).catch(e => {
-            if (e instanceof AppError && e.code === 'DISCONNECTED') return null;
-            throw e;
-          });
-          return { id, ok: true, result: { ...address, processId, peer, ...(version !== 2 && { bridgeVersion: version }) } };
+          try {
+            const peer = await channel.status(ms);
+            return { id, ok: true, result: { ...address, processId, peer } };
+          } catch (e) {
+            if (!(e instanceof AppError) || !['DISCONNECTED', 'VERSION_MISMATCH'].includes(e.code)) throw e;
+            return { id, ok: true, result: { ...address, processId, peer: null,
+              ...(e.code === 'VERSION_MISMATCH' && { peerError: e.code }) } };
+          }
         }
         const peer = await channel.status(ms);
         if (q.connectionId !== peer.connectionId || q.runtime !== peer.runtime)
           throw new AppError('DISCONNECTED');
         if (q.op === 'inspector') {
-          if (!channel.inspector || peer.version === 2) throw new AppError('UNSUPPORTED');
+          if (!channel.inspector || !wire.supportsInspector(peer)) throw new AppError('UNSUPPORTED');
           const authorize = async () => {
             try { authorizeInspector(home, installation, q.owner); }
             catch (error) {
@@ -76,7 +80,7 @@ async function serve(input: unknown) {
           if (Date.now() >= q.deadline) throw new AppError('TIMEOUT', sentWrite ? 'unknown' : 'rejected');
           return { id, ok: true, result };
         }
-        const principal = q.version === 4 ? q.owner : undefined;
+        const principal = q.owner;
         function authorizeAction() {
           if (!principal) return;
           try { authorizeInspector(home, installation, principal); }
@@ -111,9 +115,14 @@ async function serve(input: unknown) {
       frame(socket, data => {
         idle.delete(socket);
         clearTimeout(timer);
-        const parsed = (data && typeof data === 'object' && 'version' in data && data.version === 4
-          ? wire.ipcRequestV4 : wire.ipcRequest).safeParse(data);
-        if (!parsed.success) return socket.destroy();
+        const parsed = wire.ipcRequest.safeParse(data);
+        if (!parsed.success) {
+          const header = envelope.safeParse(data);
+          if (!header.success || header.data.version === wire.EMBEDDED_VERSION) return socket.destroy();
+          socket.setTimeout(3000, () => socket.destroy());
+          socket.end(JSON.stringify({ id: header.data.id, ok: false, code: 'VERSION_MISMATCH', outcome: 'rejected' }) + '\n');
+          return;
+        }
         const q = parsed.data;
         const abort = new AbortController();
         // Let an already dispatched clear settle the claim even when its caller closes.

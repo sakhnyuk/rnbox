@@ -10,7 +10,7 @@ RNBox gives your agent a CLI and a TypeScript API for a running app. It can trac
 
 | Ask your agent | What it can check |
 | --- | --- |
-| “Which request did Save start?” | [Check the action evidence](docs/INSPECTION.md#did-this-press-start-the-request) on a compatible Embedded Debug v4 target and verify the resulting UI. |
+| “Which request did Save start?” | [Check the action evidence](docs/INSPECTION.md#did-this-press-start-the-request) on a compatible Embedded Debug target and verify the resulting UI. |
 | “Why does Save fail?” | [Trace the XHR](packages/client/skills/network.md), check the types of allowed JSON fields and locate the call site. |
 | “Where is this field rendered?” | [Inspect the native tree](docs/INSPECTION.md) and follow the React owner chain to a source location. |
 | “Why is typing slow?” | [Record React commits](packages/performance/skills/performance.md) during the same interaction before and after a change. |

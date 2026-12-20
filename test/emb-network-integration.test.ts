@@ -23,7 +23,7 @@ type Mode = 'metadata' | 'details' | 'headers';
 async function runtime(t: TestContext, platform: Platform, mode: Mode) {
   const { root } = environment(t);
   const { item, dir } = await install(t, root, platform);
-  const version = mode === 'metadata' ? 2 : 3;
+  const version = 5;
   const profile = relayPolicy(platform);
   const rule = profile.routes[0]!;
   if (mode === 'headers') {
@@ -31,7 +31,7 @@ async function runtime(t: TestContext, platform: Platform, mode: Mode) {
     rule.response.pointers = [];
     rule.query = ['page'];
   }
-  const policy = { testData: false, capabilities: ['network'], ...(version === 3 && { networkInspector: profile }) };
+  const policy = { testData: false, capabilities: ['network'], ...(mode !== 'metadata' && { networkInspector: profile }) };
   const installation = { ...item, policy };
   writeFileSync(join(dir, 'installation.json'), JSON.stringify(installation));
   await startListener(installation);
@@ -93,7 +93,7 @@ async function runtime(t: TestContext, platform: Platform, mode: Mode) {
   const tmp = join(root, 'observer');
   mkdirSync(tmp);
   const files = ['metro', 'babel', 'runtime', 'events', 'devtools'];
-  if (version === 3) files.push('network-body', 'network-history', 'network-inspector',
+  if (mode !== 'metadata') files.push('network-body', 'network-history', 'network-inspector',
     'network-policy', 'network-stack', 'network-wire');
   for (const name of files) {
     const source = name === 'devtools' ? 'experiments/embedded/devtools.js' : 'src/devtools/' + name + '.cjs';
@@ -105,7 +105,7 @@ async function runtime(t: TestContext, platform: Platform, mode: Mode) {
     writeFileSync(join(dest, 'index.js'), 'exports.transform = args => args;');
   }
   const path = join(tmp, 'metro.cjs');
-  const metro = load(path).scoped(path, { platform, policy, files });
+  const metro = load(path).scoped(path, { version, platform, policy, files });
   const setup = metro.transform({ src: ';', filename: 'node_modules/react-native/src/setup-env.js',
     options: { dev: true, platform, projectRoot: root } });
   runInContext(setup.src, context);
@@ -114,7 +114,7 @@ async function runtime(t: TestContext, platform: Platform, mode: Mode) {
     try {
       const status = await app.status();
       assert(status.capabilities.network);
-      assert.equal(!!status.networkInspector, version === 3);
+      assert.equal(!!status.networkInspector, mode !== 'metadata');
       break;
     } catch (e) {
       if (!(e instanceof AppError && e.code === 'DISCONNECTED') || i === 100) throw e;
@@ -181,14 +181,14 @@ for (const platform of ['ios', 'android'] as const) {
   }
 }
 
-test('updates sees Embedded v3 even when the bound context cannot access inspector data', async t => {
+test('updates sees the Embedded protocol even when the bound context cannot access inspector data', async t => {
   const { app, root } = await runtime(t, 'ios', 'details');
   const { targetId } = await app.status();
   process.env.RNBOX_NO_UPDATE_CHECK = '1';
   process.env.RNBOX_CONTEXT = await bind({ project: root, targetId, networkInspector: false });
   assert.equal((await cli(root, ['status'])).result.networkInspector, undefined);
   const { result } = await cli(root, ['updates', '--connected']);
-  assert.deepEqual(result.bridge, { mode: 'embedded', protocol: 3, supported: 3, state: 'compatible' });
+  assert.deepEqual(result.bridge, { mode: 'embedded', protocol: 5, supported: 5, state: 'compatible' });
 });
 
 test('CLI and SDK share one recording only within the bound context', async t => {

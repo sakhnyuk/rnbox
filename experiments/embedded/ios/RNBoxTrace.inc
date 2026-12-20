@@ -1,4 +1,4 @@
-// Included only in generated v4 Debug modules. The JS runtime is borrowed only
+// Included only in generated Debug trace modules. The JS runtime is borrowed only
 // during a synchronous call on its own thread. Native cleanup never enters JS.
 #import <React/RCTCallInvoker.h>
 #import <React/RCTCallInvokerModule.h>

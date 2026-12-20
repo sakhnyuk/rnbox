@@ -78,9 +78,9 @@ rnbox embedded apply --platform "$platform" --operations "$ops" --port "$port" -
 
 Changing an existing policy requires removal, a fresh installation, a Debug rebuild and a new binding. Confirm live `networkInspector` support before [recording](../packages/client/skills/network.md).
 
-### Opt into v4 for a specific route
+### Enable extensions for a specific route
 
-Choose the extensions **before** planning a fresh installation. A profile without extensions uses v3. Add the following property to the route object, alongside `methods` and `path`, to grant both extensions for this PATCH only.
+Choose the extensions **before** planning a fresh installation. Add the following property to the route object, alongside `methods` and `path`, to grant both extensions for this PATCH only.
 
 ```json
 { "extensions": ["correlation", "transport"] }

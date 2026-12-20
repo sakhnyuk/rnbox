@@ -12,18 +12,9 @@ import * as wire from './embedded.js';
 import type { Channel, Command, Peer, Reply } from './embedded.js';
 
 export function checkPeer(item: Installation, peer: Peer) {
-  const p = item.policy;
-  if (wire.bridgeVersion(p) !== peer.version)
-    throw new AppError('VERSION_MISMATCH');
-  if (peer.version !== 2 && !isDeepStrictEqual(p, peer.policy)) throw new AppError('STALE_TARGET');
-  if (
-    peer.platform !== item.platform ||
-    peer.installationId !== item.installationId ||
-    p.testData !== peer.policy.testData ||
-    p.capabilities.length !== peer.policy.capabilities.length ||
-    !peer.policy.capabilities.every((op) => p.capabilities.includes(op))
-  )
-    throw new AppError('STALE_TARGET');
+  if (peer.version !== wire.EMBEDDED_VERSION) throw new AppError('VERSION_MISMATCH');
+  if (peer.platform !== item.platform || peer.installationId !== item.installationId ||
+      !isDeepStrictEqual(item.policy, peer.policy)) throw new AppError('STALE_TARGET');
   return peer;
 }
 function parseResult<K extends Command['op']>(peer: Peer, q: Command & { op: K }, result: unknown): Reply[K] {
@@ -60,7 +51,7 @@ function validate(peer: Peer, q: Command, ms: number) {
   if (!peer.capabilities.includes(q.op)) throw new AppError('UNSUPPORTED');
   if ('ref' in q && q.ref && q.ref.runtime !== peer.runtime) throw new AppError('STALE_REF');
 }
-function unwrap(r: wire.Response | wire.InspectorResponseV4) {
+function unwrap(r: wire.Response | wire.InspectorResponse) {
   if (!r.ok) throw new AppError(r.code, r.outcome);
   return r.result;
 }
@@ -92,12 +83,13 @@ async function drain(slot: InFlight, ms: number, signal?: AbortSignal) {
   }
 }
 
-export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV4): Promise<Channel> {
-  const parsed = wire.listenerConfig.safeParse(input);
+export async function listenEmbedded(input: wire.Config): Promise<Channel> {
+  const parsed = wire.config.safeParse(input);
   if (!parsed.success) throw new AppError('INVALID_OPTIONS');
   const { connection: c, installation: item, version } = parsed.data;
   type Target = { socket: WebSocket; peer: Peer; pending?: Pending; session: NetworkSession };
   let current: Target | undefined;
+  let incompatible = false;
   let closing: Promise<void> | undefined;
   // Own the HTTP listener so shutdown can also reach incomplete upgrades.
   const http = createServer((_req, res) => {
@@ -130,17 +122,21 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
     socket.send(JSON.stringify({ serverToken: c.serverToken, version }));
     socket.on('message', (data, binary) => {
       try {
-        if (binary || closing) throw new Error();
+        if (binary || closing || socket.readyState !== socket.OPEN) throw new Error();
         const message: unknown = JSON.parse(data.toString());
         if (current?.socket !== socket) {
           if (current) throw new Error();
-          const hello = (version === 4 ? wire.helloV4 : version === 3 ? wire.helloV3 : wire.hello).parse(message);
+          if (message && typeof message === 'object' && 'version' in message && message.version !== version) {
+            incompatible = true;
+            socket.close(1002, 'VERSION_MISMATCH');
+            return;
+          }
+          const hello = wire.hello.parse(message);
           current = { socket, session: new NetworkSession(), peer: checkPeer(item, { ...hello, connectionId: randomUUID() }) };
+          incompatible = false;
           clearTimeout(timer);
           return;
         }
-        // Preserve v2's strict envelope and its handling of unsolicited malformed replies.
-        if (version === 2) wire.response.parse(message);
         if (!message || typeof message !== 'object' || !('id' in message)) throw new Error();
         if (current.pending && current.pending.id === message.id) {
           if (current.pending.inspector && Buffer.byteLength(data.toString()) + 1 > networkLimits.responseBytes)
@@ -166,7 +162,7 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
   }
   function active() {
     if (closing) throw new AppError('CLOSED');
-    if (!current) throw new AppError('DISCONNECTED');
+    if (!current) throw new AppError(incompatible ? 'VERSION_MISMATCH' : 'DISCONNECTED');
     return current;
   }
   function targetFor(expected: Peer) {
@@ -177,7 +173,7 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
     if (target.pending) throw new AppError('BUSY');
     return target;
   }
-  function send(target: Target, q: Command | wire.InspectorCommandV4 | (Command & {ticket: wire.ActionTicket}), ms: number, signal?: AbortSignal) {
+  function send(target: Target, q: Command | wire.InspectorCommand | (Command & {ticket: wire.ActionTicket}), ms: number, signal?: AbortSignal) {
     if (signal?.aborted) throw new AppError('ABORTED');
     const id = randomUUID();
     const frame = { id, timeoutMs: ms, command: q };
@@ -195,15 +191,14 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
         const fail = (reason: string) => reject(new AppError(reason, write ? 'unknown' : 'rejected'));
         if (code) return fail(code);
         if (q.op === 'networkInspector') {
-          if (!(version === 4 ? wire.validInspectorResponseV4({ ...frame, command: q }, value)
-              : wire.validInspectorResponse({ ...frame, command: q as wire.InspectorCommand }, value))) return fail('BAD_RESPONSE');
-          return accept(value as wire.InspectorResponseV4);
+          if (!wire.validInspectorResponse({ ...frame, command: q }, value)) return fail('BAD_RESPONSE');
+          return accept(value as wire.InspectorResponse);
         }
         const r = wire.response.safeParse(value);
         if (!r.success) return fail('BAD_RESPONSE');
         accept(r.data);
       }
-      function accept(r: wire.Response | wire.InspectorResponseV4) {
+      function accept(r: wire.Response | wire.InspectorResponse) {
         if (!r.ok) reject(new AppError(r.code, r.outcome));
         else resolve(r.result);
       }
@@ -219,16 +214,11 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
       if (slot && owner.kind === 'temporary' && intent.query.action === 'clear')
         ms = await drain(slot, ms, signal);
       const target = targetFor(expected);
-      if (target.peer.version === 2) throw new AppError('UNSUPPORTED');
-      const input = wire.inspectorIntentV4.safeParse(intent);
+      if (!wire.supportsInspector(target.peer)) throw new AppError('UNSUPPORTED');
+      const input = wire.inspectorIntent.safeParse(intent);
       const principal = wire.inspectorOwner.safeParse(owner);
       if (!input.success || !principal.success || !Number.isInteger(ms) || ms < 1 || ms > 120000)
         throw new AppError('INVALID_REQUEST');
-      // Reject valid extension options as unsupported before narrowing to the V3 wire.
-      if (target.peer.version === 3) {
-        checkIntent(target.peer, input.data);
-        if (!wire.inspectorIntent.safeParse(input.data).success) throw new AppError('INVALID_REQUEST');
-      }
       return target.session.run(target.peer, principal.data, input.data, q => send(target, q, ms, signal));
     },
     async call<K extends Command['op']>(expected: Peer, q: Command & { op: K }, ms: number,
@@ -245,10 +235,10 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
       const target = targetFor(expected);
       validate(target.peer, q, ms);
       beforeSend?.();
-      if (target.peer.version === 4 && q.op === 'press' && owner) {
+      if (q.op === 'press' && owner) {
         const ticket = target.session.ticket(target.peer, wire.inspectorOwner.parse(owner), ms);
         if (ticket) {
-          const result = wire.actionV4.safeParse(await send(target, { ...q, ticket }, ms));
+          const result = wire.ticketedAction.safeParse(await send(target, { ...q, ticket }, ms));
           if (!result.success || result.data.actionId !== ticket.actionId) throw new AppError('BAD_RESPONSE', 'unknown');
           target.session.confirm(ticket, result.data.nativeConfirmed);
           return result.data as Reply[K];
@@ -261,9 +251,7 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
 }
 
 export function ipcChannel(path: string, item: Installation): Channel {
-  const version = wire.bridgeVersion(item.policy);
-  const base = { version: version === 4 ? 4 as const : 1 as const, installationId: item.installationId, platform: item.platform };
-  let verifiedV4: { dev: number; ino: number } | undefined;
+  const base = { version: wire.EMBEDDED_VERSION, installationId: item.installationId, platform: item.platform } as const;
   let closed = false;
   let pending: (InFlight & { socket: Socket }) | undefined;
   function endpoint() {
@@ -278,13 +266,13 @@ export function ipcChannel(path: string, item: Installation): Channel {
       throw new AppError('UNSAFE_STATE');
     return entry;
   }
-  function exchange(req: wire.AnyIpcRequest, signal?: AbortSignal) {
+  function exchange(req: wire.IpcRequest, signal?: AbortSignal) {
     if (signal?.aborted) throw new AppError('ABORTED');
     if (closed) throw new AppError('CLOSED');
     if (pending) throw new AppError('BUSY');
     const ms = req.deadline - Date.now();
     if (ms <= 0) throw new AppError('TIMEOUT');
-    const data = JSON.stringify((req.version === 4 ? wire.ipcRequestV4 : wire.ipcRequest).parse(req)) + '\n';
+    const data = JSON.stringify(wire.ipcRequest.parse(req)) + '\n';
     const before = endpoint();
     return new Promise<unknown>((resolve, reject) => {
       const socket = createConnection(path);
@@ -295,7 +283,7 @@ export function ipcChannel(path: string, item: Installation): Channel {
       const timer = setTimeout(() => finish('TIMEOUT'), ms);
       const abort = () => finish('ABORTED');
       signal?.addEventListener('abort', abort, { once: true });
-      function finish(code?: string, reply?: wire.Response | wire.InspectorResponseV4) {
+      function finish(code?: string, reply?: wire.Response | wire.InspectorResponse) {
         signal?.removeEventListener('abort', abort);
         if (pending?.socket !== socket) return;
         pending.drained?.resolve();
@@ -338,8 +326,7 @@ export function ipcChannel(path: string, item: Installation): Channel {
         if (!buffer.includes('\n')) return;
         try {
           if (buffer.indexOf('\n') !== buffer.length - 1) return finish('BAD_RESPONSE');
-          const inspector = req.version === 4 ? wire.inspectorResponseV4 : wire.inspectorResponse;
-          const r = (req.op === 'inspector' ? inspector : wire.response).parse(JSON.parse(buffer));
+          const r = (req.op === 'inspector' ? wire.inspectorResponse : wire.response).parse(JSON.parse(buffer));
           if (r.id !== req.id) return finish('BAD_RESPONSE');
           finish(undefined, r);
         } catch {
@@ -350,53 +337,36 @@ export function ipcChannel(path: string, item: Installation): Channel {
   }
   return {
     async inspector(expected, owner, intent, ms, signal) {
-      if (expected.version === 2) throw new AppError('UNSUPPORTED');
       checkPeer(item, expected);
       checkIntent(expected, intent);
       if (pending && owner.kind === 'temporary' && intent.query.action === 'clear')
         ms = await drain(pending, ms, signal);
-      const request = { ...base, id: randomUUID(), deadline: Date.now() + ms, op: 'inspector',
-        connectionId: expected.connectionId, runtime: expected.runtime, owner, intent };
-      const value = await exchange((version === 4 ? wire.ipcRequestV4 : wire.ipcRequest).parse(request), signal);
+      const value = await exchange({ ...base, id: randomUUID(), deadline: Date.now() + ms, op: 'inspector',
+        connectionId: expected.connectionId, runtime: expected.runtime, owner, intent }, signal);
       return checkedResult(expected, intent, value);
     },
     async status(ms, signal) {
       const deadline = Date.now() + ms;
       const request = { ...base, op: 'status' as const, deadline, id: randomUUID() };
-      const endpointId = version === 4 ? endpoint() : undefined;
-      if (endpointId && (verifiedV4?.dev !== endpointId.dev || verifiedV4.ino !== endpointId.ino)) {
-        try {
-          await exchange({ ...request, version: 1, id: randomUUID() }, signal);
-          throw new AppError('VERSION_MISMATCH');
-        } catch (e) {
-          if (!(e instanceof AppError && e.code === 'UNSUPPORTED')) throw e;
-        }
-      }
-      const status = await exchange(request, signal).catch(e => {
-        if (e instanceof AppError && e.code === 'UNSUPPORTED') throw new AppError('VERSION_MISMATCH');
-        throw e;
-      });
-      const parsed = (version === 4 ? wire.listenerStatusV4 : wire.listenerStatus).safeParse(status);
-      if (!parsed.success) throw new AppError('BAD_RESPONSE');
-      if (parsed.data.installationId !== item.installationId || parsed.data.platform !== item.platform)
+      const parsed = wire.parseListenerStatus(await exchange(request, signal));
+      if (parsed.installationId !== item.installationId || parsed.platform !== item.platform)
         throw new AppError('STALE_TARGET');
-      if (version !== (parsed.data.bridgeVersion ?? 2)) throw new AppError('VERSION_MISMATCH');
-      verifiedV4 = endpointId;
-      if (!parsed.data.peer) throw new AppError('DISCONNECTED');
-      return checkPeer(item, parsed.data.peer);
+      if (parsed.peerError) throw new AppError(parsed.peerError);
+      if (!parsed.peer) throw new AppError('DISCONNECTED');
+      return checkPeer(item, parsed.peer);
     },
     async call<K extends Command['op']>(expected: Peer, q: Command & { op: K }, ms: number,
       owner?: wire.InspectorOwner) {
       validate(checkPeer(item, expected), q, ms);
-      const authorized = version === 4 && q.op === 'press' && owner;
+      const authorized = q.op === 'press' && owner && expected.networkInspector?.extensions?.correlation?.ready;
       const value = await exchange({
         ...base, id: randomUUID(), op: 'call', deadline: Date.now() + ms,
         command: q, connectionId: expected.connectionId, runtime: expected.runtime,
-        ...(authorized && { owner: authorized }),
+        ...(authorized && { owner }),
       });
-      if (authorized && expected.version === 4) {
-        const ready = expected.networkInspector?.extensions.correlation;
-        const result = wire.actionV4.safeParse(value);
+      if (authorized) {
+        const ready = expected.networkInspector?.extensions?.correlation;
+        const result = wire.ticketedAction.safeParse(value);
         if (result.success && ready?.ready && ready.measures.includes('press')) return result.data as Reply[K];
       }
       return parseResult<K>(expected, q, value);

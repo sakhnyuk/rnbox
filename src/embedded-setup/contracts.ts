@@ -1,22 +1,16 @@
-import { networkPolicy, networkPolicyV4, type NetworkPolicy } from '@rnbox/client';
+import { networkPolicy, operation, type Policy } from '@rnbox/client';
 import { z } from 'zod';
 import type { Platform } from '../protocol.js';
 
-export const capabilities = ['inspect', 'press', 'fill', 'owners', 'react', 'network', 'logs', 'errors', 'profile'] as const;
+export const capabilities = operation.options;
 export type Capability = typeof capabilities[number];
-export interface Policy {
-  capabilities: Capability[];
-  testData: boolean;
-  networkInspector?: NetworkPolicy;
-}
-
-export const inspectorPolicy: z.ZodType<NetworkPolicy> = z.union([networkPolicy, networkPolicyV4]);
+export type { Policy };
 export const planRequest = z.strictObject({
   platform: z.enum(['android', 'ios']),
   operations: z.array(z.enum([...capabilities, 'wait'])).min(1).max(capabilities.length + 1)
     .refine(list => new Set(list).size === list.length),
   testData: z.boolean().optional(),
-  networkInspector: inspectorPolicy.optional(),
+  networkInspector: networkPolicy.optional(),
   networkSource: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 }).refine(r => r.networkInspector ? r.operations.includes('network') : r.networkSource === undefined);
 export type PlanRequest = z.infer<typeof planRequest>;

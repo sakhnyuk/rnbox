@@ -7,8 +7,7 @@
   "exports": {
     ".": "./dist/index.js",
     "./devtools": "./dist/devtools.js",
-    "./embedded": "./dist/embedded.js",
-    "./protocol": "./dist/protocol.js"
+    "./embedded": "./dist/embedded.js"
   },
   "files": [
     "dist/app.js", "dist/app.d.ts",
@@ -23,7 +22,6 @@
     "dist/network-trace.js", "dist/network-trace.d.ts",
     "dist/network-session.js", "dist/network-session.d.ts",
     "dist/projection.js", "dist/projection.d.ts",
-    "dist/protocol.js", "dist/protocol.d.ts",
     "skills/catalog.json", "skills/debug.md", "skills/network.md"
   ],
   "scripts": { "build": "tsc -p tsconfig.json" },

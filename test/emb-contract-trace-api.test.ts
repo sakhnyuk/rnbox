@@ -1,37 +1,36 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { correlation, directAction, networkPolicyV4, networkStartV4, transport } from '@rnbox/client';
+import { correlation, directAction, networkPolicy, networkStart, transport } from '@rnbox/client';
 import * as wire from '@rnbox/client/embedded';
 import { traceFixture } from './emb-contract-trace-fixture.js';
 
 for (const platform of ['android','ios'] as const) {
   for (const extensions of [['correlation'], ['transport'], ['correlation','transport']] as const) {
-    test(platform + ' explicit v4 ' + extensions.join('+') + ' requires a matching live declaration', () => {
+    test(platform + ' explicit ' + extensions.join('+') + ' requires a matching live declaration', () => {
       const { config, hello, start, get, scope, result, refusal } = traceFixture(platform, [...extensions]);
-      assert.equal(wire.bridgeVersion(config.installation.policy), 4);
-      assert(wire.configV4.safeParse(config).success);
-      assert(!wire.configV3.safeParse({ ...config, version: 3 }).success);
-      const peer = wire.peerV4.parse({ ...hello, connectionId: randomUUID() });
-      assert(!wire.helloV3.safeParse({ ...hello, version: 3 }).success);
-      assert(wire.requestV4.safeParse(start).success);
-      assert(!wire.requestV3.safeParse(start).success);
-      assert(wire.validInspectorResponseV4(start, refusal));
-      assert(wire.validInspectorResponseV4(start, { id: start.id, ok: true,
+      assert.equal(config.version, wire.EMBEDDED_VERSION);
+      assert(wire.config.safeParse(config).success);
+      assert(!wire.config.safeParse({ ...config, version: 3 }).success);
+      const peer = wire.peer.parse({ ...hello, connectionId: randomUUID() });
+      assert(!wire.hello.safeParse({ ...hello, version: 3 }).success);
+      assert(wire.request.safeParse(start).success);
+      assert(wire.validInspectorResponse(start, refusal));
+      assert(wire.validInspectorResponse(start, { id: start.id, ok: true,
         result: { ...scope, action: 'start', cursor: 0 } }));
-      assert(wire.requestV4.safeParse(get).success);
+      assert(wire.request.safeParse(get).success);
       const response = { id: get.id, ok: true, result };
-      assert(wire.validInspectorResponseV4(get, response));
+      assert(wire.validInspectorResponse(get, response));
       assert(get.command.action === 'get');
       const intent = { query: get.command, expected: scope };
       assert.deepEqual(wire.checkedResult(peer, intent, result), result);
       for (const selection of [{}, { include: ['timing'] as ['timing'] }, { section: 'response' as const, select: '/id' }])
-        assert(!wire.validInspectorResponseV4({ ...get, command: { ...get.command, selection } }, response));
-      assert(!wire.validInspectorResponseV4(get, { ...response, result: { ...result, generation: 2 } }));
+        assert(!wire.validInspectorResponse({ ...get, command: { ...get.command, selection } }, response));
+      assert(!wire.validInspectorResponse(get, { ...response, result: { ...result, generation: 2 } }));
       for (const key of extensions) {
         const blocked = structuredClone(peer);
-        blocked.networkInspector!.extensions[key] = { ready: false, reason: 'missingHandler' };
-        assert(wire.peerV4.safeParse(blocked).success);
+        blocked.networkInspector!.extensions![key] = { ready: false, reason: 'missingHandler' };
+        assert(wire.peer.safeParse(blocked).success);
         assert.throws(() => wire.checkIntent(blocked, { query: start.command }), { code: 'UNSUPPORTED' });
         assert.throws(() => wire.checkedResult(blocked, intent, result), { code: 'UNSUPPORTED' });
         wire.checkIntent(blocked, { query: { action: 'start', capture: 'details', policy: 'relay' } });
@@ -63,8 +62,8 @@ for (const platform of ['android','ios'] as const) {
     assert(!transport.safeParse({ ...data, transactions: [tx,tx] }).success);
     assert(!transport.safeParse({ ...data, transactions: [{ ...tx, connectionOrdinals: [1] }] }).success);
     for (const side of ['request','response'] as const) {
-      const peer = wire.peerV4.parse({ ...hello, connectionId: randomUUID() });
-      const ready = peer.networkInspector!.extensions.transport!;
+      const peer = wire.peer.parse({ ...hello, connectionId: randomUUID() });
+      const ready = peer.networkInspector!.extensions!.transport!;
       assert(ready.ready);
       const name = side === 'request' ? 'requestBody' : 'responseBody';
       ready.measures.push(name);
@@ -75,7 +74,7 @@ for (const platform of ['android','ios'] as const) {
       const input = { ...result, sections: { transport: section } };
       const intent = { query: get.command, expected: scope };
       wire.checkedResult(peer, intent, input);
-      peer.policy.networkInspector.routes[0]![side].pointers = [];
+      peer.policy.networkInspector!.routes[0]![side].pointers = [];
       for (const state of ['denied','notRequested'])
         assert.throws(() => wire.checkedResult(peer, intent, { ...input, row: { ...result.row, [side]: {state} } }),
           { code: 'BAD_RESPONSE' });
@@ -86,8 +85,8 @@ for (const platform of ['android','ios'] as const) {
 test('only the complete press → handler → send path is direct', () => {
   const { correlation: g, press, start } = traceFixture('ios');
   assert.equal(directAction(correlation.parse(g)), press.ticket.actionId);
-  assert(wire.requestV4.safeParse({ ...start, command: press }).success);
-  assert(!wire.requestV4.safeParse({ ...start, command: { ...press, op: 'fill', value: '' } }).success);
+  assert(wire.request.safeParse({ ...start, command: press }).success);
+  assert(!wire.request.safeParse({ ...start, command: { ...press, op: 'fill', value: '' } }).success);
   const ambiguous = { ...g, nodes: g.nodes.slice(1), edges: g.edges.slice(1),
     gaps: [{ fromKind: 'action', toKind: 'handler', reason: 'ambiguous' }] };
   assert.equal(directAction(correlation.parse(ambiguous)), undefined);
@@ -101,17 +100,17 @@ test('only the complete press → handler → send path is direct', () => {
   ]) assert(!correlation.safeParse({ ...g, ...change }).success);
 });
 
-test('v4 cannot be activated by an empty, duplicate, ambiguous or unknown permission', () => {
+test('extensions reject an empty, duplicate, ambiguous or unknown permission', () => {
   const { hello } = traceFixture('android');
   const policy = hello.policy.networkInspector;
   const route = policy.routes[0]!;
-  for (const extensions of [undefined, [], ['unknown'], ['transport','transport']]) {
-    assert(!networkPolicyV4.safeParse({ ...policy, routes: [{ ...route, extensions }] }).success);
-    if (extensions) assert(!networkStartV4.safeParse({ capture: 'details', policy: 'relay', extensions }).success);
+  for (const extensions of [[], ['unknown'], ['transport','transport']]) {
+    assert(!networkPolicy.safeParse({ ...policy, routes: [{ ...route, extensions }] }).success);
+    assert(!networkStart.safeParse({ capture: 'details', policy: 'relay', extensions }).success);
   }
-  assert(!networkPolicyV4.safeParse({ ...policy, routes: [route,{ ...route, path: '/tasks/:id' }] }).success);
-  assert(!wire.helloV4.safeParse({ ...hello, platform: 'ios' }).success);
-  assert(!wire.helloV4.safeParse({ ...hello, capabilities: ['network'] }).success);
+  assert(!networkPolicy.safeParse({ ...policy, routes: [route,{ ...route, path: '/tasks/:id' }] }).success);
+  assert(!wire.hello.safeParse({ ...hello, platform: 'ios' }).success);
+  assert(!wire.hello.safeParse({ ...hello, capabilities: ['network'] }).success);
 });
 
 test('an exchange has one timestamp per boundary and one sample per measured phase', () => {
@@ -129,17 +128,17 @@ test('an exchange has one timestamp per boundary and one sample per measured pha
     assert(!correlation.safeParse(bad).success);
     const noReact = structuredClone(hello);
     noReact.capabilities = noReact.capabilities.filter(c => c !== 'react');
-    const ready = noReact.networkInspector!.extensions.correlation!;
+    const ready = noReact.networkInspector!.extensions!.correlation!;
     assert(ready.ready);
     ready.sources = ['fabric','xhr'];
     ready.measures = ['press','send','handler'];
-    assert(!wire.helloV4.safeParse(noReact).success);
+    assert(!wire.hello.safeParse(noReact).success);
   }
 });
 
 test('a failed hop proof preserves only authorized evidence through send', () => {
   const { hello, scope, get, result, correlation: g } = traceFixture('ios', ['correlation']);
-  const peer = wire.peerV4.parse({ ...hello, connectionId: randomUUID() });
+  const peer = wire.peer.parse({ ...hello, connectionId: randomUUID() });
   const intent = { query: get.command, expected: scope };
   const denied = { ...result, row: { ...result.row, response: { state: 'denied' } } };
   assert.throws(() => wire.checkedResult(peer, intent, denied), { code: 'BAD_RESPONSE' });
@@ -152,8 +151,8 @@ test('a failed hop proof preserves only authorized evidence through send', () =>
 test('header counters require their direction and header permissions', () => {
   const { hello, scope, get, result, transport: data } = traceFixture('ios');
   for (const side of ['request','response'] as const) {
-    const peer = wire.peerV4.parse({ ...hello, connectionId: randomUUID() });
-    const ready = peer.networkInspector!.extensions.transport!;
+    const peer = wire.peer.parse({ ...hello, connectionId: randomUUID() });
+    const ready = peer.networkInspector!.extensions!.transport!;
     assert(ready.ready);
     const name = side === 'request' ? 'requestHeaders' : 'responseHeaders';
     ready.measures.push(name);
@@ -166,7 +165,7 @@ test('header counters require their direction and header permissions', () => {
     wire.checkedResult(peer, intent, input(0));
     for (const n of [-1,0.5,'1',Infinity,Number.MAX_SAFE_INTEGER + 1])
       assert.throws(() => wire.checkedResult(peer, intent, input(n)), { code: 'BAD_RESPONSE' });
-    peer.policy.networkInspector.routes[0]![side].headers = [];
+    peer.policy.networkInspector!.routes[0]![side].headers = [];
     assert.throws(() => wire.checkedResult(peer, intent, input(1)), { code: 'BAD_RESPONSE' });
   }
 });

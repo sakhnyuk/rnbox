@@ -4,17 +4,17 @@ The [wire schemas](src/protocol.ts) define the contract. The [session fixture](e
 
 ## Embedded network inspection
 
-Embedded uses a [separate bridge](packages/client/src/embedded.ts). Hosted v1 and Embedded v2 retain the original network metadata read and clear operations. Keep their existing frames unchanged.
+Embedded uses a [separate bridge](packages/client/src/embedded.ts). Every Embedded installation uses protocol 5. The listener and app must agree on the protocol before exchanging commands. A mismatch returns `VERSION_MISMATCH` without a downgrade. Hosted uses its own protocol. Both modes support reading and clearing network metadata when the target grants network access.
 
-Embedded v3 requires policy.networkInspector, the network operation and networkInspector in the live hello. Verify the target's status. Protocol version alone grants no access.
+Detail capture requires `policy.networkInspector`, the network operation and `networkInspector` in the live hello. Verify the target's status. Protocol version alone grants no access.
 
 The listener verifies ownership before sending [network commands](packages/client/src/network-wire.ts) with `op: "networkInspector"`, captureId and generation. The app applies field selection and size limits. Replies are limited to 256 KiB in UTF-8. Verify any unknown write outcome before acting again.
 
 Start, list, get, stop and clear operate on a capture. List returns up to 25 rows per call. Head fixes a boundary, snapshot orders by start time and changes uses change order. Preserve through during pagination. The [client](packages/client/src/network-client.ts) filters the allowed representation, waits, watches and computes overlaps. Replacing a capture invalidates references and cursors.
 
-### Embedded v4 trace extensions
+### Optional trace extensions
 
-A policy with a nonempty route `extensions` list selects v4. A plain inspector profile stays on v3. The listener checks the installed policy, authenticated peer and current owner. The live hello describes each configured extension with either a refusal reason or its available sources and measures. A missing inspector grants nothing. A start requests an explicit subset of ready extensions. An unsupported request fails as a whole. Omitting the list starts ordinary details.
+Each route grants only the extensions in its `extensions` list. Omitting the list grants neither extension. The listener checks the installed policy, authenticated peer and current owner. The live hello describes each configured extension with either a refusal reason or its available sources and measures. A missing inspector grants nothing. A start requests an explicit subset of ready extensions. An unsupported request fails as a whole. Omitting the list starts ordinary details.
 
 | Extension | Required evidence | Limits per XHR |
 | --- | --- | --- |

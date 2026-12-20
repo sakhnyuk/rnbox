@@ -1,21 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { type Correlation, type NetworkExtension, type Transport } from '@rnbox/client';
-import { type HelloV4, type ConfigV4, type InspectorRequestV4, type InspectorResultV4,
+import { type Hello, type Config, type InspectorRequest, type InspectorResult,
   type NativeOpen, type NativeConfirm, type NativeComplete } from '@rnbox/client/embedded';
 import { networkFixture } from './emb-contract-network-fixture.js';
 
 // Synthetic source for all four producers. Credentials are generated for each local test.
 export function traceFixture(platform: 'android' | 'ios', extensions: NetworkExtension[] = ['correlation','transport'],
   projectRoot = '/example') {
-  const { config: old, hello: base, ready } = networkFixture(platform, projectRoot);
+  const { config: plain, hello: base, ready } = networkFixture(platform, projectRoot);
   const android = platform === 'android';
   const correlate = extensions.includes('correlation'), measure = extensions.includes('transport');
-  const policy: HelloV4['policy'] = {
+  const policy: typeof base.policy = {
     testData: false, capabilities: correlate ? ['network','inspect','press','fill','react'] : ['network'],
     networkInspector: { name: 'relay', routes: base.policy.networkInspector.routes.map(r => ({ ...r, extensions })) },
   };
-  const config: ConfigV4 = { ...old, version: 4, installation: { ...old.installation, policy } };
-  const hello: HelloV4 = { ...base, version: 4, capabilities: policy.capabilities, policy,
+  const config: Config = { ...plain, installation: { ...plain.installation, policy } };
+  const hello: Hello & { policy: typeof policy } = { ...base, capabilities: policy.capabilities, policy,
     networkInspector: { ...base.networkInspector!, extensions: {
       ...(correlate && { correlation: { ready: true, sources: ['fabric','xhr','react'],
         measures: ['press','handler','send','loadend','commit'] } }),
@@ -63,13 +63,13 @@ export function traceFixture(platform: 'android' | 'ios', extensions: NetworkExt
   const confirm: NativeConfirm = { ...key, rid: android ? 7 : 0 };
   const complete: NativeComplete = { ...confirm, section: transport };
   const header = { ...scope, op: 'networkInspector' as const };
-  const start: InspectorRequestV4 = { id: randomUUID(), timeoutMs: 3000, command: {
+  const start: InspectorRequest = { id: randomUUID(), timeoutMs: 3000, command: {
     ...header, action: 'start', capture: 'details', policy: 'relay', extensions,
   } };
-  const get: InspectorRequestV4 = { id: randomUUID(), timeoutMs: 3000, command: {
+  const get: InspectorRequest = { id: randomUUID(), timeoutMs: 3000, command: {
     ...header, action: 'get', rowId: ready.id, selection: { include: ['timing', ...extensions] },
   } };
-  const result: InspectorResultV4 = { ...scope, action: 'get', row: ready, sections: {
+  const result: InspectorResult = { ...scope, action: 'get', row: ready, sections: {
     timing: { sendMs: 40, loadendMs: 52 }, ...(correlate && { correlation }), ...(measure && { transport }),
   } };
   const refusal = { id: start.id, ok: false, code: 'UNSUPPORTED', outcome: 'rejected' };
