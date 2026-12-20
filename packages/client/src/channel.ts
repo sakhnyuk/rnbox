@@ -65,7 +65,10 @@ function unwrap(r: wire.Response | wire.InspectorResponseV4) {
   return r.result;
 }
 type InFlight = { drained?: PromiseWithResolvers<void> };
-type Pending = InFlight & { id: string; inspector: boolean; reading: boolean; waiting?: boolean; finish: (code?: string, r?: unknown) => void };
+type Pending = InFlight & {
+  id: string; inspector: boolean; reading: boolean; waiting?: boolean;
+  finish: (code?: string, r?: unknown) => void;
+};
 
 // A temporary owner has one chance to clear on close. Wait for the current transport
 // slot before dispatch, without cancelling an unrelated call or replaying a mutation.
@@ -217,10 +220,15 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
         ms = await drain(slot, ms, signal);
       const target = targetFor(expected);
       if (target.peer.version === 2) throw new AppError('UNSUPPORTED');
-      const input = (target.peer.version === 4 ? wire.inspectorIntentV4 : wire.inspectorIntent).safeParse(intent);
+      const input = wire.inspectorIntentV4.safeParse(intent);
       const principal = wire.inspectorOwner.safeParse(owner);
       if (!input.success || !principal.success || !Number.isInteger(ms) || ms < 1 || ms > 120000)
         throw new AppError('INVALID_REQUEST');
+      // Reject valid extension options as unsupported before narrowing to the V3 wire.
+      if (target.peer.version === 3) {
+        checkIntent(target.peer, input.data);
+        if (!wire.inspectorIntent.safeParse(input.data).success) throw new AppError('INVALID_REQUEST');
+      }
       return target.session.run(target.peer, principal.data, input.data, q => send(target, q, ms, signal));
     },
     async call<K extends Command['op']>(expected: Peer, q: Command & { op: K }, ms: number,
@@ -253,7 +261,7 @@ export async function listenV2(input: wire.Config | wire.ConfigV3 | wire.ConfigV
 export function ipcChannel(path: string, item: Installation): Channel {
   const version = wire.bridgeVersion(item.policy);
   const base = { version: version === 4 ? 4 as const : 1 as const, installationId: item.installationId, platform: item.platform };
-  let verifiedV4 = false;
+  let verifiedV4: { dev: number; ino: number } | undefined;
   let closed = false;
   let pending: (InFlight & { socket: Socket }) | undefined;
   function endpoint() {
@@ -353,7 +361,8 @@ export function ipcChannel(path: string, item: Installation): Channel {
     async status(ms, signal) {
       const deadline = Date.now() + ms;
       const request = { ...base, op: 'status' as const, deadline, id: randomUUID() };
-      if (version === 4 && !verifiedV4) {
+      const endpointId = version === 4 ? endpoint() : undefined;
+      if (endpointId && (verifiedV4?.dev !== endpointId.dev || verifiedV4.ino !== endpointId.ino)) {
         try {
           await exchange({ ...request, version: 1, id: randomUUID() }, signal);
           throw new AppError('VERSION_MISMATCH');
@@ -370,7 +379,7 @@ export function ipcChannel(path: string, item: Installation): Channel {
       if (parsed.data.installationId !== item.installationId || parsed.data.platform !== item.platform)
         throw new AppError('STALE_TARGET');
       if (version !== (parsed.data.bridgeVersion ?? 2)) throw new AppError('VERSION_MISMATCH');
-      verifiedV4 = version === 4;
+      verifiedV4 = endpointId;
       if (!parsed.data.peer) throw new AppError('DISCONNECTED');
       return checkPeer(item, parsed.data.peer);
     },

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { AppError, type AppIdentity } from './app.js';
@@ -99,7 +100,8 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
         const result = await call({ action: 'get', rowId: row.id, selection: { include: ['correlation'] } }, identity(page));
         const current = result.row;
         if (current.id !== row.id || current.startSeq !== row.startSeq || current.ms !== row.ms ||
-            current.url !== row.url || current.method !== row.method || current.seq < row.seq)
+            current.url !== row.url || current.method !== row.method || current.seq < row.seq ||
+            (current.seq === row.seq && !isDeepStrictEqual(current, row)))
           throw new AppError('BAD_RESPONSE');
         // A later confirmation is a distinct change. Never attribute it to an older event.
         if (page.mode === 'changes' && row.seq !== current.seq) return;
@@ -208,8 +210,10 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
             return { ...summary(last, last.row), sections: last.sections };
           throw e;
         }
-        const pending = result.sections.correlation?.state === 'pending' || result.sections.transport?.state === 'pending' || (['request', 'response'] as const).some(side => result.row[side].state === 'pending' &&
-          ('section' in selection ? selection.section === side : !selection.include || selection.include.includes(side)));
+        const pending = result.sections.correlation?.state === 'pending' ||
+          result.sections.transport?.state === 'pending' ||
+          (['request', 'response'] as const).some(side => result.row[side].state === 'pending' &&
+            ('section' in selection ? selection.section === side : !selection.include || selection.include.includes(side)));
         if (!timeoutMs || !pending) return { ...summary(result, result.row), sections: result.sections };
         last = result;
       }

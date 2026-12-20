@@ -86,6 +86,7 @@ async function serve(input: unknown) {
           }
         }
         const result = await channel.call(peer, q.command, remaining(), principal, () => {
+          if (signal.aborted) throw new AppError('DISCONNECTED');
           authorizeAction();
           remaining();
           sentWrite = wire.isWrite(q.command);
@@ -117,7 +118,8 @@ async function serve(input: unknown) {
         const q = parsed.data;
         const abort = new AbortController();
         // Let an already dispatched clear settle the claim even when its caller closes.
-        if (q.op === 'inspector' && q.intent.query.action !== 'clear') socket.once('close', () => abort.abort());
+        if (q.op === 'call' || (q.op === 'inspector' && q.intent.query.action !== 'clear'))
+          socket.once('close', () => abort.abort());
         void dispatch(q, abort.signal).then(response => {
           if (socket.destroyed) return;
           let message = JSON.stringify(response) + '\n';

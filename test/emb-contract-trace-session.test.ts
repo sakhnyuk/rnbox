@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { WebSocket } from 'ws';
 import { requestV4, type ActionTicket } from '@rnbox/client/embedded';
 import { bind, connect } from '../src/app/index.js';
-import { installations, installationDirectory, readConnection } from '../src/app/registry.js';
+import { installations, installationDirectory, key, readConnection } from '../src/app/registry.js';
 import { startListener } from '../src/embedded-cli/index.js';
 import { child, environment, install } from './emb-cli-fixture.js';
 import { exampleResults } from './embedded-fixture.js';
@@ -38,6 +38,7 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
   assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 4 });
   socket.send(JSON.stringify({ ...hello, installationId: item.installationId }));
   const state = {
+    onTicket: undefined as (() => void) | undefined,
     tickets: [] as ActionTicket[], presses: 0, pending: false, gets: 0, lost: 0, evict: false,
     forged: false, ignorePress: false, ignoreStart: false, active: true, sends: 0, hide: false,
   };
@@ -51,6 +52,7 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
       state.presses++;
       if ('ticket' in q) {
         state.tickets.push(q.ticket);
+        state.onTicket?.();
         if (state.ignorePress) return;
         const node = correlation.nodes[0]!;
         assert(node.kind === 'action');
@@ -87,7 +89,7 @@ async function setup(t: TestContext, platform: 'android' | 'ios' = 'android') {
   });
   socket.ping();
   await once(socket, 'pong');
-  return { root, target, state };
+  return { root, home, target, state };
 }
 
 for (const platform of ['ios','android'] as const) {
@@ -159,7 +161,8 @@ test('transport polling yields to actions, honors abort and returns the last pen
   const ref = (await net.list()).rows[0]!.ref;
   state.pending = true;
   const read = net.get(ref, { include: ['transport'], timeoutMs: 350 });
-  while (!state.gets) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let i = 0; i < 50 && !state.gets; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(state.gets, 1);
   await new Promise(resolve => setTimeout(resolve, 12));
   assert.equal((await app.press(save)).actionId, undefined);
   assert.equal((await read).sections.transport?.state, 'pending');
@@ -223,4 +226,31 @@ test('staged v4 records are invisible and conflicting records never shadow a leg
   assert.equal(readConnection(old.item.installationId).port, old.port);
   rmSync(stage, { recursive: true });
   assert.deepEqual(installations(home), [old.item]);
+});
+
+test('the listener rechecks a revoked binding after dispatch and before the next action', async t => {
+  const { root, home, target, state } = await setup(t);
+  const contextId = await bind(target);
+  const app = await connect({ ...target, contextId });
+  await app.networkInspector.start({ ...start, extensions: ['correlation'] });
+  state.onTicket = () => unlinkSync(join(home, 'contexts', key(root), contextId + '.json'));
+  await assert.rejects(app.press(save), { code: 'SECURE', outcome: 'unknown' });
+  await assert.rejects(app.press(save), { code: 'SECURE', outcome: 'rejected' });
+  assert.equal(state.presses, 1);
+  assert.equal(state.tickets.length, 1);
+  await app.close();
+});
+
+test('expiry and a new unextended capture both disarm the same temporary owner', async t => {
+  const { target, state } = await setup(t);
+  const app = await connect(target);
+  const net = app.networkInspector;
+  await net.start({ ...start, extensions: ['correlation'], durationMs: 25 });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal((await app.press(save)).actionId, undefined);
+  await net.clear({ details: true });
+  await net.start(start);
+  assert.equal((await app.press(save)).actionId, undefined);
+  assert.equal(state.tickets.length, 0);
+  await app.close();
 });
