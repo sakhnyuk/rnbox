@@ -14,6 +14,7 @@ function stub(os: 'android' | 'ios') {
   const api: Record<string, any> = {};
   const calls: any[] = [];
   let now = 100, deadline = 0, lease = 0;
+  const reservation = { delay: 0, accepted: true };
   let receive: ((payload: object, nonce: string) => void) | undefined;
   const bridge = {
     traceABI: 1, tracePress: true, traceMeasures: os === 'android' ? ['waitForHeaders','bodyRead'] : ['waitForResponse','response'],
@@ -30,6 +31,10 @@ function stub(os: 'android' | 'ios') {
       if (q.op === 'close') { lease = 0; return 'true'; }
       if (now >= lease) return 'false';
       if (q.op === 'renew') lease = Math.min(deadline, now + 2000, now + q.remainingMs);
+      if (q.op === 'arm') {
+        now += reservation.delay;
+        return JSON.stringify(reservation.accepted);
+      }
       if (q.op === 'open') nativeOpen.parse(q.value);
       if (q.op === 'confirm') nativeConfirm.parse(q.value);
       if (q.op === 'revoke') nativeRevoke.parse(q.value);
@@ -37,7 +42,7 @@ function stub(os: 'android' | 'ios') {
       return 'true';
     },
   };
-  return { f, api, calls, bridge, clock: () => now, tick(ms: number) { now += ms; },
+  return { f, api, calls, bridge, reservation, clock: () => now, tick(ms: number) { now += ms; },
     get receive() { return receive; }, get lease() { return lease; } };
 }
 
@@ -352,6 +357,7 @@ for (const proof of ['yes','no','unknown','malformed','js']) test('ticketed prob
       assert.equal(JSON.parse(ref).tag,7);
       const native = JSON.parse(value);
       assert.equal(native.nonce,ticket.nonce);
+      assert.deepEqual(s.calls.at(-1), { op: 'arm', value: native });
       assert(!('actionId' in native));
       const payload = {};
       s.receive!(payload,native.nonce);
@@ -508,6 +514,30 @@ test('a reused XHR cannot revive its first callback, and pending joins stay boun
   assert.equal(read(35).sections.transport.state,'denied');
   handlers.network.disconnect();
 });
+
+for (const platform of ['android', 'ios'] as const) {
+  test(platform + ' reserves a ticket synchronously without extending its deadline', () => {
+    for (const mode of ['accepted', 'rejected', 'expired']) {
+      const { f, s, command, global, handlers } = runtime(platform, ['correlation']);
+      const target = { __nativeTag: 7 };
+      const canonical = { nativeTag: 7, publicInstance: target };
+      const root = { current: { child: { tag: 5, memoizedProps: {}, stateNode: { canonical } } } };
+      global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1, root);
+      command(f.start.command);
+      const { ticket } = f.press;
+      s.reservation.accepted = mode !== 'rejected';
+      if (mode === 'expired') s.reservation.delay = ticket.remainingMs;
+      const issue = () => handlers.network.press(ticket, { ...f.press.ref, tag: 7 });
+      const entry = issue();
+      assert(!issue());
+      const value = { ...f.scope, epoch: s.f.open.epoch, nonce: ticket.nonce, remainingMs: ticket.remainingMs };
+      assert.deepEqual(s.calls.filter(q => q.op === 'arm'), [{ op: 'arm', value }]);
+      if (mode === 'accepted') assert.deepEqual(JSON.parse(entry.value), value);
+      else assert.equal(entry, undefined);
+      handlers.network.disconnect();
+    }
+  });
+}
 
 test('a valid ticket without a verifiable Fiber tag still permits the ordinary press once', () => {
   const {f,handlers,command} = runtime('ios',['correlation']);

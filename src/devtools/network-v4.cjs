@@ -396,9 +396,15 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     const t = correlation.arm(ticket,ref.tag,live.until);
     if (!t) return;
     if (t.ordinary) return { value:'', settle:() => false };
-    const remainingMs = Math.floor(t.until-now());
-    const value = remainingMs > 0 ? JSON.stringify({ ...live.scope,epoch:live.epoch,nonce:t.nonce,remainingMs }) : '';
-    return { value, settle:accepted => correlation.settle(t,accepted) };
+    // Reserve synchronously so time waiting for execute on a native queue
+    // counts against the same one-use ticket as UI delivery.
+    const remainingMs = Math.floor(t.until - now());
+    const value = { ...live.scope, epoch:live.epoch, nonce:t.nonce, remainingMs };
+    if (remainingMs < 1 || send({ op:'arm', value }) !== true || !current() || now() >= t.until) {
+      correlation.settle(t, false);
+      return;
+    }
+    return { value:JSON.stringify(value), settle:accepted => correlation.settle(t,accepted) };
   }
   return { readiness,start,stop,cancel,poll,project,send:observeSend,finish,commit,press,begin,callback,forward:select,complete };
 };
