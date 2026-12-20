@@ -7,14 +7,22 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
   const root = () => roots.size === 1 && roots.values().next().value;
   let live, ticket, frame, active, depth = 0;
   function reset() {
-    live = ticket = frame = active = undefined;
+    invalidate();
+    live = frame = active = undefined;
     depth = 0;
   }
   function start(current, publish) {
     reset();
     live = { current, publish, used: new Set(), objects: new WeakMap() };
   }
-  function invalidate() { ticket = undefined; }
+  function invalidate() {
+    if (ticket) {
+      ticket.root = ticket.canonical = undefined;
+      live.objects = new WeakMap();
+      ticket = undefined;
+    }
+  }
+  function expire() { if (ticket && now() >= ticket.until) invalidate(); }
   const safe = fn => (...args) => {
     try { return fn(...args); } catch { invalidate(); }
   };
@@ -31,7 +39,9 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
     const ms = now();
     until = Math.min(until, ms + input.remainingMs);
     const canonical = Number.isSafeInteger(tag) && inspector.target(tag,until);
-    if (!canonical?.publicInstance || !root() || !observing() || now() >= until) return;
+    // The authenticated ticket was consumed. A missing public instance
+    // cannot suppress an otherwise ordinary native action.
+    if (!canonical?.publicInstance || !root() || !observing() || now() >= until) return { ordinary:true };
     ticket = { actionId: input.actionId, nonce: input.nonce, tag, canonical, root: root(), ms, until, keys: [] };
     return ticket;
   }
@@ -155,7 +165,7 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
     return { state:'partial', reason:dropped ? 'dropped' : response ? 'contextLost' : 'policy', dropped,
       clock:'jsPerformance', observedThroughMs, nodes, edges, gaps };
   }
-  return { start, reset, arm:safe(arm), settle:safe(settle), materialize:safe(materialize), sent, graph, root,
+  return { start, reset, expire, arm:safe(arm), settle:safe(settle), materialize:safe(materialize), sent, graph, root,
     hooks: { press, pressable:safe(fn => listeners.add(fn)), ingress:safe(ingress), synthetic:safe(synthetic),
       enterListener:safe(enterListener), leaveListener:safe(leaveListener), exit:safe(exit) } };
 };

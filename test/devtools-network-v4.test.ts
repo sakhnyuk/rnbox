@@ -508,3 +508,54 @@ test('a reused XHR cannot revive its first callback, and pending joins stay boun
   assert.equal(read(35).sections.transport.state,'denied');
   handlers.network.disconnect();
 });
+
+test('a valid ticket without a verifiable Fiber tag still permits the ordinary press once', () => {
+  const {f,handlers,command} = runtime('ios',['correlation']);
+  command(f.start.command);
+  const entry = handlers.network.press(f.press.ticket,f.press.ref);
+  assert.equal(entry?.value,'');
+  assert(!entry.settle(true));
+  assert(!handlers.network.press(f.press.ticket,f.press.ref));
+  handlers.network.disconnect();
+});
+
+test('loss of the JS lease followed by a denied final URL leaves no transport evidence', () => {
+  const {f,s,command,read,send,handlers} = runtime('ios');
+  send();
+  command(f.start.command);
+  const xhr = send();
+  s.tick(2000);
+  assert.equal(read().sections.transport.state,'interrupted');
+  xhr.responseURL = 'https://unlisted.invalid/secret';
+  xhr.finish(0);
+  assert.equal(read().sections.transport.state,'denied');
+  handlers.network.disconnect();
+});
+
+test('replaced observer or native method blocks fresh capture and metadata does not renew', () => {
+  for (const site of ['react','traceV4','xhr']) {
+    const {f,s,command,global,handlers} = runtime('android',['correlation','transport']);
+    if (site === 'react') global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot = () => {};
+    if (site === 'traceV4') s.bridge.traceV4 = () => 'false';
+    if (site === 'xhr') global.XMLHttpRequest.prototype.send = () => {};
+    assert.throws(() => command(f.start.command),/UNSUPPORTED/);
+    assert.equal(s.calls.length,0);
+    handlers.network.disconnect();
+  }
+});
+
+test('a thrown Android transfer cannot be retried', () => {
+  const s = stub('android');
+  const failure = Error('same error');
+  let sent = 0;
+  s.bridge.traceForward = () => { sent++; throw failure; };
+  const a = adapter(s.bridge,s.api,s.clock,() => {});
+  assert(a.activate(s.f.scope,['transport'],5100));
+  assert(a.signal('open',s.f.open));
+  const selected = a.transfer(s.f.open);
+  assert.throws(() => selected(),(e:unknown) => e === failure);
+  assert(!selected());
+  assert(!a.transfer(s.f.open));
+  assert.equal(sent,1);
+  a.close();
+});

@@ -259,6 +259,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       if (live !== s) return;
       try {
         if (!current() || !renew()) return stop();
+        if (correlation) correlation.expire();
         poll();
         if (live === s) timer = global.setTimeout(tick,750);
       } catch { stop(); }
@@ -341,7 +342,10 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   }
   function finish(key,record,end) {
     const p = live?.keys.get(key);
-    if (!p) return;
+    if (!p) {
+      if (record.sections.transport && end.response.state === 'denied') record.sections.transport = denied();
+      return;
+    }
     if (!pending(p) || !p.completed || end.state !== 'done' || end.response.state === 'denied') {
       record.sections.transport = denied();
       const e = live.evidence.get(key);
@@ -391,6 +395,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
         ticket.generation !== live.scope.generation) return;
     const t = correlation.arm(ticket,ref.tag,live.until);
     if (!t) return;
+    if (t.ordinary) return { value:'', settle:() => false };
     const remainingMs = Math.floor(t.until-now());
     const value = remainingMs > 0 ? JSON.stringify({ ...live.scope,epoch:live.epoch,nonce:t.nonce,remainingMs }) : '';
     return { value, settle:accepted => correlation.settle(t,accepted) };
