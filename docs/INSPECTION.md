@@ -173,3 +173,26 @@ async function inspectSave() {
 Paginate list with `--since` while hasMore is true. A URL filter matches the allowed representation. Waterfall spans XHR send through loadend and excludes transport phase details. Inspect dropped events before interpreting counts.
 
 Capture defaults to 60 seconds with a 300-second maximum. Stopped data remains available for up to 300 seconds. Limits are 100 rows, 2 MiB of history, 64 KiB per source body in each direction and a 4 KiB preview. Ordinary `network clear` clears only metadata. Another context cannot take ownership. Without a binding, closing the SDK client loses its recording. See [detailed verification](../packages/client/skills/network.md).
+
+### Did this press start the request?
+
+A cursor gives a time boundary. A background refresh can cross it too. For an Embedded Debug v4 target, first check the installed route grants and the live sources in `status.networkInspector.extensions`. Use the [typed example](../packages/client/README.md#read-a-traced-request-from-embedded-debug-v4) to request correlation and transport before one save. Ordinary details still work without these extensions.
+
+1. Keep the action result. An `actionId` identifies the issued action. Filter the capture by that ID and check each matching request. A direct match requires both a verified programmatic press reaching its actual handler and that handler synchronously starting the XHR. A timer, an effect or an `await` can break this chain. Never assign the nearest request to fill a gap.
+2. Check the matching row's `ref`, source and permitted fields. For example, the string `"false"` and the boolean `false` imply different JSON payloads. A second deliberate save gets a separate action. A redirect or retry inside the native operation can produce several exchanges for one XHR.
+3. Read `correlation` on that ref. A direct send-to-loadend edge identifies the same XHR attempt. A subsequent React commit can be temporally related even when an unrelated state update caused it. Inspect the form before the action and verify the resulting error or persisted task separately. No commit observation means the recording cannot answer that part.
+4. Check for pending, partial, unavailable, interrupted or denied sections and inspect their reasons. Read pending details again within the recording's lifetime. Keep gaps visible. A forbidden or unverified intermediate route can leave only the initial authorized send. An empty filtered page with loss cannot establish absence.
+
+### Where did the time go?
+
+Start with the XHR duration. Select `transport` for a breakdown when the bound Debug target advertises the relevant measures. Inspect the source, clock, endpoints, quality and unit on each interval. Do not subtract native timestamps from JS timestamps.
+
+| Question | What the measurement supports |
+| --- | --- |
+| Was a connection established? | Check DNS and connect per attempt. TLS sits inside connect. Adding both double counts the handshake. Connection time outside TLS can include work beyond TCP. |
+| Did the client wait for a response? | OkHttp `waitForHeaders` ends at the response headers callback. URLSession `waitForResponse` ends at response start. Both approximate waiting. Neither isolates server CPU or exact wire TTFB. |
+| Was the body slow? | OkHttp `bodyRead` follows body consumption. URLSession `response` spans response start through response end. Delayed consumption and compression can change the interpretation. |
+| How large was it? | Compare the same byte counter and direction. Decoded content, encoded body, headers and projected JSON sizes measure different things. |
+| Why are phases missing? | A cache hit or a reused HTTP/2 connection can skip setup work. Unknown phases stay unknown. Do not fill them with zeros or charge one handshake to several streams. |
+
+Elapsed intervals can overlap. Inspect parallel connection attempts, reuse, cache status and transaction order before attributing a delay. A missing native association leaves the XHR duration useful on its own.

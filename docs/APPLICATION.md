@@ -15,6 +15,12 @@ For multiple processes call `await bind({targetId})` once and pass the result in
 | STALE_TARGET | Review the replacement address and bind explicitly. |
 | STALE_REF | Read a fresh tree and resolve the node again. |
 
+## Keep a recording with its owner
+
+Use the same bound context across the CLI and TypeScript processes. Check `targetId`, `runtime` and `connectionId` before and after the action. A second context can use its own permitted actions without acquiring the recording. After reconnecting, discard stale references and cursors. Never switch to a different target to recover a lost binding.
+
+For [request attribution](INSPECTION.md#did-this-press-start-the-request), check the Embedded bridge version, route permissions and live measures. An ordinary press or fill may succeed without an action ID. After an unknown outcome, verify the UI and server state before considering another write.
+
 ## Exercise the Relay editor
 
 Start on a fresh list with synthetic text enabled. Verify targetId, runtime, connectionId, testData and capabilities before acting. Run each command separately and check its result.
