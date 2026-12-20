@@ -35,14 +35,14 @@ rnbox logs | errors [--since <n>] [--history-id <id>]
 
 Network Inspector в Embedded Debug
 Для всех команд требуется привязка RNBOX_CONTEXT и разрешённый профиль. Подробности в rnbox skills network.
-rnbox network start --capture details --policy <name> [--duration-ms <n>]
+rnbox network start --capture details --policy <name> [--extensions correlation,transport] [--duration-ms <n>]
 rnbox network list [--limit <n>]
-rnbox network get <ref> [--payload | --response] [--select <pointer>] [--headers] [--initiator] [--timing]
+rnbox network get <ref> [--payload | --response] [--select <pointer>] [--headers] [--initiator] [--timing] [--correlation] [--transport]
 rnbox network wait | watch | waterfall
 rnbox network stop
 rnbox network clear --details
 Фильтры list, wait, watch и waterfall
-  [--since <cursor>] [--method <method>] [--status <code|class>] [--url <fragment>] [--failed] [--pending] [--slower-than <ms>]
+  [--since <cursor>] [--action <uuid>] [--method <method>] [--status <code|class>] [--url <fragment>] [--failed] [--pending] [--slower-than <ms>]
 
 Подготовка Embedded
 rnbox embedded doctor [--project <path>] [--json]
