@@ -146,12 +146,14 @@ export const inspectorResponseV4 = z.discriminatedUnion('ok', [
 ]);
 export const inspectorIntentV4 = z.strictObject({
   expected: inspectorIntent.shape.expected,
+  requireCorrelation: z.literal(true).optional(),
   query: z.discriminatedUnion('action', [
     networkStartV4.extend({ action: z.literal('start') }), page,
     z.strictObject({ action: z.literal('get'), rowId: positive, selection: networkSelectionV4 }),
     inspectorIntent.shape.query.options[3], inspectorIntent.shape.query.options[4],
   ]),
-}).refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
+}).refine(i => !i.requireCorrelation || i.query.action === 'list')
+  .refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
 export type InspectorIntentV4 = z.infer<typeof inspectorIntentV4>;
 export type InspectorCommandV4 = z.infer<typeof inspectorCommandV4>;
 export type InspectorRequestV4 = z.infer<typeof inspectorRequestV4>;

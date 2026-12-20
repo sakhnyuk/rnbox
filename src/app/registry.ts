@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError, installation, type Installation } from '@rnbox/client';
-import { bridgeVersion, installationV3, type InspectorOwner } from '@rnbox/client/embedded';
+import { bridgeVersion, installationV3, installationV4, type InspectorOwner } from '@rnbox/client/embedded';
 import { connection } from '@rnbox/client/protocol';
 import { address, type Address } from '../commands.js';
 
@@ -80,20 +80,37 @@ function read<T>(path: string, schema: z.ZodType<T>): T {
     if (fd !== undefined) closeSync(fd);
   }
 }
+const legacyInstallation = z.union([installation, installationV3]);
+function canonical(root: string) {
+  try { return realpathSync(root); }
+  catch { return resolve(root); }
+}
 export function installations(home = appHome()) {
-  const root = directory(home, ['embedded', 'installations']);
-  if (!root) return [];
-  return readdirSync(root).map((id) => {
-    const path = join(root, id);
-    if (!z.uuid().safeParse(id).success || !safe(path)) throw new AppError('INVALID_STATE');
-    const item = read(join(path, 'installation.json'), z.union([installation, installationV3]));
-    if (item.installationId !== id) throw new AppError('INVALID_STATE');
-    return item;
-  });
+  const items: Installation[] = [];
+  const ids = new Set<string>(), roots = new Set<string>();
+  for (const name of ['installations', 'installations-v4']) {
+    const root = directory(home, ['embedded', name]);
+    if (!root) continue;
+    for (const id of readdirSync(root)) {
+      const path = join(root, id);
+      if (!z.uuid().safeParse(id).success || !safe(path) || ids.has(id)) throw new AppError('INVALID_STATE');
+      const file = join(path, 'installation.json');
+      const item = name === 'installations' ? read(file, legacyInstallation) : read(file, installationV4);
+      const project = canonical(item.projectRoot);
+      if (item.installationId !== id || (name === 'installations-v4' && roots.has(project)))
+        throw new AppError('INVALID_STATE');
+      ids.add(id);
+      roots.add(project);
+      items.push(item);
+    }
+  }
+  return items;
 }
 export function readConnection(id: string, home = appHome()) {
-  const dir = directory(home, ['embedded', 'installations', z.uuid().parse(id)]);
-  if (!dir) throw new AppError('NO_TARGET');
+  const item = installations(home).find(i => i.installationId === id);
+  if (!item) throw new AppError('NO_TARGET');
+  const dir = join(installationDirectory(home, item), id);
+  if (!safe(dir)) throw new AppError('NO_TARGET');
   return read(join(dir, 'connection.json'), connection);
 }
 export const key = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -198,7 +215,8 @@ export function boundMode(contextId: string) {
 // context directory: even a lost environment must not fall through to Hosted.
 export function forgetEmbeddedState(home: string, root: string, installationId: string): void {
   if (!z.uuid().safeParse(installationId).success) throw new AppError('INVALID_OPTIONS');
-  if (directory(home, ['embedded', 'installations', installationId])) throw new AppError('BUSY');
+  if (directory(home, ['embedded', 'installations', installationId]) ||
+      directory(home, ['embedded', 'installations-v4', installationId])) throw new AppError('BUSY');
   const dir = directory(home, ['contexts', key(root)]);
   const files: string[] = [];
   if (dir) {

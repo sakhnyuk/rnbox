@@ -1,5 +1,5 @@
 import { listenV2 } from './channel.js';
-import type { Channel, Config, ConfigV3 } from './embedded.js';
+import type { Channel, Config, ConfigV3, ConfigV4 } from './embedded.js';
 import type { IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -36,8 +36,8 @@ export interface EmbeddedClient {
 export { ipcChannel } from './channel.js';
 // JSON.parse in the original experiment returns any. Keep that overload first.
 export function listenEmbedded(config: Connection): Promise<EmbeddedClient>;
-export function listenEmbedded(config: Config | ConfigV3): Promise<Channel>;
-export async function listenEmbedded(config: Connection | Config | ConfigV3): Promise<EmbeddedClient | Channel> {
+export function listenEmbedded(config: Config | ConfigV3 | ConfigV4): Promise<Channel>;
+export async function listenEmbedded(config: Connection | Config | ConfigV3 | ConfigV4): Promise<EmbeddedClient | Channel> {
   if ('version' in config) return listenV2(config);
   const {port, token, serverToken} = wire.connection.parse(config);
   let peer: Peer | undefined;

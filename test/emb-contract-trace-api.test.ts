@@ -170,3 +170,14 @@ test('header counters require their direction and header permissions', () => {
     assert.throws(() => wire.checkedResult(peer, intent, input(1)), { code: 'BAD_RESPONSE' });
   }
 });
+
+test('ten independent module epochs with identical callback numbers never share a result', () => {
+  const { open, confirm, complete } = traceFixture('ios');
+  const modules = Array.from({ length: 10 }, () => randomUUID());
+  for (const epoch of modules) {
+    for (const other of modules) {
+      assert.equal(wire.matchesNativeAttempt({ ...open, epoch }, { ...confirm, epoch },
+        { ...complete, epoch: other }), epoch === other);
+    }
+  }
+});

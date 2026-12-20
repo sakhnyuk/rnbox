@@ -18,7 +18,7 @@ import {
   type Operation,
   type Timeout,
 } from '@rnbox/client';
-import { networkClient, type InspectorIntent, type InspectorResult } from '@rnbox/client/embedded';
+import { networkClient, type InspectorIntentV4 as InspectorIntent, type InspectorResultV4 as InspectorResult } from '@rnbox/client/embedded';
 import { networkOptions, profileOptions } from '@rnbox/client/devtools';
 
 type Results = { [K in Operation]: Awaited<ReturnType<AppClient[K]>> };
