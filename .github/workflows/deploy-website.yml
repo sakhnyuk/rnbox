@@ -1,0 +1,56 @@
+name: Deploy website
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rnbox-website-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.13.1
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            website/package-lock.json
+
+      - name: Build RNBox for the documentation checks
+        run: |
+          npm ci
+          npm run build
+
+      - name: Test and build the website
+        working-directory: website
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npm run check:docs
+
+      - name: Install Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/cloudflare" --no-audit --no-fund wrangler@4.176.0
+
+      - name: Deploy to rnbox.dev
+        working-directory: website
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set the CLOUDFLARE_API_TOKEN Actions secret}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set the CLOUDFLARE_ACCOUNT_ID Actions secret}"
+          "$RUNNER_TEMP/cloudflare/node_modules/.bin/wrangler" deploy
+          echo "Deployed [rnbox.dev](https://rnbox.dev/) from $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
