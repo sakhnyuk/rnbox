@@ -34,6 +34,7 @@ const hints: Record<string, string> = {
   CONTEXT_LOST: 'Восстановите RNBOX_CONTEXT в исходном проекте и проверьте rnbox status.',
   STALE_REF: 'Получите актуальную ссылку через rnbox network list.',
   STALE_CURSOR: 'Получите новый курсор через rnbox network list.',
+  VERSION_MISMATCH: 'Сверьте версии CLI, SDK и моста. Согласуйте ручное обновление и пересборку Debug.',
   UNSUPPORTED: 'Проверьте network и networkInspector в rnbox status --json для текущего контекста.',
 };
 
