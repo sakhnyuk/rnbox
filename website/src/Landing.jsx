@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, Check, Copy, X } from "lucide-react";
+import { ArrowRight, Check, Copy, X } from "lucide-react";
 import Overview from "./Overview.jsx";
 import { tasks, buildPrompt } from "./prompt.js";
 import Demo from "./Demo.jsx";
@@ -57,7 +57,7 @@ export default function Landing({ prompt: template }) {
           </svg>
           RNBox
         </a>
-        <a href="#demo">Demo</a>
+        <a href="#demo" onClick={() => setRun((n) => n + 1)}>Demo</a>
         <a href="#inside">Features</a>
         <a href="/docs/">Docs</a>
         <a href="https://github.com/sakhnyuk/rnbox">GitHub</a>
@@ -73,9 +73,12 @@ export default function Landing({ prompt: template }) {
           <br className="wide" /> and verify fixes without opening DevTools.
         </p>
         <div className="actions">
-          <a className="primary" href="/docs/">Explore the docs</a>
-          <a href="#demo" onClick={() => setRun((n) => n + 1)}>
-            Watch demo <ArrowDown size={16} />
+          <button className="primary" onClick={copy} aria-live="polite">
+            <Icon size={17} />
+            {copied ? "Prompt copied" : "Copy install prompt"}
+          </button>
+          <a href="/docs/">
+            Explore the docs <ArrowRight size={16} />
           </a>
         </div>
         <Demo run={run} suspended={modal} />
@@ -154,7 +157,7 @@ export default function Landing({ prompt: template }) {
         </section>
         <footer>
           <b>RNBox</b>
-          <a href="#demo">Demo</a>
+          <a href="#demo" onClick={() => setRun((n) => n + 1)}>Demo</a>
           <a href="#inside">Features</a>
           <a href="/docs/">Docs</a>
           <a href="#install">Setup</a>
