@@ -67,7 +67,8 @@ export function checkedResult(peer: InspectorPeer, intent: InspectorIntent, inpu
         const section = s[key];
         if (!section) continue;
         if (!rule.extensions?.includes(key) || !live?.[key]?.ready || r.row.request.state === 'denied' ||
-            (r.row.response.state === 'denied' && section.state !== 'denied')) throw bad();
+            (r.row.response.state === 'denied' && section.state !== 'denied' &&
+              !(key === 'correlation' && section.state === 'partial' && section.reason === 'policy'))) throw bad();
       }
       const graph = s.correlation;
       if (graph && 'nodes' in graph) {
@@ -87,7 +88,8 @@ export function checkedResult(peer: InspectorPeer, intent: InspectorIntent, inpu
             if (!ready?.ready || ready.sources[0] !== m.source || !ready.measures.includes(m.name)) throw bad();
             const side = m.name.startsWith('request') ? 'request' : m.name.startsWith('response') &&
               m.name !== 'response' ? 'response' : undefined;
-            if (side && (!rule[side].pointers.length || ['notRequested','denied'].includes(r.row[side].state))) throw bad();
+            if (side && (!rule[side].pointers.length || ['notRequested','denied'].includes(r.row[side].state) ||
+                (m.name.endsWith('Headers') && !rule[side].headers.length))) throw bad();
           }
         }
       }

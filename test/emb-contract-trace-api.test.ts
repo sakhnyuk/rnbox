@@ -113,3 +113,60 @@ test('v4 cannot be activated by an empty, duplicate, ambiguous or unknown permis
   assert(!wire.helloV4.safeParse({ ...hello, platform: 'ios' }).success);
   assert(!wire.helloV4.safeParse({ ...hello, capabilities: ['network'] }).success);
 });
+
+test('an exchange has one timestamp per boundary and one sample per measured phase', () => {
+  for (const platform of ['android','ios'] as const) {
+    const { transport: data, correlation: g, hello } = traceFixture(platform);
+    const tx = data.transactions[0]!;
+    const [wait,body] = tx.metrics;
+    const valid = (...metrics: object[]) => transport.safeParse({ ...data, transactions: [{ ...tx, metrics }] }).success;
+    assert(valid(body!,wait!));
+    assert(!valid(wait!,wait!,body!));
+    assert(!valid({ ...wait, startMs: 15, endMs: 30 },body!));
+    if (platform === 'ios') assert(!valid(wait!, { ...body, startMs: 9 }));
+    const bad = structuredClone(g);
+    bad.nodes[3]!.ms = 2;
+    assert(!correlation.safeParse(bad).success);
+    const noReact = structuredClone(hello);
+    noReact.capabilities = noReact.capabilities.filter(c => c !== 'react');
+    const ready = noReact.networkInspector!.extensions.correlation!;
+    assert(ready.ready);
+    ready.sources = ['fabric','xhr'];
+    ready.measures = ['press','send','handler'];
+    assert(!wire.helloV4.safeParse(noReact).success);
+  }
+});
+
+test('a failed hop proof preserves only authorized evidence through send', () => {
+  const { hello, scope, get, result, correlation: g } = traceFixture('ios', ['correlation']);
+  const peer = wire.peerV4.parse({ ...hello, connectionId: randomUUID() });
+  const intent = { query: get.command, expected: scope };
+  const denied = { ...result, row: { ...result.row, response: { state: 'denied' } } };
+  assert.throws(() => wire.checkedResult(peer, intent, denied), { code: 'BAD_RESPONSE' });
+  const initial = { ...g, reason: 'policy', nodes: g.nodes.slice(0,3), edges: g.edges.slice(0,2),
+    gaps: [{ fromKind: 'send', toKind: 'loadend', reason: 'policy' }] };
+  wire.checkedResult(peer, intent, { ...denied, sections: { correlation: initial } });
+  assert(!correlation.safeParse({ ...initial, nodes: [...initial.nodes, g.nodes[3]] }).success);
+});
+
+test('header counters require their direction and header permissions', () => {
+  const { hello, scope, get, result, transport: data } = traceFixture('ios');
+  for (const side of ['request','response'] as const) {
+    const peer = wire.peerV4.parse({ ...hello, connectionId: randomUUID() });
+    const ready = peer.networkInspector!.extensions.transport!;
+    assert(ready.ready);
+    const name = side === 'request' ? 'requestHeaders' : 'responseHeaders';
+    ready.measures.push(name);
+    const counter = side === 'request' ? 'countOfRequestHeaderBytesSent' : 'countOfResponseHeaderBytesReceived';
+    const metric = { name, source: 'urlSession', state: 'ready', unit: 'bytes', quality: 'measured', bytes: 0, counter };
+    const input = (bytes: unknown) => ({ ...result, sections: { transport: { ...data, transactions: [
+      { ...data.transactions[0], metrics: [{ ...metric, bytes }] },
+    ] } } });
+    const intent = { query: get.command, expected: scope };
+    wire.checkedResult(peer, intent, input(0));
+    for (const n of [-1,0.5,'1',Infinity,Number.MAX_SAFE_INTEGER + 1])
+      assert.throws(() => wire.checkedResult(peer, intent, input(n)), { code: 'BAD_RESPONSE' });
+    peer.policy.networkInspector.routes[0]![side].headers = [];
+    assert.throws(() => wire.checkedResult(peer, intent, input(1)), { code: 'BAD_RESPONSE' });
+  }
+});

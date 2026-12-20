@@ -218,7 +218,7 @@ export const helloV4 = z.strictObject({
   for (const name of ['correlation','transport'] as const)
     if (!!ready.extensions[name] !== profile.routes.some(r => r.extensions?.includes(name))) return false;
   if (correlation?.ready && (!caps.includes('inspect') || (!caps.includes('press') && !caps.includes('fill')) ||
-      (correlation.measures.includes('press') && !caps.includes('press')) ||
+      (correlation.measures.includes('press') && (!caps.includes('press') || !caps.includes('react'))) ||
       (correlation.sources.includes('react') && !caps.includes('react')))) return false;
   return !transport?.ready || transport.sources[0] === (h.platform === 'android' ? 'okhttp' : 'urlSession');
 });

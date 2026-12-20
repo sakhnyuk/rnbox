@@ -55,7 +55,7 @@ export function traceFixture(platform: 'android' | 'ios', extensions: NetworkExt
         startMs: 1, endMs: 8 },
       { ...interval, name: android ? 'bodyRead' : 'response', quality: 'measured',
         from: android ? 'responseBodyStart' : 'responseStartDate', to: android ? 'responseBodyEnd' : 'responseEndDate',
-        startMs: 9, endMs: 11 },
+        startMs: android ? 9 : 8, endMs: 11 },
     ],
   }] };
   const key = { ...scope, epoch: randomUUID(), attempt: 1 };

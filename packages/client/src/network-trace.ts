@@ -52,6 +52,11 @@ const graph = observation.safeExtend({
     const n = g.nodes.filter(v => v.kind === key).length;
     if (n > 1 || (key === 'send' && !n)) return false;
   }
+  const start = g.nodes.find(n => n.kind === 'action') ?? g.nodes.find(n => n.kind === 'handler') ??
+    g.nodes.find(n => n.kind === 'send')!;
+  if (g.nodes.some(n => n.ms < start.ms)) return false;
+  if (g.reason === 'policy' && (g.nodes.some(n => !['action','handler','send'].includes(n.kind)) ||
+      !g.gaps.some(v => v.fromKind === 'send' && v.toKind === 'loadend' && v.reason === 'policy'))) return false;
   const commits = g.nodes.filter(n => n.kind === 'commit').sort((a,b) => a.commitSeq - b.commitSeq);
   if (commits.some((n,i) => i && (n.commitSeq === commits[i-1]!.commitSeq || n.ms < commits[i-1]!.ms))) return false;
   for (const e of g.edges) {
@@ -128,7 +133,22 @@ const metric = z.union([
     m.quality === (m.name.startsWith('wait') ? 'proxy' : 'measured');
 });
 const ordinal = positive.max(8);
-const metrics = z.array(metric).max(traceLimits.marks);
+const metrics = z.array(metric).max(traceLimits.marks)
+  .refine(list => new Set(list.map(m => m.name)).size === list.length);
+
+// Compare phases within one exchange only. Parallel connections have independent timelines.
+function ordered(list: z.infer<typeof metrics>) {
+  const order = ['send','waitForHeaders','waitForResponse','headers','bodyRead','response'];
+  const spans = list.filter(m => m.state === 'ready' && m.unit === 'ms')
+    .sort((a,b) => order.indexOf(a.name) - order.indexOf(b.name));
+  return spans.every((span, i) => {
+    const previous = spans[i - 1];
+    if (!previous) return true;
+    if (previous.to === span.from) return previous.endMs === span.startMs;
+    if (previous.name === 'send' && span.name.startsWith('wait')) return false;
+    return previous.endMs <= span.startMs;
+  });
+}
 const connection = z.strictObject({
   ordinal, outcome: z.enum(['connected', 'failed', 'cancelled', 'unknown']), metrics,
 });
@@ -139,7 +159,7 @@ const transaction = z.strictObject({
   protocol: z.enum(['http1', 'http2', 'http3', 'unknown']), reuse: z.enum(['new', 'reused', 'unknown']),
   cache: z.enum(['hit', 'miss', 'revalidated', 'unknown']),
   connectionOrdinals: z.array(ordinal).max(traceLimits.connections), metrics,
-}).refine(t => t.basis === (t.kind === 'initial' ? 'firstExchange' : t.kind) &&
+}).refine(t => ordered(t.metrics) && t.basis === (t.kind === 'initial' ? 'firstExchange' : t.kind) &&
   (t.kind !== 'initial' || t.ordinal === 1) && (t.ordinal > 1 || t.kind === 'initial' || t.kind === 'unknown') &&
   (!t.connectionOrdinals.length || (t.reuse !== 'reused' && t.cache !== 'hit')));
 const transportData = observation.safeExtend({
@@ -148,7 +168,7 @@ const transportData = observation.safeExtend({
 }).refine(t => {
   const used = new Set<number>();
   const all = [...t.connections, ...t.transactions].flatMap(a => a.metrics);
-  if (!all.length || all.some(m => m.source !== all[0]!.source) ||
+  if (t.reason === 'policy' || !all.length || all.some(m => m.source !== all[0]!.source) ||
       all.reduce((n,m) => n + (m.state === 'ready' && m.unit === 'ms' ? 2 : 1), 0) > traceLimits.marks) return false;
   for (const group of [t.connections, t.transactions]) {
     for (const [i, item] of group.entries()) {
