@@ -80,7 +80,7 @@
     "host/ios/RNBox.xcodeproj/project.pbxproj",
     "host/ios/RNBox.xcodeproj/xcshareddata/xcschemes/RNBox.xcscheme",
     "src/devtools/{babel,diagnostics,embedded,events,fiber,metro,recorder,runtime}.cjs",
-    "src/devtools/network-{body,history,inspector,policy,stack,v4,wire}.cjs",
+    "src/devtools/network-{body,correlation,history,inspector,policy,stack,transforms,v4,v4-wire,wire}.cjs",
     "src/embedded-setup/{SKILL.md,legacy-skill-v1.txt}"
   ],
   "engines": {

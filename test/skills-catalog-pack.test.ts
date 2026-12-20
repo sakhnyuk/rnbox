@@ -32,7 +32,8 @@ function pack(cwd: string, destination?: string): Archive[] {
           assert(list.includes(file), file);
         }
       }
-      for (const part of ['body', 'history', 'inspector', 'policy', 'stack', 'v4', 'wire']) {
+      for (const part of ['body', 'correlation', 'history', 'inspector', 'policy', 'stack',
+        'transforms', 'v4', 'v4-wire', 'wire']) {
         const file = 'src/devtools/network-' + part + '.cjs';
         assert(list.includes(file), file);
       }
