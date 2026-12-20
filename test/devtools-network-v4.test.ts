@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { nativeOpen, nativeConfirm, nativeRevoke } from '@rnbox/client/embedded';
+import { helloV4, nativeOpen, nativeConfirm, nativeRevoke } from '@rnbox/client/embedded';
 import { traceFixture } from './emb-contract-trace-fixture.js';
 
 const adapter = createRequire(import.meta.url)('../../src/devtools/network-v4.cjs');
@@ -144,4 +145,417 @@ test('a duplicate or failed binding invalidates activation and retained handles'
     s.receive?.({},randomUUID());
     assert.equal(delivered, 0);
   }
+});
+const load = createRequire(import.meta.url);
+for (const os of ['android', 'ios'] as const) test('v4 closed wire and source permissions, ' + os, () => {
+  const { hello, result, get, start } = traceFixture(os);
+  const profile = hello.policy.networkInspector;
+  const policy = load('../../src/devtools/network-policy.cjs')();
+  assert(!policy.compile(profile));
+  assert(policy.compile(profile, true));
+  const validator = load('../../src/devtools/network-v4-wire.cjs')(os);
+  const wire = load('../../src/devtools/network-wire.cjs')(policy, profile, validator);
+  assert(wire.valid(start.command));
+  assert(wire.valid(get.command));
+  assert(wire.safe(get.command, result));
+  assert(!wire.valid({ ...start.command, extensions: ['transport', 'transport'] }));
+  assert(!wire.valid({ ...get.command, selection: { include: ['unknown'] } }));
+  const section = result.sections.transport!;
+  assert('transactions' in section);
+  const transaction = section.transactions[0]!;
+  const first = transaction.metrics[0]!;
+  const safe = (change: object) => wire.safe(get.command, { ...result, sections: {
+    transport: { ...section, transactions: [{ ...transaction, metrics: [{ ...first, ...change }] }] },
+  } });
+  for (const change of [{ url: 'private' }, { source: 'other' }, { endMs: -1 }, { from: 'wrong' }, { quality: 'measured' }])
+    assert(!safe(change));
+  assert(!wire.safe(get.command, { ...result, sections: { correlation: { ...result.sections.correlation, owner: 'hidden' } } }));
+  Object.defineProperty(first, 'secret', { get() { assert.fail(); } });
+  assert(!wire.safe(get.command, result));
+});
+
+function correlationModel() {
+  const s = stub('ios'), { f } = s;
+  const canonical = { publicInstance: { __nativeTag: 7 } };
+  const root = {};
+  const roots = new Set([root]);
+  const matched: number[] = [];
+  const c = load('../../src/devtools/network-correlation.cjs')({
+    inspector: { target: () => canonical, own: Reflect.get }, roots, now: s.clock, observing: () => true,
+  });
+  c.start(() => true, (key: number) => matched.push(key));
+  const listener = () => {};
+  c.hooks.pressable(listener);
+  const ticket = f.press.ticket;
+  const press = () => c.arm(ticket, 7, 2000);
+  const click = (fn: () => unknown, mark = true, other = false) => {
+    const payload = {};
+    if (mark) c.materialize(payload, ticket.nonce);
+    Object.assign(payload, { target: 7, timeStamp: 0 });
+    const event = { nativeEvent: payload, target: canonical.publicInstance, currentTarget: canonical.publicInstance };
+    c.hooks.ingress('topClick', payload);
+    c.hooks.synthetic(payload,event);
+    c.hooks.enterListener(event,other ? () => {} : listener,true);
+    try { return c.hooks.press(event,fn,listener); }
+    finally { c.hooks.leaveListener(); c.hooks.exit(); }
+  };
+  return {s, c, press, click, matched, root};
+}
+
+test('press evidence requires real materialization, exact registered listener and synchronous send', async () => {
+  const {s,c,press,click,matched} = correlationModel();
+  const t = press();
+  click(() => c.sent(1),false);
+  const result = Promise.resolve().then(() => c.sent(4));
+  assert.equal(click(() => { c.sent(2); c.sent(3); return result; }), result);
+  assert.deepEqual(matched, []);
+  c.settle(t,true);
+  await result;
+  assert.deepEqual(matched,[2,3]);
+  assert.equal(press(),undefined);
+  assert.equal(s.calls.length,0);
+});
+
+test('press cancellation, expiry, replay, wrong listener and nesting preserve application calls', () => {
+  for (const mode of ['cancel','expire','wrong','nested','replay']) {
+    const {s,c,press,click,matched} = correlationModel();
+    const t = press();
+    const failure = Error('same exception');
+    assert.throws(() => click(() => {
+      c.sent(1);
+      if (mode === 'nested') click(() => c.sent(2),false);
+      throw failure;
+    }, true, mode === 'wrong'), (e: unknown) => e === failure);
+    if (mode === 'expire') s.tick(1000);
+    if (mode === 'replay') click(() => c.sent(3));
+    c.settle(t,mode !== 'cancel');
+    assert.deepEqual(matched,[]);
+  }
+});
+
+function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport')[] = ['transport']) {
+  const s = stub(os);
+  const f = traceFixture(os,extensions);
+  const timers = new Map<number, Function>();
+  let serial = 0, handlers: any;
+  const route = f.hello.policy.networkInspector.routes[0]!;
+  const url = route.origin + route.path;
+  let id = s.f.confirm.rid - 1;
+  const callbacks: Function[] = [];
+  const native = { sendRequest() {} };
+  class XHR extends EventTarget {
+    readyState = 0;
+    status = 200;
+    responseType = 'text';
+    responseURL = url;
+    response = '{"id":1}';
+    getResponseHeader() { return 'application/json'; }
+    setRequestHeader(_k:string, _v:string) {}
+    open(_m:string, _url:string) { this.readyState = 1; }
+    send(_data:string) {
+      const hooks = global.__RNBoxDevTools.trace;
+      const token = hooks.begin(this);
+      const cb = hooks.callback(this,token,() => {});
+      callbacks.push(cb);
+      if (os === 'android') hooks.forward(cb,id,native,native.sendRequest)?.('PATCH',url,id,[],{},'text',false,0,true);
+      cb(id++);
+    }
+    finish(rid:number) {
+      global.__RNBoxDevTools.trace.complete(this,rid);
+      this.dispatchEvent(new Event('loadend'));
+    }
+  }
+  const global: any = { XMLHttpRequest:XHR, performance:{ now:s.clock },
+    __REACT_DEVTOOLS_GLOBAL_HOOK__:{ onCommitFiberRoot() {} },
+    setTimeout(fn:Function) { timers.set(++serial,fn); return serial; },
+    clearTimeout(n:number) { timers.delete(n); } };
+  const get = (name:string) => load('../../src/devtools/' + name + '.cjs');
+  const bridge = Object.assign(s.bridge, {version:4, policy:f.hello.policy, platform:os, runtime:f.hello.runtime});
+  const original = bridge.traceV4;
+  bridge.traceV4 = text => {
+    const q = JSON.parse(text);
+    if (q.op === 'activate') s.api.bindTrace = global.__RNBoxDevTools.bindTrace;
+    if (q.op === 'drain') {
+      s.calls.push(q);
+      return JSON.stringify([{ ...s.f.complete,...f.scope }]);
+    }
+    return original(text);
+  };
+  get('runtime')(global, get('fiber'), null, get('events'), { version:4, platform:os, policy:f.hello.policy },
+    ...['policy','body','history','inspector','wire','stack','v4','v4-wire','correlation'].map(n => get('network-'+n)));
+  const api = global.__RNBoxDevTools;
+  api.observe();
+  for (const site of ['setup','hmr','renderer','press','dom','synthetic','refresh','react']) api.trace.site(site);
+  api.trace.site('xhr',XHR);
+  api.trace.site('network', { sendRequest() {} }, native);
+  api.connect(bridge,(value:any) => { handlers = value; });
+  const command = (q:any) => {
+    assert(handlers.wire.valid(q));
+    const r = handlers.network.command(q);
+    assert(handlers.wire.safe(q,r));
+    return r;
+  };
+  const send = (xhr = new XHR(), path = url) => {
+    xhr.open('PATCH',path);
+    xhr.setRequestHeader('content-type','application/json');
+    xhr.send('{"important":true}');
+    return xhr;
+  };
+  const read = (rowId = 1) => command({ ...f.get.command,rowId });
+  return { s, f, api, command, send, read, timers, callbacks, handlers, global, native };
+}
+
+for (const os of ['android','ios'] as const) test('verified terminal updates the original row, '+os, () => {
+  const {s,f,command,send,read,handlers,timers} = runtime(os);
+  send();
+  assert.equal(s.calls.length,0);
+  command(f.start.command);
+  const xhr = send();
+  const before = read();
+  assert.equal(before.sections.transport.state,'pending');
+  s.tick(5);
+  xhr.finish(s.f.confirm.rid);
+  const after = read();
+  assert.equal(after.row.startSeq,before.row.startSeq);
+  assert(after.row.seq > before.row.seq);
+  assert.deepEqual(after.sections.transport,f.transport);
+  assert.equal(s.calls.filter(Array.isArray).length,os === 'android' ? 1 : 0);
+  handlers.network.disconnect();
+  assert.equal(timers.size,0);
+});
+
+for (const proof of ['yes','no','unknown','malformed','js']) test('ticketed probe requires exact native evidence, '+proof, async () => {
+  const {f,s,global,api,handlers,read,send} = runtime('ios',['correlation']);
+  const {ticket} = f.press;
+  const target = { __nativeTag:7 };
+  const root = { current:{ child:{ tag:5, memoizedProps:{},stateNode:{ canonical:{ nativeTag:7,publicInstance:target } } } } };
+  global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1,root);
+  const frames: any[] = [];
+  let calls = 0, socket:any;
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(raw:string) {
+      assert(!raw.includes(ticket.nonce));
+      frames.push(JSON.parse(raw));
+    }
+  }
+  const listener = () => {};
+  const h = api.trace;
+  h.pressable(listener);
+  const bridge = Object.assign(s.bridge, f.config.connection, {
+    capabilities:f.hello.capabilities, installationId:f.hello.installationId,
+    execute(op:string,ref:string,value:string) {
+      calls++;
+      assert.equal(op,'press');
+      assert.equal(JSON.parse(ref).tag,7);
+      const native = JSON.parse(value);
+      assert.equal(native.nonce,ticket.nonce);
+      assert(!('actionId' in native));
+      const payload = {};
+      s.receive!(payload,native.nonce);
+      Object.assign(payload,{ target:7,timeStamp:10 });
+      const event = { target,currentTarget:target,nativeEvent:payload };
+      h.ingress('topClick',payload);
+      h.synthetic(payload,event);
+      h.enterListener(event,listener,true);
+      try { h.press(event,() => send(),listener); }
+      finally { h.leaveListener(); h.exit(); }
+      return proof === 'malformed' ? '{' : JSON.stringify({
+        method:proof === 'js' ? 'js' : 'native', nativeConfirmed:proof === 'js' ? 'yes' : proof,
+        handlerDelivered:'unknown', changeObserved:'unknown',
+      });
+    },
+  });
+  const binder = readFileSync('experiments/embedded/devtools.js','utf8');
+  Function('module',binder + '\nreturn module.exports;')({})(handlers);
+  const probe = readFileSync('experiments/embedded/probe.js','utf8');
+  Function('require','globalThis','WebSocket','setTimeout','clearTimeout',probe)(
+    () => ({ NativeModules:{ RNBoxDevToolsBridge:bridge }, Platform:{ OS:'ios' } }),
+    global,Socket,global.setTimeout,global.clearTimeout);
+  assert(!('takePress' in global.__RNBoxEmbeddedHandlers));
+  const raw = async (q:unknown) => {
+    const before = frames.length;
+    await socket.onmessage({ data:JSON.stringify(q) });
+    assert.equal(frames.length,before+1);
+    return frames.at(-1);
+  };
+  const hello = helloV4.parse(await raw({ version:4,serverToken:bridge.serverToken }));
+  assert(hello.networkInspector?.extensions.correlation?.ready);
+  assert((await raw(f.start)).ok);
+  const request = { id:randomUUID(),timeoutMs:1500,command:{ ...f.press,ref:{ ...f.press.ref,tag:7 } } };
+  const reply = await raw(request);
+  assert.equal(calls,1);
+  if (proof === 'malformed') assert(!reply.ok);
+  else {
+    assert.equal(reply.result.actionId,ticket.actionId);
+    assert.equal(reply.result.handlerDelivered, proof === 'yes' ? 'yes' : 'unknown');
+  }
+  const section = read().sections.correlation;
+  assert.equal(section.nodes.some((n:any) => n.actionId === ticket.actionId),proof === 'yes');
+  assert.equal(section.reason,'policy');
+  assert(!section.nodes.some((n:any) => n.kind === 'loadend'));
+  assert(!(await raw(request)).ok);
+  assert.equal(calls,1);
+  assert(!s.calls.some(q => ['open','confirm','drain'].includes(q.op)));
+  handlers.network.disconnect();
+});
+
+test('A2 refuses a replacement Android send method', () => {
+  const {f,s,native,command,send,read,handlers} = runtime('android');
+  send();
+  command(f.start.command);
+  native.sendRequest = () => {};
+  const xhr = send();
+  xhr.finish(s.f.confirm.rid);
+  assert(!s.calls.some(Array.isArray));
+  assert.equal(read().sections.transport.state,'denied');
+  handlers.network.disconnect();
+});
+
+for (const os of ['android','ios'] as const) test('bounded commit window preserves both sides and reports loss, '+os, () => {
+  const {f,s,global,command,send,read,handlers} = runtime(os,['correlation','transport']);
+  const root = { current:{ child:{} as any } };
+  const commit = () => { s.tick(1); global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1,root); };
+  commit();
+  send();
+  command(f.start.command);
+  const xhr = send();
+  for (let i=0;i<40;i++) commit();
+  s.tick(1);
+  xhr.finish(s.f.confirm.rid);
+  commit();
+  const first = read();
+  const graph = first.sections.correlation;
+  const commits = graph.nodes.filter((n:any) => n.kind === 'commit');
+  const end = graph.nodes.find((n:any) => n.kind === 'loadend');
+  assert.equal(commits.length,28);
+  assert.equal(commits.filter((n:any) => n.ms > end.ms).length,1);
+  assert.equal(graph.dropped,13);
+  assert.equal(graph.reason,'dropped');
+  for (let i=0;i<40;i++) commit();
+  const next = read();
+  assert.equal(next.row.seq,first.row.seq);
+  assert.equal(next.sections.correlation.dropped,53);
+  assert(next.sections.correlation.nodes.some((n:any) => n.kind === 'commit' && n.ms < end.ms));
+  root.current.child = null;
+  commit();
+  root.current.child = {};
+  commit();
+  assert.deepEqual(read(),next);
+  handlers.network.disconnect();
+});
+
+test('inactive and unauthorized requests never enter the native channel', () => {
+  const {f,s,command,send,read,handlers,timers} = runtime('android');
+  const {extensions,...baseline} = f.start.command as any;
+  command(baseline);
+  send();
+  assert(!read().sections.transport);
+  assert(!s.calls.length);
+  handlers.network.disconnect();
+  command(f.start.command);
+  send(undefined,'https://unlisted.invalid/secret');
+  assert(!read().sections.transport);
+  assert.equal(s.calls.length,1);
+  handlers.network.disconnect();
+  assert.equal(timers.size,0);
+});
+
+test('ten runtimes with equal request IDs isolate confirmation, policy, expiry, stop and reset', () => {
+  const peers = Array.from({length:10},() => runtime('ios'));
+  const xs = peers.map(({command,send,f}) => {
+    send();
+    command(f.start.command);
+    return send();
+  });
+  for (const [i,p] of peers.entries()) {
+    const {f,callbacks,command,api,s} = p;
+    const xhr = xs[i]!;
+    if (i===0) callbacks.at(-1)!(0);
+    if (i===1) xhr.responseURL = 'https://unlisted.invalid/secret';
+    if (i===2) api.trace.invalidate();
+    if (i===3) s.tick(2000);
+    if (i===4) command({op:'networkInspector',action:'stop',...f.scope});
+    if (i===5) command({op:'networkInspector',action:'clear',details:true,...f.scope});
+    xhr.finish(i === 6 ? 1 : 0);
+  }
+  for (const [i,p] of peers.entries()) {
+    if (i===5) assert.throws(() => p.read(),/STALE_REF/);
+    else {
+      const r = p.read();
+      assert.equal(!!r.sections.transport.transactions,i>=7);
+      assert(!JSON.stringify(r).includes('secret'));
+    }
+    p.handlers.network.disconnect();
+    assert.equal(p.timers.size,0);
+  }
+});
+
+test('a reused XHR cannot revive its first callback, and pending joins stay bounded', () => {
+  const {f,s,command,send,read,callbacks,handlers} = runtime('ios');
+  send();
+  command(f.start.command);
+  const xhr = send();
+  send(xhr);
+  callbacks[1]!(0);
+  xhr.finish(0);
+  assert.equal(read(1).sections.transport.state,'denied');
+  assert.equal(read(2).sections.transport.state,'denied');
+  for (let i=0;i<33;i++) send();
+  assert.equal(s.calls.filter(q => q.op === 'open').length,34);
+  assert.equal(read(35).sections.transport.state,'denied');
+  handlers.network.disconnect();
+});
+
+test('a valid ticket without a verifiable Fiber tag still permits the ordinary press once', () => {
+  const {f,handlers,command} = runtime('ios',['correlation']);
+  command(f.start.command);
+  const entry = handlers.network.press(f.press.ticket,f.press.ref);
+  assert.equal(entry?.value,'');
+  assert(!entry.settle(true));
+  assert(!handlers.network.press(f.press.ticket,f.press.ref));
+  handlers.network.disconnect();
+});
+
+test('loss of the JS lease followed by a denied final URL leaves no transport evidence', () => {
+  const {f,s,command,read,send,handlers} = runtime('ios');
+  send();
+  command(f.start.command);
+  const xhr = send();
+  s.tick(2000);
+  assert.equal(read().sections.transport.state,'interrupted');
+  xhr.responseURL = 'https://unlisted.invalid/secret';
+  xhr.finish(0);
+  assert.equal(read().sections.transport.state,'denied');
+  handlers.network.disconnect();
+});
+
+test('replaced observer or native method blocks fresh capture and metadata does not renew', () => {
+  for (const site of ['react','traceV4','xhr']) {
+    const {f,s,command,global,handlers} = runtime('android',['correlation','transport']);
+    if (site === 'react') global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot = () => {};
+    if (site === 'traceV4') s.bridge.traceV4 = () => 'false';
+    if (site === 'xhr') global.XMLHttpRequest.prototype.send = () => {};
+    assert.throws(() => command(f.start.command),/UNSUPPORTED/);
+    assert.equal(s.calls.length,0);
+    handlers.network.disconnect();
+  }
+});
+
+test('a thrown Android transfer cannot be retried', () => {
+  const s = stub('android');
+  const failure = Error('same error');
+  let sent = 0;
+  s.bridge.traceForward = () => { sent++; throw failure; };
+  const a = adapter(s.bridge,s.api,s.clock,() => {});
+  assert(a.activate(s.f.scope,['transport'],5100));
+  assert(a.signal('open',s.f.open));
+  const selected = a.transfer(s.f.open);
+  assert.throws(() => selected(),(e:unknown) => e === failure);
+  assert(!selected());
+  assert(!a.transfer(s.f.open));
+  assert.equal(sent,1);
+  a.close();
 });

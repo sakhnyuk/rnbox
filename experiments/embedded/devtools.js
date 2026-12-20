@@ -56,6 +56,7 @@ module.exports = function bind({ global, bridge, allowed, observing, dispatch, e
   global.__RNBoxEmbeddedHandlers = {
     ready,
     ...(network && { inspector: Object.freeze(wire) }),
+    ...(network?.readiness && { extensions: network.readiness }),
     dispatch(command, { id, timeoutMs, tag }) {
       const { op, mode } = command;
       if (!ready(op)) throw Error('UNAVAILABLE');
@@ -69,4 +70,17 @@ module.exports = function bind({ global, bridge, allowed, observing, dispatch, e
     },
     disconnect() { network?.disconnect(); recorder?.disconnect(); },
   };
+  if (network?.press) {
+    // The generated entry takes this binding once during module initialization.
+    let take = network.press;
+    Object.defineProperty(global.__RNBoxEmbeddedHandlers, 'takePress', {
+      configurable:true,
+      value() {
+        const press = take;
+        take = undefined;
+        delete global.__RNBoxEmbeddedHandlers.takePress;
+        return press;
+      },
+    });
+  }
 };

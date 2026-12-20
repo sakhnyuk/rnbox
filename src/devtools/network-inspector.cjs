@@ -1,7 +1,7 @@
 'use strict';
 
-module.exports = function createNetworkInspector({ global, now, profile, policy, body, createHistory, initiator, matches, serviceOrigin }) {
-  const rules = policy.compile(profile);
+module.exports = function createNetworkInspector({ global, now, profile, policy, body, createHistory, initiator, matches, serviceOrigin, trace }) {
+  const rules = policy.compile(profile, !!trace);
   if (!rules) return;
   const fail = code => { throw Error(code); };
   let session, timer, expired = false;
@@ -11,6 +11,7 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
     global.clearTimeout(timer);
     opens = new WeakMap();
     body.reset();
+    trace?.stop();
   }
   function disconnect() {
     const prior = session;
@@ -57,16 +58,21 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
       if (live) fail('SESSION_BUSY');
       expired = false;
       session = { captureId, generation, active: true, until: now() + (q.durationMs ?? 60000),
-        history: createHistory(policy.bytes, body.cancel, fail) };
+        history: createHistory(policy.bytes, key => { body.cancel(key); trace?.cancel(key); }, fail) };
+      if (q.extensions && !trace?.start({ captureId, generation },q.extensions,session.until,session.history)) {
+        disconnect();
+        fail('UNSUPPORTED');
+      }
       schedule();
       return { ...base, cursor: 0 };
     }
     if (!live && expired) fail('EXPIRED');
     if (!live || live.captureId !== captureId || live.generation !== generation)
       fail(action === 'list' ? 'STALE_CURSOR' : 'STALE_REF');
+    if (action === 'get' || action === 'list') trace?.poll();
     switch (action) {
       case 'list': return { ...base, ...live.history.page(q, live.active) };
-      case 'get': return { ...base, ...live.history.get(q) };
+      case 'get': return { ...base, ...live.history.get(q,trace?.project) };
       case 'stop': stop(); return { ...base, stopped: true };
       case 'clear': disconnect(); return { ...base, cleared: true };
       default: fail('INVALID_REQUEST');
@@ -144,6 +150,7 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
       if (!denied) sections.query = draft.query;
       row.response = { state: 'pending' };
     }
+    trace?.send(xhr,key,draft?.index,rule,row,sections);
     history.add(key, rule, row, sections);
   }
 
@@ -155,6 +162,7 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
       if (!record) return;
       const response = project(record.sections, 'response', data, method);
       if (response.state === 'denied') record.sections.headers.response = [];
+      trace?.finish(key,record,{ ...end,response });
       history.save(record, { ...end, response });
     };
   }
@@ -172,7 +180,11 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
     const end = { state, durationMs, ...(status >= 100 && status <= 599 && { status }) };
     sections.timing.loadendMs = row.ms + durationMs;
     if (!rule) return history.save(record, end);
-    const complete = data => history.save(record, { ...end, response: { state: data } });
+    const complete = data => {
+      const fields = { ...end, response: { state:data } };
+      trace?.finish(key,record,fields);
+      history.save(record,fields);
+    };
     if (state !== 'done') return complete(state === 'timeout' ? 'timeout' : 'failed');
     const permitted = url => policy.route(rules, row.method, url)?.rule === rule;
     try {
@@ -187,5 +199,5 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
       body.response(xhr, permitted, paths, key, update(key, end, method), readerCurrent(key));
     } catch { complete('unavailable'); }
   }
-  return { command, disconnect, open, header, send, finish, matches };
+  return { command, disconnect, open, header, send, finish, matches, readiness: trace?.readiness, press: trace?.press };
 };
