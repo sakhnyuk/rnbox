@@ -8,7 +8,7 @@ const group = (label, pages) => ({
 });
 
 export default defineConfig({
-  site: "https://rnbox.sakhnyukmikhail.workers.dev",
+  site: "https://rnbox.dev",
   integrations: [
     react(),
     starlight({
