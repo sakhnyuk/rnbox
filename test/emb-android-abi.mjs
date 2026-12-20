@@ -246,7 +246,13 @@ try {
   rmSync(join(dir, ...namespace.split('.'), 'RNBoxPress.java'));
   add('android.view', 'View', `public class View {
     public int calls;
-    public boolean callOnClick() { calls++; return true; }
+    public Runnable action;
+    public boolean clicked = true;
+    public boolean callOnClick() {
+      calls++;
+      if (action != null) action.run();
+      return clicked;
+    }
   }`);
   add('com.facebook.react.views.view', 'ReactViewGroup', 'public class ReactViewGroup extends android.view.View {}');
   add(namespace, 'RNBoxV4', `public class RNBoxV4 {
@@ -271,6 +277,19 @@ try {
         ticket.active = false;
         RNBoxPress.press(view, ticket);
         assert view.calls == 1;
+        ticket.active = true;
+        RNBoxPress.listener = null;
+        assert RNBoxPress.press(view, ticket) == 1 && view.calls == 2 : "missing listener proof suppressed click";
+        view.clicked = false;
+        assert RNBoxPress.press(view, ticket) == 0 && view.calls == 3;
+        RNBoxPress.listener = ClickFixture.class;
+        var subclass = new ReactViewGroup() {};
+        assert RNBoxPress.press(subclass, ticket) == 1 && subclass.calls == 1;
+        var nested = new ReactViewGroup();
+        view.action = () -> { assert RNBoxPress.press(nested, ticket) == 1; };
+        view.clicked = true;
+        assert RNBoxPress.press(view, ticket) == 1;
+        assert view.calls == 4 && nested.calls == 1 && !RNBoxPress.armed;
       }
     }`);
   execFileSync('javac', ['-proc:none', '-cp', cp, '-d', dir, ...files], { stdio: 'inherit' });
