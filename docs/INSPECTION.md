@@ -198,3 +198,7 @@ Start with the XHR duration. Select `transport` for a breakdown when the bound D
 | Why are phases missing? | A cache hit or a reused HTTP/2 connection can skip setup work. Unknown phases stay unknown. Do not fill them with zeros or charge one handshake to several streams. |
 
 Elapsed intervals can overlap. Inspect parallel connection attempts, reuse, cache status and transaction order before attributing a delay. A missing native association leaves the XHR duration useful on its own.
+
+For URLSession, reuse comes from the individual transaction. For OkHttp, `reused` requires the same connection object in two consecutive, fully observed successful exchanges under one route rule, method, protocol and capture. The earlier measurement must have reached the native output before the next request starts. Interleaved requests and retries can leave reuse unknown even on a warm connection. Missing setup events alone never establish reuse.
+
+A redirect can remove permission to report the entire chain. The Android adapter conservatively withholds even an in-scope redirect. URLSession checks each reported transaction against the original route rule. A missing observation or an unknown exchange type cannot establish a retry. Confirm the number of accepted writes independently before repeating a mutation.
