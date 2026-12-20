@@ -1,0 +1,5 @@
+{"source":"js","stage":"runtime","code":"JS_EXCEPTION","fatal":true,"bundleId":"0123456789abcdef","frames":[{"line":123,"column":0}]}
+{"source":"console","stage":"runtime","code":"CONSOLE_LOG","dropped":2,"logDropped":3}
+{"source":"react","stage":"render","code":"REACT_ERROR"}
+{"source":"hmr","stage":"hmr","code":"HMR_APPLIED","revisionId":"a1"}
+{"source":"react","stage":"render","code":"REACT_COMMIT","revisionId":"a1","commitSeq":3}

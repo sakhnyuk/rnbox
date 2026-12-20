@@ -1,0 +1,2 @@
+{"diagnostic":{"source":"babel","stage":"transform","code":"BABEL_TRANSFORM","frames":[{"file":"src/App.tsx","line":2,"column":3}]}}
+{"diagnostic":{"source":"metro","stage":"bundle","code":"METRO_BUILD_OK"}}

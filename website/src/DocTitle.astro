@@ -1,0 +1,32 @@
+---
+import PageTitle from "@astrojs/starlight/components/PageTitle.astro";
+const {id} = Astro.locals.starlightRoute.entry;
+const url = id === 'docs' ? '/docs/overview.md' : '/' + id + '.md';
+---
+<PageTitle/>
+<div class="tools">
+  <button type="button" aria-live="polite">Copy for agent</button>
+  <a href={url}>Markdown</a>
+  <a href="/llms.txt">llms.txt</a>
+</div>
+<script>
+  const button = document.querySelector<HTMLButtonElement>('.tools button')!;
+  button.addEventListener('click',async () => {
+    const url = document.querySelector<HTMLAnchorElement>('.tools a')!.href;
+    try {
+      const response = await fetch(url);
+      if(!response.ok) throw Error();
+      await navigator.clipboard.writeText(await response.text());
+      button.textContent = 'Copied';
+      setTimeout(()=>button.textContent='Copy for agent',2200);
+    } catch {
+      button.textContent = 'Open Markdown to copy';
+    }
+  });
+</script>
+<style>
+  .tools{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;font-size:.875rem;margin-top:1rem}
+  button{cursor:pointer;padding:.38rem .75rem;font:inherit;border:1px solid var(--sl-color-gray-5);border-radius:.5rem;background:var(--sl-color-bg-nav);color:var(--sl-color-white)}
+  a {color:var(--sl-color-text-accent)}
+  button:hover{border-color:var(--sl-color-accent-high)}
+</style>

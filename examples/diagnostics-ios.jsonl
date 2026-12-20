@@ -1,0 +1,5 @@
+{"version":1,"platform":"ios","hostRunId":"h1","capabilities":["create","reset","diagnostics"],"sharedResources":["cookies","network"]}
+{"version":1,"hostRunId":"h1","sessionId":"a","generation":1,"requestId":"r1","diagnostic":{"source":"native","stage":"load","code":"NATIVE_READY"}}
+{"version":1,"hostRunId":"h1","sessionId":"a","generation":1,"requestId":"r1","diagnostic":{"source":"react","stage":"render","code":"REACT_COMMIT","commitSeq":1}}
+{"version":1,"hostRunId":"h1","sessionId":"a","generation":2,"requestId":"r2","diagnostic":{"source":"native","stage":"load","code":"NATIVE_LOAD_FAILED"}}
+{"version":1,"hostRunId":"h1","diagnostic":{"source":"native","stage":"runtime","code":"NATIVE_FATAL"}}

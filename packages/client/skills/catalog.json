@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "topics": [
+    {
+      "id": "debug",
+      "summary": "Trace a view to JSX and inspect React, requests, logs and errors.",
+      "modes": ["embedded", "hosted"],
+      "requires": [],
+      "optional": ["inspect", "owners", "react", "network", "logs", "errors"]
+    },
+    {
+      "id": "network",
+      "summary": "Inspect allowed XHR fields, call sites and capture gaps in Embedded.",
+      "modes": ["embedded", "hosted"],
+      "requires": ["network"],
+      "optional": ["inspect", "press"]
+    }
+  ]
+}

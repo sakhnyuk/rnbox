@@ -1,0 +1,19 @@
+{"version":1,"hostRunId":"h1","platform":"ios","capabilities":["create","inspect","show","hide","reset","destroy","press","fill","screenshot","frame","cancelCapture"],"sharedResources":["cookies","network"]}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r1","sessionId":"s1","generation":1,"op":"create","name":"A","project":"/work/relay-a","timeoutMs":60000},"runtime":{"bundleUrl":"http://127.0.0.1:50101/index.bundle?platform=ios&dev=true&minify=false&lazy=false","componentName":"Relay"}}
+{"version":1,"hostRunId":"h1","requestId":"r1","sessionId":"s1","generation":1,"op":"create","ok":true}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r2","sessionId":"s1","generation":1,"op":"show","timeoutMs":5000}}
+{"version":1,"hostRunId":"h1","requestId":"r2","sessionId":"s1","generation":1,"op":"show","ok":true}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r3","sessionId":"s1","generation":1,"op":"inspect","timeoutMs":5000}}
+{"version":1,"hostRunId":"h1","requestId":"r3","sessionId":"s1","generation":1,"op":"inspect","ok":true,"tree":{"revision":1,"source":"native","nodes":[{"elementId":"e1","role":"text","testID":"title","visibility":"visible"}]}}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r4","sessionId":"s1","generation":1,"op":"frame","timeoutMs":5000}}
+{"version":1,"hostRunId":"h1","requestId":"r4","sessionId":"s1","generation":1,"op":"frame","ok":true}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r5","sessionId":"s1","generation":1,"op":"screenshot","timeoutMs":5000,"revision":1}}
+{"version":1,"hostRunId":"h1","requestId":"r5","sessionId":"s1","generation":1,"op":"screenshot","ok":true,"image":{"platform":"ios","source":"drawHierarchy","revision":1,"scale":2,"osVersion":"27.0","appearance":"light","rootWidth":2,"rootHeight":1,"rect":{"x":0,"y":0,"width":2,"height":1}},"png":"iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4L8LwH4QBEr8EJVGkb68AAAAASUVORK5CYII="}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r6","sessionId":"s1","generation":1,"op":"screenshot","timeoutMs":5000,"revision":1,"ref":{"hostRunId":"h1","sessionId":"s1","generation":1,"revision":1,"elementId":"e1"}}}
+{"version":1,"hostRunId":"h1","requestId":"r6","sessionId":"s1","generation":1,"op":"screenshot","ok":true,"image":{"platform":"ios","source":"drawHierarchy","revision":1,"scale":2,"osVersion":"27.0","appearance":"light","rootWidth":2,"rootHeight":1,"rect":{"x":0,"y":0,"width":1,"height":1},"elementId":"e1"},"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4L8LwHwAFPAITXmpa7wAAAABJRU5ErkJggg=="}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r7","sessionId":"s1","generation":1,"op":"screenshot","timeoutMs":5000,"revision":1}}
+{"version":1,"hostRunId":"h1","requestId":"r7","sessionId":"s1","generation":1,"op":"screenshot","ok":false,"error":{"code":"CANCELLED","reason":"Capture cancelled","outcome":"rejected"}}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r8","sessionId":"s1","generation":1,"op":"cancelCapture","timeoutMs":5000,"captureId":"r7"}}
+{"version":1,"hostRunId":"h1","requestId":"r8","sessionId":"s1","generation":1,"op":"cancelCapture","ok":true,"captureId":"r7"}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r9","sessionId":"s1","generation":1,"op":"hide","timeoutMs":5000,"temporary":true}}
+{"version":1,"hostRunId":"h1","requestId":"r9","sessionId":"s1","generation":1,"op":"hide","ok":true}

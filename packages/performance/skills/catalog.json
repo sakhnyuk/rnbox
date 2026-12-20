@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "topics": [
+    {
+      "id": "performance",
+      "summary": "Record a React profile and compare it with a baseline.",
+      "modes": ["embedded", "hosted"],
+      "requires": ["profile"],
+      "optional": ["network"]
+    }
+  ]
+}

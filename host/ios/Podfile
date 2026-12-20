@@ -1,0 +1,36 @@
+require 'json'
+expo = JSON.parse(File.read(File.join(__dir__, '../package.json'))).dig('dependencies', 'expo')
+require_relative '../node_modules/expo/scripts/autolinking' if expo
+require_relative '../node_modules/react-native/scripts/react_native_pods'
+
+platform :ios, (expo ? '16.4' : min_ios_version_supported)
+prepare_react_native_project!
+
+target 'RNBox' do
+  if expo
+    use_expo_modules!
+    config = use_native_modules!(['node', '../node_modules/expo-modules-autolinking/bin/expo-modules-autolinking.js',
+                                  'react-native-config', '--json', '--platform', 'ios'])
+  else
+    config = use_native_modules!
+  end
+  use_react_native!(
+    :path => config[:reactNativePath],
+    :app_path => "#{Pod::Config.instance.installation_root}/.."
+  )
+
+  post_install do |installer|
+    react_native_post_install(installer, config[:reactNativePath], :mac_catalyst_enabled => false)
+
+    # Xcode 27 rejects the iOS 13.4 resource bundle in AsyncStorage 2.2.
+    installer.pods_project.native_targets.each do |target|
+      next unless target.product_type == 'com.apple.product-type.bundle'
+      target.build_configurations.each do |configuration|
+        minimum = configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if minimum && Gem::Version.new(minimum) < Gem::Version.new(min_ios_version_supported)
+          configuration.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios_version_supported
+        end
+      end
+    end
+  end
+end

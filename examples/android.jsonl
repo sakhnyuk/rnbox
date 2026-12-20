@@ -1,0 +1,11 @@
+{"version":1,"hostRunId":"h1","capabilities":["create","inspect","show","hide","reset","destroy","press","fill"],"sharedResources":["cookies","network","files"],"platform":"android"}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r1","sessionId":"s1","generation":1,"op":"create","name":"A","project":"/work/relay-a","timeoutMs":60000},"runtime":{"bundleUrl":"http://10.0.2.2:50101/index.bundle?platform=android&dev=true&minify=false&lazy=false","componentName":"Relay"}}
+{"version":1,"hostRunId":"h1","requestId":"r1","sessionId":"s1","generation":1,"op":"create","ok":true}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r2","sessionId":"s1","generation":1,"op":"inspect","timeoutMs":10000}}
+{"version":1,"hostRunId":"h1","requestId":"r2","sessionId":"s1","generation":1,"op":"inspect","ok":true,"tree":{"revision":1,"source":"native","nodes":[{"elementId":"n1","role":"ReactEditText","text":"Relay","visibility":"hidden","testID":"title"}]}}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r-fill","sessionId":"s1","generation":1,"op":"fill","timeoutMs":10000,"ref":{"hostRunId":"h1","sessionId":"s1","generation":1,"revision":1,"elementId":"n1"},"text":"Draft"}}
+{"version":1,"hostRunId":"h1","requestId":"r-fill","sessionId":"s1","generation":1,"op":"fill","ok":true,"action":{"method":"native","handlerDelivered":"unknown","changeObserved":"yes","nativeConfirmed":"yes"}}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r3","sessionId":"s1","generation":1,"op":"reset","timeoutMs":60000},"runtime":{"bundleUrl":"http://10.0.2.2:50101/index.bundle?platform=android&dev=true&minify=false&lazy=false","componentName":"Relay"}}
+{"version":1,"hostRunId":"h1","requestId":"r3","sessionId":"s1","generation":1,"op":"reset","ok":true,"nextGeneration":2}
+{"request":{"version":1,"hostRunId":"h1","requestId":"r4","sessionId":"s1","generation":1,"op":"destroy","timeoutMs":10000}}
+{"version":1,"hostRunId":"h1","requestId":"r4","sessionId":"s1","generation":1,"op":"destroy","ok":false,"error":{"code":"STALE_SESSION","reason":"Wrong generation","outcome":"rejected"}}

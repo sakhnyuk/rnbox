@@ -1,0 +1,23 @@
+{
+  "upgrade": {
+    "X-RNBox-Resources": "1;asyncStorage=isolated;mmkv=shared;files=shared;cookies=shared;network=shared"
+  },
+  "hello": {
+    "version": 1, "platform": "android", "hostRunId": "h1",
+    "capabilities": ["create", "reset", "destroy"],
+    "sharedResources": ["cookies", "network", "files", "mmkv"]
+  },
+  "resources": {
+    "asyncStorage": "isolated", "mmkv": "shared", "files": "shared", "cookies": "shared", "network": "shared"
+  },
+  "create": { "op": "create", "name": "A", "project": ".", "requireIsolated": ["asyncStorage"] },
+  "reset": { "op": "reset", "target": "A", "requireIsolated": ["asyncStorage", "mmkv"] },
+  "refusal": {
+    "version": 1, "op": "reset", "hostRunId": "h1", "sessionId": "s1", "generation": 1,
+    "requestId": "r2", "ok": false,
+    "error": {
+      "code": "UNSUPPORTED", "outcome": "rejected",
+      "reason": "Изоляция недоступна для mmkv (shared)", "resources": { "mmkv": "shared" }
+    }
+  }
+}

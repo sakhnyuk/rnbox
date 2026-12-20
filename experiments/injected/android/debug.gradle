@@ -1,0 +1,10 @@
+android.buildTypes.debug {
+    buildConfigField "String", "RNBOX_BUILD_KEY", '""'
+    buildConfigField "boolean", "RNBOX_MMKV", "false"
+}
+dependencies {
+    debugImplementation("androidx.appcompat:appcompat:1.7.0")
+    debugImplementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testDebugImplementation("junit:junit:4.13.2")
+    testDebugImplementation("org.json:json:20250517")
+}

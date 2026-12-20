@@ -1,0 +1,515 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2691FAF754AE83E566BE1C58 /* libPods-RNBox.a in Frameworks */ = {isa = PBXBuildFile; fileRef = E57825B78C7EEF02D7259788 /* libPods-RNBox.a */; };
+		6154FB5A13A8C8C94F3C6169 /* Runtime.mm in Sources */ = {isa = PBXBuildFile; fileRef = 02DCBA4153492CF23D853C5F /* Runtime.mm */; };
+		74CD5F397FE245E9C7C193E8 /* Sessions.m in Sources */ = {isa = PBXBuildFile; fileRef = D652A4DC180A08927E6587CE /* Sessions.m */; };
+		B0CD5F397FE245E9C7C193E8 /* Storage.m in Sources */ = {isa = PBXBuildFile; fileRef = A052A4DC180A08927E6587CE /* Storage.m */; };
+		B1CD5F397FE245E9C7C193E8 /* StorageModule.mm in Sources */ = {isa = PBXBuildFile; fileRef = A152A4DC180A08927E6587CE /* StorageModule.mm */; };
+		B2CD5F397FE245E9C7C193E8 /* Inspection.mm in Sources */ = {isa = PBXBuildFile; fileRef = A252A4DC180A08927E6587CE /* Inspection.mm */; };
+		B3CD5F397FE245E9C7C193E8 /* DevToolsModule.mm in Sources */ = {isa = PBXBuildFile; fileRef = A352A4DC180A08927E6587CE /* DevToolsModule.mm */; };
+		B4CD5F397FE245E9C7C193E8 /* DevTools.m in Sources */ = {isa = PBXBuildFile; fileRef = A452A4DC180A08927E6587CE /* DevTools.m */; };
+		B504F7C52FC5FBD68990F135 /* Connection.m in Sources */ = {isa = PBXBuildFile; fileRef = E46D254167835C50C6B206C5 /* Connection.m */; };
+		B5CD5F397FE245E9C7C193E8 /* DevToolsValidation.m in Sources */ = {isa = PBXBuildFile; fileRef = A552A4DC180A08927E6587CE /* DevToolsValidation.m */; };
+		B8CD5F397FE245E9C7C193E8 /* Diagnostics.m in Sources */ = {isa = PBXBuildFile; fileRef = A852A4DC180A08927E6587CE /* Diagnostics.m */; };
+		B6CD5F397FE245E9C7C193E8 /* Pixels.m in Sources */ = {isa = PBXBuildFile; fileRef = A652A4DC180A08927E6587CE /* Pixels.m */; };
+		B7CD5F397FE245E9C7C193E8 /* Capture.m in Sources */ = {isa = PBXBuildFile; fileRef = A752A4DC180A08927E6587CE /* Capture.m */; };
+		D6E231F9F06BEBADD2DE2DC3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 03934185CA910D51ED31015F /* PrivacyInfo.xcprivacy */; };
+		D9D77CC1091674C5D31D3F56 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 26BD93E1367D256C6FDD83EF /* Foundation.framework */; };
+		E3AB478AFBDDD8F3CE6FE5A9 /* Protocol.m in Sources */ = {isa = PBXBuildFile; fileRef = 7255A0D4A7AB8B09292CAA27 /* Protocol.m */; };
+		D0368E4805CF3E18E929241D /* Launch.m in Sources */ = {isa = PBXBuildFile; fileRef = D04D10170F0FC8727546EC2B /* Launch.m */; };
+		D1368E4805CF3E18E929241D /* Host.m in Sources */ = {isa = PBXBuildFile; fileRef = D14D10170F0FC8727546EC2B /* Host.m */; };
+		EC368E4805CF3E18E929241D /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 8C4D10170F0FC8727546EC2B /* main.m */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		02DCBA4153492CF23D853C5F /* Runtime.mm */ = {isa = PBXFileReference; includeInIndex = 1; path = Runtime.mm; sourceTree = "<group>"; };
+		03934185CA910D51ED31015F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		26BD93E1367D256C6FDD83EF /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		3DCD28764F0DE091520A9A8E /* RNBox.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RNBox.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4382815C924EF578496E900C /* Connection.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Connection.h; sourceTree = "<group>"; };
+		479B40AE73A46F373285D7AD /* Pods-RNBox.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RNBox.release.xcconfig"; path = "Target Support Files/Pods-RNBox/Pods-RNBox.release.xcconfig"; sourceTree = "<group>"; };
+		63F625CDB1BE9EFC1A12265F /* Sessions.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Sessions.h; sourceTree = "<group>"; };
+		7255A0D4A7AB8B09292CAA27 /* Protocol.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Protocol.m; sourceTree = "<group>"; };
+		8033B34CBC042CAF3DEDA4C2 /* Pods-RNBox.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RNBox.debug.xcconfig"; path = "Target Support Files/Pods-RNBox/Pods-RNBox.debug.xcconfig"; sourceTree = "<group>"; };
+		D04D10170F0FC8727546EC2B /* Launch.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Launch.m; sourceTree = "<group>"; };
+		D14D10170F0FC8727546EC2B /* Host.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Host.m; sourceTree = "<group>"; };
+		8C4D10170F0FC8727546EC2B /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		A052A4DC180A08927E6587CE /* Storage.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Storage.m; sourceTree = "<group>"; };
+		A152A4DC180A08927E6587CE /* StorageModule.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = StorageModule.mm; sourceTree = "<group>"; };
+		A252A4DC180A08927E6587CE /* Inspection.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = Inspection.mm; sourceTree = "<group>"; };
+		A352A4DC180A08927E6587CE /* DevToolsModule.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = DevToolsModule.mm; sourceTree = "<group>"; };
+		A452A4DC180A08927E6587CE /* DevTools.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = DevTools.m; sourceTree = "<group>"; };
+		A552A4DC180A08927E6587CE /* DevToolsValidation.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = DevToolsValidation.m; sourceTree = "<group>"; };
+		A852A4DC180A08927E6587CE /* Diagnostics.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Diagnostics.m; sourceTree = "<group>"; };
+		A652A4DC180A08927E6587CE /* Pixels.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Pixels.m; sourceTree = "<group>"; };
+		A752A4DC180A08927E6587CE /* Capture.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Capture.m; sourceTree = "<group>"; };
+		C0F625CDB1BE9EFC1A12265F /* Storage.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Storage.h; sourceTree = "<group>"; };
+		C1F625CDB1BE9EFC1A12265F /* StorageModule.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = StorageModule.h; sourceTree = "<group>"; };
+		C2F625CDB1BE9EFC1A12265F /* Inspection.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Inspection.h; sourceTree = "<group>"; };
+		C3F625CDB1BE9EFC1A12265F /* DevToolsModule.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = DevToolsModule.h; sourceTree = "<group>"; };
+		C4F625CDB1BE9EFC1A12265F /* DevTools.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = DevTools.h; sourceTree = "<group>"; };
+		C5F625CDB1BE9EFC1A12265F /* DevToolsValidation.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = DevToolsValidation.h; sourceTree = "<group>"; };
+		C8F625CDB1BE9EFC1A12265F /* Diagnostics.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Diagnostics.h; sourceTree = "<group>"; };
+		C6F625CDB1BE9EFC1A12265F /* Pixels.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Pixels.h; sourceTree = "<group>"; };
+		C7F625CDB1BE9EFC1A12265F /* Capture.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Capture.h; sourceTree = "<group>"; };
+		D652A4DC180A08927E6587CE /* Sessions.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Sessions.m; sourceTree = "<group>"; };
+		E46D254167835C50C6B206C5 /* Connection.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Connection.m; sourceTree = "<group>"; };
+		E57825B78C7EEF02D7259788 /* libPods-RNBox.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-RNBox.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		F07BABF0A06EC13B57FF71ED /* Runtime.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Runtime.h; sourceTree = "<group>"; };
+		F305E706403251BD7D348431 /* Protocol.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = Protocol.h; sourceTree = "<group>"; };
+		FC0486BD7E5A6026ED3E55E8 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		48259B0231618EF593C6539B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D9D77CC1091674C5D31D3F56 /* Foundation.framework in Frameworks */,
+				2691FAF754AE83E566BE1C58 /* libPods-RNBox.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		34898B2CFD5862A84AA93687 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				5C95F5C02C164D1B1DF15E03 /* iOS */,
+				E57825B78C7EEF02D7259788 /* libPods-RNBox.a */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		5C95F5C02C164D1B1DF15E03 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				26BD93E1367D256C6FDD83EF /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		5E885B0C158ED891BF5B2B22 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				3DCD28764F0DE091520A9A8E /* RNBox.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		728C9BB3CBB0659AD5844441 = {
+			isa = PBXGroup;
+			children = (
+				5E885B0C158ED891BF5B2B22 /* Products */,
+				34898B2CFD5862A84AA93687 /* Frameworks */,
+				D04D10170F0FC8727546EC2B /* Launch.m */,
+				D14D10170F0FC8727546EC2B /* Host.m */,
+				8C4D10170F0FC8727546EC2B /* main.m */,
+				7255A0D4A7AB8B09292CAA27 /* Protocol.m */,
+				D652A4DC180A08927E6587CE /* Sessions.m */,
+				A052A4DC180A08927E6587CE /* Storage.m */,
+				A152A4DC180A08927E6587CE /* StorageModule.mm */,
+				A552A4DC180A08927E6587CE /* DevToolsValidation.m */,
+				A852A4DC180A08927E6587CE /* Diagnostics.m */,
+				A452A4DC180A08927E6587CE /* DevTools.m */,
+				A352A4DC180A08927E6587CE /* DevToolsModule.mm */,
+				A252A4DC180A08927E6587CE /* Inspection.mm */,
+				A652A4DC180A08927E6587CE /* Pixels.m */,
+				A752A4DC180A08927E6587CE /* Capture.m */,
+				02DCBA4153492CF23D853C5F /* Runtime.mm */,
+				F305E706403251BD7D348431 /* Protocol.h */,
+				63F625CDB1BE9EFC1A12265F /* Sessions.h */,
+				C0F625CDB1BE9EFC1A12265F /* Storage.h */,
+				C1F625CDB1BE9EFC1A12265F /* StorageModule.h */,
+				C5F625CDB1BE9EFC1A12265F /* DevToolsValidation.h */,
+				C8F625CDB1BE9EFC1A12265F /* Diagnostics.h */,
+				C4F625CDB1BE9EFC1A12265F /* DevTools.h */,
+				C3F625CDB1BE9EFC1A12265F /* DevToolsModule.h */,
+				C2F625CDB1BE9EFC1A12265F /* Inspection.h */,
+				C6F625CDB1BE9EFC1A12265F /* Pixels.h */,
+				C7F625CDB1BE9EFC1A12265F /* Capture.h */,
+				F07BABF0A06EC13B57FF71ED /* Runtime.h */,
+				FC0486BD7E5A6026ED3E55E8 /* Info.plist */,
+				03934185CA910D51ED31015F /* PrivacyInfo.xcprivacy */,
+				F431A1B53FE00197B9202860 /* Pods */,
+				E46D254167835C50C6B206C5 /* Connection.m */,
+				4382815C924EF578496E900C /* Connection.h */,
+			);
+			sourceTree = "<group>";
+		};
+		F431A1B53FE00197B9202860 /* Pods */ = {
+			isa = PBXGroup;
+			children = (
+				479B40AE73A46F373285D7AD /* Pods-RNBox.release.xcconfig */,
+				8033B34CBC042CAF3DEDA4C2 /* Pods-RNBox.debug.xcconfig */,
+			);
+			name = Pods;
+			path = Pods;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		EF489D532D40EE6F8F9EDA81 /* RNBox */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EA2220928143342F6614F43F /* Build configuration list for PBXNativeTarget "RNBox" */;
+			buildPhases = (
+				38B42E82E25990F5D2B88062 /* [CP] Check Pods Manifest.lock */,
+				A567D2FC14335013FE4CB45A /* Sources */,
+				48259B0231618EF593C6539B /* Frameworks */,
+				3ECE04880C288CA3991DFDFB /* Resources */,
+				8909A455901745DAE3A19347 /* [CP] Embed Pods Frameworks */,
+				F037706BE2A719E8F69C41C4 /* [CP] Copy Pods Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RNBox;
+			productName = RNBox;
+			productReference = 3DCD28764F0DE091520A9A8E /* RNBox.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		3287D915C94885FDE9A69931 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = DAFA843DE17C85C16792E43B /* Build configuration list for PBXProject "RNBox" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 728C9BB3CBB0659AD5844441;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 100;
+			productRefGroup = 5E885B0C158ED891BF5B2B22 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EF489D532D40EE6F8F9EDA81 /* RNBox */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3ECE04880C288CA3991DFDFB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D6E231F9F06BEBADD2DE2DC3 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		38B42E82E25990F5D2B88062 /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-RNBox-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+			showEnvVarsInLog = 0;
+		};
+		8909A455901745DAE3A19347 /* [CP] Embed Pods Frameworks */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-RNBox/Pods-RNBox-frameworks.sh",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/React-Core-prebuilt/React.framework/React",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/ReactNativeDependencies/ReactNativeDependencies.framework/ReactNativeDependencies",
+				"${PODS_XCFRAMEWORKS_BUILD_DIR}/hermes-engine/Pre-built/hermesvm.framework/hermesvm",
+			);
+			name = "[CP] Embed Pods Frameworks";
+			outputPaths = (
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/React.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/ReactNativeDependencies.framework",
+				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/hermesvm.framework",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-RNBox/Pods-RNBox-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		F037706BE2A719E8F69C41C4 /* [CP] Copy Pods Resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${PODS_ROOT}/Target Support Files/Pods-RNBox/Pods-RNBox-resources.sh",
+				"${PODS_CONFIGURATION_BUILD_DIR}/RNCAsyncStorage/RNCAsyncStorage_resources.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/React-cxxreact/React-cxxreact_privacy.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/React-timing/React-timing_privacy.bundle",
+			);
+			name = "[CP] Copy Pods Resources";
+			outputPaths = (
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/RNCAsyncStorage_resources.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/React-cxxreact_privacy.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/React-timing_privacy.bundle",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-RNBox/Pods-RNBox-resources.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A567D2FC14335013FE4CB45A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0368E4805CF3E18E929241D /* Launch.m in Sources */,
+				D1368E4805CF3E18E929241D /* Host.m in Sources */,
+				EC368E4805CF3E18E929241D /* main.m in Sources */,
+				E3AB478AFBDDD8F3CE6FE5A9 /* Protocol.m in Sources */,
+				74CD5F397FE245E9C7C193E8 /* Sessions.m in Sources */,
+				B0CD5F397FE245E9C7C193E8 /* Storage.m in Sources */,
+				B1CD5F397FE245E9C7C193E8 /* StorageModule.mm in Sources */,
+				B5CD5F397FE245E9C7C193E8 /* DevToolsValidation.m in Sources */,
+				B8CD5F397FE245E9C7C193E8 /* Diagnostics.m in Sources */,
+				B4CD5F397FE245E9C7C193E8 /* DevTools.m in Sources */,
+				B3CD5F397FE245E9C7C193E8 /* DevToolsModule.mm in Sources */,
+				B2CD5F397FE245E9C7C193E8 /* Inspection.mm in Sources */,
+				B6CD5F397FE245E9C7C193E8 /* Pixels.m in Sources */,
+				B7CD5F397FE245E9C7C193E8 /* Capture.m in Sources */,
+				6154FB5A13A8C8C94F3C6169 /* Runtime.mm in Sources */,
+				B504F7C52FC5FBD68990F135 /* Connection.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		2AC9A1444DE9E185EBD6E8C3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8033B34CBC042CAF3DEDA4C2 /* Pods-RNBox.debug.xcconfig */;
+			buildSettings = {
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.rnbox.host;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		54321271DCE6854AF0953A82 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 479B40AE73A46F373285D7AD /* Pods-RNBox.release.xcconfig */;
+			buildSettings = {
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = local.rnbox.host;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		753FCFD4BE3E1C9EB15A170D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-DRCT_REMOVE_LEGACY_ARCH=1",
+				);
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(inherited)",
+					"-DRCT_REMOVE_LEGACY_ARCH=1",
+				);
+				PODFILE_DIR = "$(SRCROOT)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REACT_NATIVE_PATH = "${PODS_ROOT}/../../node_modules/react-native";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				USE_HERMES = true;
+			};
+			name = Debug;
+		};
+		A8A1F1BAA84523B1D4C12C12 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-DRCT_REMOVE_LEGACY_ARCH=1",
+				);
+				OTHER_CPLUSPLUSFLAGS = (
+					"$(inherited)",
+					"-DRCT_REMOVE_LEGACY_ARCH=1",
+				);
+				PODFILE_DIR = "$(SRCROOT)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REACT_NATIVE_PATH = "${PODS_ROOT}/../../node_modules/react-native";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				USE_HERMES = true;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		DAFA843DE17C85C16792E43B /* Build configuration list for PBXProject "RNBox" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				753FCFD4BE3E1C9EB15A170D /* Debug */,
+				A8A1F1BAA84523B1D4C12C12 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EA2220928143342F6614F43F /* Build configuration list for PBXNativeTarget "RNBox" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				54321271DCE6854AF0953A82 /* Release */,
+				2AC9A1444DE9E185EBD6E8C3 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 3287D915C94885FDE9A69931 /* Project object */;
+}

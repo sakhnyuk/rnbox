@@ -1,0 +1,14 @@
+node_modules/
+.gradle/
+.kotlin/
+.cxx/
+build/
+local.properties
+*.keystore
+.idea/
+*.iml
+ios/Pods/
+ios/*.xcworkspace/
+ios/.xcode.env.local
+xcuserdata/
+*.xcuserstate

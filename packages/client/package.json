@@ -1,0 +1,31 @@
+{
+  "name": "@rnbox/client",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./devtools": "./dist/devtools.js",
+    "./embedded": "./dist/embedded.js",
+    "./protocol": "./dist/protocol.js"
+  },
+  "files": [
+    "dist/app.js", "dist/app.d.ts",
+    "dist/channel.js", "dist/channel.d.ts",
+    "dist/devtools.js", "dist/devtools.d.ts",
+    "dist/embedded.js", "dist/embedded.d.ts",
+    "dist/index.js", "dist/index.d.ts",
+    "dist/network.js", "dist/network.d.ts",
+    "dist/network-client.js", "dist/network-client.d.ts",
+    "dist/network-policy.js", "dist/network-policy.d.ts",
+    "dist/network-wire.js", "dist/network-wire.d.ts",
+    "dist/network-session.js", "dist/network-session.d.ts",
+    "dist/projection.js", "dist/projection.d.ts",
+    "dist/protocol.js", "dist/protocol.d.ts",
+    "skills/catalog.json", "skills/debug.md", "skills/network.md"
+  ],
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": { "ws": "8.23.3", "zod": "4.6.7" },
+  "engines": { "node": ">=26" }
+}

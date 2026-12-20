@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "topics": [
+    {
+      "id": "e2e",
+      "summary": "Check a workflow with the CLI or TypeScript and diagnose timeouts.",
+      "modes": ["embedded", "hosted"],
+      "requires": ["inspect"],
+      "optional": ["press", "fill", "owners", "logs", "errors"]
+    }
+  ]
+}

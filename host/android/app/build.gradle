@@ -1,0 +1,41 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+react { autolinkLibrariesWithApp() }
+
+def storage = providers.gradleProperty("rnboxStorage").getOrElse("true").toBoolean()
+def mmkv = rootProject.findProject(":react-native-mmkv") != null
+def hostKey = providers.gradleProperty("rnboxKey").getOrElse("")
+if (hostKey && !(hostKey ==~ /[0-9a-f]{64}/)) throw new GradleException("Invalid RNBox key")
+
+android {
+    externalNativeBuild { cmake { path "src/main/jni/CMakeLists.txt" } }
+    sourceSets {
+        main.java.srcDir(rootProject.findProject(":expo") ? "src/expo/java" : "src/bare/java")
+        main.java.srcDir(storage ? "src/storage/java" : "src/noStorage/java")
+        if (storage) test.java.srcDir("src/storageTest/java")
+    }
+    namespace "local.rnbox.host"
+    compileSdk rootProject.ext.compileSdkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    ndkVersion rootProject.ext.ndkVersion
+    defaultConfig {
+        applicationId "local.rnbox.host"
+        minSdk rootProject.ext.minSdkVersion
+        targetSdk rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.1"
+        buildConfigField "String", "RNBOX_BUILD_KEY", "\"$hostKey\""
+        buildConfigField "boolean", "RNBOX_MMKV", mmkv.toString()
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+}

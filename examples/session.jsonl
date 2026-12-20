@@ -1,0 +1,13 @@
+{"version":1,"hostRunId":"run-1","capabilities":["create","inspect","press","fill","reset","destroy"],"sharedResources":["cookies","asyncStorage","network"]}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"1","op":"create","timeoutMs":10000,"name":"checkout","project":"/work/cart"}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"1","op":"create","ok":true}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"2","op":"inspect","timeoutMs":1000}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"2","op":"inspect","ok":true,"tree":{"revision":3,"source":"fabric","nodes":[{"elementId":"save","role":"button","text":"Save","visibility":"visible"}]}}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"3","op":"press","timeoutMs":2000,"ref":{"hostRunId":"run-1","sessionId":"cart","generation":1,"revision":3,"elementId":"save"}}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"3","op":"press","ok":true,"action":{"method":"js","handlerDelivered":"yes","changeObserved":"no","nativeConfirmed":"unknown"}}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"4","op":"reset","timeoutMs":10000}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":1,"requestId":"4","op":"reset","ok":true,"nextGeneration":2}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":2,"requestId":"5","op":"inspect","timeoutMs":1000}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":2,"requestId":"5","op":"inspect","ok":false,"error":{"code":"HOST_ERROR","reason":"Surface unavailable","outcome":"rejected"}}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":2,"requestId":"6","op":"destroy","timeoutMs":10000}
+{"version":1,"hostRunId":"run-1","sessionId":"cart","generation":2,"requestId":"6","op":"destroy","ok":true}

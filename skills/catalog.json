@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "topics": [
+    {
+      "id": "install",
+      "summary": "Install, verify, update or remove RNBox.",
+      "modes": ["embedded", "hosted"],
+      "requires": [],
+      "optional": []
+    },
+    {
+      "id": "sessions",
+      "summary": "Prepare a host, select a session and manage its lifecycle.",
+      "modes": ["hosted"],
+      "requires": [],
+      "optional": []
+    },
+    {
+      "id": "visual",
+      "summary": "Capture a Hosted screen or compare two local PNG files.",
+      "modes": ["hosted"],
+      "requires": [],
+      "optional": ["inspect"]
+    }
+  ]
+}

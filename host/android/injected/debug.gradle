@@ -1,0 +1,17 @@
+def hostKey = providers.gradleProperty('rnboxKey').getOrElse('')
+if (hostKey && !(hostKey ==~ /[0-9a-f]{64}/)) throw new GradleException("Invalid RNBox key")
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.applicationId.set("local.rnbox.injected")
+}
+android.buildTypes.debug {
+    buildConfigField "String", "RNBOX_BUILD_KEY", "\"${hostKey}\""
+    buildConfigField "boolean", "RNBOX_MMKV", (rootProject.findProject(":react-native-mmkv") != null).toString()
+}
+android.externalNativeBuild.cmake.path = file("rnbox/CMakeLists.txt")
+dependencies {
+    debugImplementation("androidx.appcompat:appcompat:1.7.0")
+    debugImplementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testDebugImplementation("junit:junit:4.13.2")
+    testDebugImplementation("org.json:json:20250517")
+}

@@ -1,0 +1,7 @@
+{"valid":true,"signal":{"source":"console","stage":"runtime","code":"CONSOLE_LOG","logDropped":75}}
+{"valid":true,"signal":{"source":"console","stage":"runtime","code":"CONSOLE_LOG","logDropped":4,"dropped":2}}
+{"valid":false,"signal":{"source":"console","stage":"runtime","code":"CONSOLE_ERROR","logDropped":1}}
+{"valid":false,"signal":{"source":"js","stage":"runtime","code":"JS_EXCEPTION","logDropped":1}}
+{"valid":false,"signal":{"source":"console","stage":"runtime","code":"CONSOLE_LOG","logDropped":0}}
+{"valid":false,"signal":{"source":"console","stage":"runtime","code":"CONSOLE_LOG","logDropped":true}}
+{"valid":false,"signal":{"source":"console","stage":"runtime","code":"CONSOLE_LOG","logDropped":2147483648}}

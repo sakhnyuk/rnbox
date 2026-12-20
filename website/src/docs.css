@@ -1,0 +1,28 @@
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
+:root {
+  --sl-font: "Geist Variable", sans-serif;
+  --sl-font-mono: "Geist Mono Variable", monospace;
+  --sl-color-accent-low: #10362f;
+  --sl-color-accent: #22886e;
+  --sl-color-accent-high: #70f6cb;
+  --sl-color-bg: #090c0d;
+  --sl-color-bg-nav: #101516;
+  --sl-color-bg-sidebar: #0d1112;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #dcf7ed;
+  --sl-color-accent: #157460;
+  --sl-color-accent-high: #105844;
+  --sl-color-bg: #fafbf9;
+  --sl-color-bg-nav: #f2f6f4;
+  --sl-color-bg-sidebar: #f6f9f7;
+}
+.site-title {
+  letter-spacing: -0.04em;
+  color: var(--sl-color-white);
+}
+h1,
+h2 {
+  letter-spacing: -0.035em;
+}

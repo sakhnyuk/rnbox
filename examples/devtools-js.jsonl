@@ -1,0 +1,22 @@
+{"id":"j1","op":"owners","timeoutMs":900,"tags":[18,24]}
+{"id":"j1","ok":true,"result":{"commitSeq":2,"owners":[{"tag":18,"components":[{"name":"Pressable","source":{"file":"src/Save.tsx","line":14,"column":7}}]},{"tag":24,"components":[],"reason":"No current Fiber"}],"route":{"source":"react","name":"Form"},"omitted":0}}
+{"id":"j2","op":"react","timeoutMs":900,"tag":18,"component":"Pressable"}
+{"id":"j2","ok":true,"result":{"source":"react","commitSeq":2,"omitted":0,"components":[{"id":3,"name":"Pressable","source":{"file":"src/Save.tsx","line":14,"column":7},"props":[{"name":"disabled","value":"false"}],"styles":[{"name":"opacity","value":"1"}],"hooks":[{"name":"state[0]","value":"[redacted]"}],"context":[],"changes":[{"name":"disabled","before":"true","after":"false"}]}],"commits":[{"seq":2,"ms":100}]}}
+{"id":"j3","op":"react","timeoutMs":900,"tag":25}
+{"id":"j3","ok":false,"code":"STALE_REF","reason":"Unmounted"}
+{"id":"j4","op":"profile","timeoutMs":900,"mode":"start"}
+{"id":"j4","ok":true,"result":{"source":"react","active":true,"timing":true,"commits":0,"inclusiveMs":0,"scanMs":0,"dropped":0,"omitted":0,"top":[]}}
+{"id":"j5","op":"profile","timeoutMs":900,"mode":"stop"}
+{"id":"j5","ok":true,"result":{"source":"react","active":false,"timing":true,"commits":1,"inclusiveMs":4,"scanMs":1,"dropped":0,"omitted":0,"top":[{"name":"Save","source":{"file":"src/Save.tsx","line":14,"column":7},"renders":1,"inclusiveMs":4,"selfMs":2}]}}
+{"id":"j6","op":"trace","timeoutMs":900,"mode":"start","recordingId":"t1","actionId":"a1"}
+{"id":"j6","ok":true,"result":{"source":"react","recordingId":"t1","events":[],"profile":{"source":"react","active":true,"timing":true,"commits":0,"inclusiveMs":0,"scanMs":0,"dropped":0,"omitted":0,"top":[]},"pendingRequests":0,"pendingHandlers":0,"dropped":0,"omitted":0}}
+{"id":"j7","op":"beginAction","timeoutMs":900,"actionId":"a1","kind":"press","tag":18}
+{"id":"j7","ok":true,"result":{"armed":true}}
+{"id":"j8","op":"endAction","timeoutMs":900,"actionId":"a1","kind":"press","tag":18}
+{"id":"j8","ok":true,"result":{"handlerDelivered":"yes","source":"react"}}
+{"id":"j9","op":"network","timeoutMs":900,"mode":"read"}
+{"id":"j9","ok":true,"result":{"source":"xhr","dropped":0,"pendingRequests":1,"requests":[{"id":1,"method":"POST","state":"pending","ms":110,"actionId":"a1","source":{"file":"src/Save.tsx","line":14,"column":7}}]}}
+{"id":"j10","op":"trace","timeoutMs":900,"mode":"read","recordingId":"t1","actionId":"a1"}
+{"id":"j10","ok":true,"result":{"source":"react","recordingId":"t1","events":[{"seq":1,"ms":105,"type":"action","actionId":"a1","kind":"press","tag":18},{"seq":2,"ms":106,"type":"handler","actionId":"a1","kind":"press","tag":18},{"seq":3,"ms":110,"type":"request","requestId":1,"method":"POST","actionId":"a1"},{"seq":4,"ms":115,"type":"commit","commitSeq":3,"durationMs":4,"components":[{"id":3,"name":"Save","phase":"update","source":{"file":"src/Save.tsx","line":14,"column":7}}]}],"profile":{"source":"react","active":true,"timing":true,"commits":1,"inclusiveMs":4,"scanMs":1,"dropped":0,"omitted":0,"top":[{"name":"Save","source":{"file":"src/Save.tsx","line":14,"column":7},"renders":1,"inclusiveMs":4,"selfMs":2}]},"pendingRequests":1,"pendingHandlers":0,"dropped":0,"omitted":0}}
+{"id":"j11","op":"trace","timeoutMs":900,"mode":"stop","recordingId":"t1","actionId":"a1"}
+{"id":"j11","ok":true,"result":{"source":"react","recordingId":"t1","events":[{"seq":1,"ms":105,"type":"action","actionId":"a1","kind":"press","tag":18},{"seq":2,"ms":106,"type":"handler","actionId":"a1","kind":"press","tag":18},{"seq":3,"ms":110,"type":"request","requestId":1,"method":"POST","actionId":"a1"},{"seq":4,"ms":115,"type":"commit","commitSeq":3,"durationMs":4,"components":[{"id":3,"name":"Save","phase":"update","source":{"file":"src/Save.tsx","line":14,"column":7}}]}],"profile":{"source":"react","active":false,"timing":true,"commits":1,"inclusiveMs":4,"scanMs":1,"dropped":0,"omitted":0,"top":[{"name":"Save","source":{"file":"src/Save.tsx","line":14,"column":7},"renders":1,"inclusiveMs":4,"selfMs":2}]},"pendingRequests":1,"pendingHandlers":0,"dropped":0,"omitted":0}}

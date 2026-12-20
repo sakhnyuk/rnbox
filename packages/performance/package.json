@@ -1,0 +1,19 @@
+{
+  "name": "@rnbox/performance",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": "./dist/index.js" },
+  "files": [
+    "dist/analyze.js", "dist/analyze.d.ts",
+    "dist/index.js", "dist/index.d.ts",
+    "dist/input.js", "dist/input.d.ts",
+    "dist/measure.js", "dist/measure.d.ts",
+    "dist/series.js", "dist/series.d.ts",
+    "skills/catalog.json", "skills/performance.md"
+  ],
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "dependencies": { "@rnbox/client": "0.0.0" },
+  "engines": { "node": ">=26" }
+}
