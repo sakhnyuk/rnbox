@@ -27,6 +27,9 @@
 @end
 
 static NSMapTable<UIScene *, RNBoxScene *> *scenes;
+#if RNBOX_TRACE
+static void detachTrace(RNBoxScene *scene);
+#endif
 
 void RNBoxEmbeddedAttach(UIWindowScene *scene, UIWindow *window, NSObject *factory) {
   if (!scenes) scenes = [NSMapTable weakToStrongObjectsMapTable];
@@ -38,6 +41,9 @@ void RNBoxEmbeddedAttach(UIWindowScene *scene, UIWindow *window, NSObject *facto
 }
 
 void RNBoxEmbeddedDetach(UIScene *scene) {
+#if RNBOX_TRACE
+  detachTrace([scenes objectForKey:scene]);
+#endif
   [scenes removeObjectForKey:scene];
 }
 
@@ -244,7 +250,14 @@ static NSString *replaceText(id<RCTBackedTextInputViewProtocol> input, NSString 
   return signals([before isEqual:after] ? @"no" : @"yes", [value isEqual:after] ? @"yes" : @"no");
 }
 
+#if RNBOX_TRACE
+#include "RNBoxTrace.inc"
+#endif
 @interface RNBoxDevToolsBridge : NSObject <RCTBridgeModule, RCTInvalidating>
+#if RNBOX_TRACE
+@property(atomic, strong) RNBoxTrace *trace;
+@property(nonatomic, strong) RCTCallInvoker *callInvoker;
+#endif
 @end
 
 @implementation RNBoxDevToolsBridge {
@@ -278,10 +291,19 @@ RCT_EXPORT_MODULE(RNBoxDevToolsBridge)
   return self;
 }
 
+#if RNBOX_TRACE
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceV4:(NSString *)text) {
+  @try { return [self.trace command:text] ?: @"false"; }
+  @catch (NSException *) { [self.trace invalidate]; return @"false"; }
+}
+#endif
 - (NSDictionary *)constantsToExport {
   NSMutableDictionary *constants = [RNBoxConnection() mutableCopy];
   constants[@"runtime"] = _runtime;
   constants[@"capabilities"] = @[@"inspect", @"press", @"fill", @"owners"];
+#if RNBOX_TRACE
+  [self.trace constants:constants];
+#endif
   return constants;
 }
 
@@ -331,6 +353,9 @@ RCT_EXPORT_MODULE(RNBoxDevToolsBridge)
   if (!collect(s, root, 0, root.window.hidden || root.window.alpha <= 0.01, !root.window.userInteractionEnabled, root.window.bounds))
     return @"HOST_ERROR";
   _nodes = s.current;
+#if RNBOX_PRESS
+  self.trace.surface = _rootID;
+#endif
   *result = s.nodes;
   return nil;
 }
@@ -377,6 +402,13 @@ RCT_EXPORT_METHOD(execute:(NSString *)op ref:(NSString *)reference value:(NSStri
       if (!encoded) return reject(@"HOST_ERROR", @"HOST_ERROR", nil);
       return resolve(encoded);
     }
+#if RNBOX_TRACE
+    NSDictionary *proof = nil;
+    if ([op isEqual:@"press"] && ![value isEqual:@""]) {
+      proof = reserveClick(self.trace, value);
+      if (!proof) return reject(@"STALE_REF", @"STALE_REF", nil);
+    }
+#endif
     NSDictionary *ref = object(reference, 16384);
     RNBoxNode *match = nil;
     NSString *error = [self validate:ref node:&match];
@@ -390,6 +422,13 @@ RCT_EXPORT_METHOD(execute:(NSString *)op ref:(NSString *)reference value:(NSStri
       if (!clickable(match.view)) return reject(@"NOT_ACTIONABLE", @"NOT_ACTIONABLE", nil);
       auto emitter = match->emitter.lock();
       if (!emitter) return reject(@"STALE_REF", @"STALE_REF", nil);
+#if RNBOX_TRACE
+      if (proof) {
+        if (!issueTraceClick(self.trace, proof, _rootID, *emitter, match.view.tag, resolve))
+          return reject(@"STALE_REF", @"STALE_REF", nil);
+        return;
+      }
+#endif
       emitter->dispatchEvent("click", facebook::react::EventEmitter::defaultPayloadFactory(),
                              facebook::react::RawEvent::Category::Discrete);
       return resolve(signals(@"unknown", @"unknown"));
@@ -485,6 +524,9 @@ RCT_EXPORT_METHOD(owners:(NSNumber *)tag requestId:(NSString *)requestId timeout
 }
 
 - (void)invalidate {
+#if RNBOX_TRACE
+  [self.trace invalidate];
+#endif
   if (!NSThread.isMainThread) {
     dispatch_async(dispatch_get_main_queue(), ^{ [self invalidate]; });
     return;
