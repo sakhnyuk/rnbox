@@ -49,13 +49,14 @@ module.exports = function install(global, createInspector, createRecorder, creat
         !sites.has('setup') || !sites.has('hmr') || global.__RNBoxDevTools?.trace !== traceHooks) return false;
     if (k === 'transport') {
       const net = sites.get('network');
-      return net && typeof net.send === 'function' && net.object.sendRequest === net.send;
+      return net && typeof net.send === 'function' && net.object.sendRequest === net.send &&
+        (scope.platform !== 'android' || typeof net.original === 'function');
     }
     return observing() && ['renderer','press','synthetic','dom','react','refresh'].every(name => sites.has(name));
   }
-  function observeSite(name,object) {
+  function observeSite(name,object,native) {
     if (sites.has(name)) { invalidate(); return; }
-    sites.set(name, name === 'network' ? { object, send:object.sendRequest } : object);
+    sites.set(name, name === 'network' ? { object, send:object.sendRequest, native, original:native?.sendRequest } : object);
   }
   function invalidate() {
     invalid = true;
@@ -68,7 +69,11 @@ module.exports = function install(global, createInspector, createRecorder, creat
     ...correlation?.hooks, site:guard(observeSite), invalidate:guard(invalidate),
     begin:guard(xhr => trace?.begin(xhr)),
     callback:guard((xhr,token,original) => trace?.callback(xhr,token,original)),
-    forward:guard((fn,rid) => trace?.forward(fn,rid)),
+    forward:guard((fn,rid,module,method) => {
+      const net = sites.get('network');
+      if (net?.native === module && typeof method === 'function' && method === net.original)
+        return trace?.forward(fn,rid);
+    }),
     complete:guard((xhr,rid) => trace?.complete(xhr,rid)),
   });
 

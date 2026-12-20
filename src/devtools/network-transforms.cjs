@@ -81,13 +81,13 @@ module.exports = function transform({ filename,src,options }, scope) {
       }
     }
     if (site === 'network') {
-      argument = ',RCTNetworking';
+      argument = platform === 'android' ? ',RCTNetworking,NativeNetworkingAndroid' : ',RCTNetworking';
       if (platform === 'android') {
         // Keep the receiver, method lookup and argument evaluation in source order.
         sub('NativeNetworkingAndroid.sendRequest(',
           'const traceModule = NativeNetworkingAndroid; const traceSend = traceModule.sendRequest; const traceArgs = [');
         sub('    );\n    callback(requestId);','    ];\n    const forward = ' + trace +
-          '?.forward(callback,requestId);\n    if (!forward || !forward(...traceArgs)) Reflect.apply(traceSend,traceModule,traceArgs);' +
+          '?.forward(callback,requestId,traceModule,traceSend);\n    if (!forward || !forward(...traceArgs)) Reflect.apply(traceSend,traceModule,traceArgs);' +
           '\n    callback(requestId);');
       }
     }

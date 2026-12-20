@@ -260,6 +260,16 @@ async function execute(q, id, ms) {
     let result;
     try {
       result = await bridge.execute(op, JSON.stringify(ref), armed?.value ?? value ?? '');
+      if (armed) {
+        const data = JSON.parse(result);
+        const keys = ['method','handlerDelivered','changeObserved','nativeConfirmed'];
+        if (!fields(data,keys) || !['native','js'].includes(data.method) ||
+            !keys.slice(1).every(key => ['yes','no','unknown'].includes(data[key]))) fail('BAD_RESPONSE');
+        const { method, changeObserved, nativeConfirmed } = data;
+        const delivered = armed.settle(method === 'native' && nativeConfirmed === 'yes');
+        return { method, handlerDelivered: delivered ? 'yes' : 'unknown', changeObserved, nativeConfirmed,
+          actionId: q.ticket.actionId };
+      }
     } catch (error) {
       armed?.settle(false);
       throw error;
@@ -267,11 +277,6 @@ async function execute(q, id, ms) {
     if (op === 'press' || op === 'fill') {
       if (legacy) return result;
       const { method, handlerDelivered, changeObserved, nativeConfirmed } = JSON.parse(result);
-      if (armed) {
-        const delivered = armed.settle(method === 'native');
-        return { method, handlerDelivered: delivered ? 'yes' : handlerDelivered, changeObserved, nativeConfirmed,
-          actionId: q.ticket.actionId };
-      }
       return { method, handlerDelivered, changeObserved, nativeConfirmed };
     }
     if (!positive(result) || result !== ref.tag) fail('STALE_REF');

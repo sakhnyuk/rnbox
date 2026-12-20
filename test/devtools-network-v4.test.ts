@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { nativeOpen, nativeConfirm, nativeRevoke } from '@rnbox/client/embedded';
+import { helloV4, nativeOpen, nativeConfirm, nativeRevoke } from '@rnbox/client/embedded';
 import { traceFixture } from './emb-contract-trace-fixture.js';
 
 const adapter = createRequire(import.meta.url)('../../src/devtools/network-v4.cjs');
@@ -241,6 +242,7 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
   const url = route.origin + route.path;
   let id = s.f.confirm.rid - 1;
   const callbacks: Function[] = [];
+  const native = { sendRequest() {} };
   class XHR extends EventTarget {
     readyState = 0;
     status = 200;
@@ -255,7 +257,7 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
       const token = hooks.begin(this);
       const cb = hooks.callback(this,token,() => {});
       callbacks.push(cb);
-      if (os === 'android') hooks.forward(cb,id)?.('PATCH',url,id,[],{},'text',false,0,true);
+      if (os === 'android') hooks.forward(cb,id,native,native.sendRequest)?.('PATCH',url,id,[],{},'text',false,0,true);
       cb(id++);
     }
     finish(rid:number) {
@@ -285,7 +287,7 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
   api.observe();
   for (const site of ['setup','hmr','renderer','press','dom','synthetic','refresh','react']) api.trace.site(site);
   api.trace.site('xhr',XHR);
-  api.trace.site('network', { sendRequest() {} });
+  api.trace.site('network', { sendRequest() {} }, native);
   api.connect(bridge,(value:any) => { handlers = value; });
   const command = (q:any) => {
     assert(handlers.wire.valid(q));
@@ -300,7 +302,7 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
     return xhr;
   };
   const read = (rowId = 1) => command({ ...f.get.command,rowId });
-  return { s, f, api, command, send, read, timers, callbacks, handlers, global };
+  return { s, f, api, command, send, read, timers, callbacks, handlers, global, native };
 }
 
 for (const os of ['android','ios'] as const) test('verified terminal updates the original row, '+os, () => {
@@ -320,4 +322,94 @@ for (const os of ['android','ios'] as const) test('verified terminal updates the
   assert.equal(s.calls.filter(Array.isArray).length,os === 'android' ? 1 : 0);
   handlers.network.disconnect();
   assert.equal(timers.size,0);
+});
+
+for (const proof of ['yes','no','unknown','malformed','js']) test('ticketed probe requires exact native evidence, '+proof, async () => {
+  const {f,s,global,api,handlers,read,send} = runtime('ios',['correlation']);
+  const {ticket} = f.press;
+  const target = { __nativeTag:7 };
+  const root = { current:{ child:{ tag:5, memoizedProps:{},stateNode:{ canonical:{ nativeTag:7,publicInstance:target } } } } };
+  global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1,root);
+  const frames: any[] = [];
+  let calls = 0, socket:any;
+  class Socket {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { socket = this; }
+    send(raw:string) {
+      assert(!raw.includes(ticket.nonce));
+      frames.push(JSON.parse(raw));
+    }
+  }
+  const listener = () => {};
+  const h = api.trace;
+  h.pressable(listener);
+  const bridge = Object.assign(s.bridge, f.config.connection, {
+    capabilities:f.hello.capabilities, installationId:f.hello.installationId,
+    execute(op:string,ref:string,value:string) {
+      calls++;
+      assert.equal(op,'press');
+      assert.equal(JSON.parse(ref).tag,7);
+      const native = JSON.parse(value);
+      assert.equal(native.nonce,ticket.nonce);
+      assert(!('actionId' in native));
+      const payload = {};
+      s.receive!(payload,native.nonce);
+      Object.assign(payload,{ target:7,timeStamp:10 });
+      const event = { target,currentTarget:target,nativeEvent:payload };
+      h.ingress('topClick',payload);
+      h.synthetic(payload,event);
+      h.enterListener(event,listener,true);
+      try { h.press(event,() => send(),listener); }
+      finally { h.leaveListener(); h.exit(); }
+      return proof === 'malformed' ? '{' : JSON.stringify({
+        method:proof === 'js' ? 'js' : 'native', nativeConfirmed:proof === 'js' ? 'yes' : proof,
+        handlerDelivered:'unknown', changeObserved:'unknown',
+      });
+    },
+  });
+  const binder = readFileSync('experiments/embedded/devtools.js','utf8');
+  Function('module',binder + '\nreturn module.exports;')({})(handlers);
+  const probe = readFileSync('experiments/embedded/probe.js','utf8');
+  Function('require','globalThis','WebSocket','setTimeout','clearTimeout',probe)(
+    () => ({ NativeModules:{ RNBoxDevToolsBridge:bridge }, Platform:{ OS:'ios' } }),
+    global,Socket,global.setTimeout,global.clearTimeout);
+  assert(!('takePress' in global.__RNBoxEmbeddedHandlers));
+  const raw = async (q:unknown) => {
+    const before = frames.length;
+    await socket.onmessage({ data:JSON.stringify(q) });
+    assert.equal(frames.length,before+1);
+    return frames.at(-1);
+  };
+  const hello = helloV4.parse(await raw({ version:4,serverToken:bridge.serverToken }));
+  assert(hello.networkInspector?.extensions.correlation?.ready);
+  assert((await raw(f.start)).ok);
+  const request = { id:randomUUID(),timeoutMs:1500,command:{ ...f.press,ref:{ ...f.press.ref,tag:7 } } };
+  const reply = await raw(request);
+  assert.equal(calls,1);
+  if (proof === 'malformed') assert(!reply.ok);
+  else {
+    assert.equal(reply.result.actionId,ticket.actionId);
+    assert.equal(reply.result.handlerDelivered, proof === 'yes' ? 'yes' : 'unknown');
+  }
+  const section = read().sections.correlation;
+  assert.equal(section.nodes.some((n:any) => n.actionId === ticket.actionId),proof === 'yes');
+  assert.equal(section.reason,'policy');
+  assert(!section.nodes.some((n:any) => n.kind === 'loadend'));
+  assert(!(await raw(request)).ok);
+  assert.equal(calls,1);
+  assert(!s.calls.some(q => ['open','confirm','drain'].includes(q.op)));
+  handlers.network.disconnect();
+});
+
+test('A2 refuses a replacement Android send method', () => {
+  const {f,s,native,command,send,read,handlers} = runtime('android');
+  send();
+  command(f.start.command);
+  native.sendRequest = () => {};
+  const xhr = send();
+  xhr.finish(s.f.confirm.rid);
+  assert(!s.calls.some(Array.isArray));
+  assert.equal(read().sections.transport.state,'denied');
+  handlers.network.disconnect();
 });
