@@ -239,6 +239,42 @@ try {
   assert.deepEqual(records.map(r => r.section.state), ['ready', 'ready', 'denied']);
   assert.deepEqual(records.map(r => r.attempt), [1, 2, 3]);
   assert.ok(records[0].section.transactions[0].metrics.some(m => m.counter === 'responseBodyEnd' && m.bytes === 12));
+  // Load the real press helper in a fresh JVM, substituting the view and
+  // ticket predicate. An invalid ticket must never become an ordinary click.
+  files.length = 0;
+  rmSync(join(dir, ...namespace.split('.'), 'RNBoxPress.class'));
+  rmSync(join(dir, ...namespace.split('.'), 'RNBoxPress.java'));
+  add('android.view', 'View', `public class View {
+    public int calls;
+    public boolean callOnClick() { calls++; return true; }
+  }`);
+  add('com.facebook.react.views.view', 'ReactViewGroup', 'public class ReactViewGroup extends android.view.View {}');
+  add(namespace, 'RNBoxV4', `public class RNBoxV4 {
+    public static class Check {
+      boolean active;
+      public boolean valid(){return active;}
+    }
+  }`);
+  add(namespace, 'ClickFixture', `
+    import com.facebook.react.views.view.ReactViewGroup;
+    public class ClickFixture {
+      public static void main(String[] args) {
+        var view = new ReactViewGroup();
+        var ticket = new RNBoxV4.Check();
+        RNBoxPress.listener = ClickFixture.class;
+        RNBoxPress.press(view, null);
+        RNBoxPress.press(view, ticket);
+        assert view.calls == 0 : "unauthorized clicks: " + view.calls;
+        ticket.active = true;
+        int result = RNBoxPress.press(view, ticket);
+        assert view.calls == 1 && result == 1;
+        ticket.active = false;
+        RNBoxPress.press(view, ticket);
+        assert view.calls == 1;
+      }
+    }`);
+  execFileSync('javac', ['-proc:none', '-cp', cp, '-d', dir, ...files], { stdio: 'inherit' });
+  execFileSync('java', ['-ea', '-cp', cp, namespace + '.ClickFixture'], { stdio: 'inherit' });
   console.log('Android native controls passed');
 } finally {
   rmSync(dir, { recursive: true, force: true });
