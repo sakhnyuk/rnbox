@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError, installation, type Installation } from '@rnbox/client';
-import { installationV3, type InspectorOwner } from '@rnbox/client/embedded';
+import { bridgeVersion, installationV3, type InspectorOwner } from '@rnbox/client/embedded';
 import { connection } from '@rnbox/client/protocol';
 import { address, type Address } from '../commands.js';
 
@@ -255,4 +255,8 @@ export function choose(home: string, root: string, options: ConnectOptions, targ
         bound.networkProfile === fingerprint(target.item))),
     testData: permitted && options.testData !== false && (contextId === undefined || bound?.testData === true),
   };
+}
+
+export function installationDirectory(home: string, item: Installation) {
+  return join(home, 'embedded', bridgeVersion(item.policy) === 4 ? 'installations-v4' : 'installations');
 }

@@ -172,7 +172,7 @@ export function networkTarget(overrides: Partial<NetworkInspector> = {}):
           return { ...row, sections: { [options.section]: { body } } };
         }
         const sections = options.include
-          ? Object.fromEntries(options.include.map(key => [key, result.sections[key]]))
+          ? Object.fromEntries(options.include.map(key => [key, key in result.sections ? Reflect.get(result.sections, key) : undefined]))
           : preview.sections;
         return { ...row, sections };
       },

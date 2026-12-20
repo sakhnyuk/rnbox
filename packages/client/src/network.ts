@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { source } from './devtools.js';
 import { headerName, httpMethod, jsonPointer, networkLimits as limits, policyName, queryName, safeNetworkUrl } from './network-policy.js';
 
-export { networkLimits, networkPolicy, networkRoute, networkResponseRoute, jsonPointer, type NetworkPolicy } from './network-policy.js';
+import { extensions, extension, extensionReadiness, correlation, transport } from './network-trace.js';
+export * from './network-trace.js';
+export { networkLimits, networkPolicy, networkPolicyV4, networkRoute, networkResponseRoute, jsonPointer, type NetworkPolicy } from './network-policy.js';
 
 const count = z.int().nonnegative();
 const ms = z.number().nonnegative();
@@ -12,7 +14,8 @@ const include = z.array(fields).min(1).max(5).refine(values => new Set(values).s
 export const networkReadiness = z.strictObject({
   policy: policyName, fields: include,
 });
-export type NetworkStatus = z.infer<typeof networkReadiness> & { limits: typeof limits };
+export const networkReadinessV4 = networkReadiness.extend({ extensions: extensionReadiness });
+export type NetworkStatus = z.infer<typeof networkReadiness> & { extensions?: z.infer<typeof extensionReadiness> } & { limits: typeof limits };
 export const networkStart = z.strictObject({
   capture: z.literal('details'), policy: policyName,
   durationMs: z.int().min(1).max(limits.maxDurationMs).optional(),
@@ -25,6 +28,14 @@ export const networkFilters = z.strictObject({
 export const networkSelection = z.union([
   z.strictObject({ include: include.optional() }),
   z.strictObject({ section: z.enum(['request', 'response']), select: jsonPointer }),
+]);
+
+export const networkStartV4 = networkStart.extend({ extensions: extensions.optional() });
+export const networkFiltersV4 = networkFilters.extend({ actionId: z.uuid().optional() });
+export const networkSelectionV4 = z.union([
+  z.strictObject({ include: z.array(z.union([fields, extension])).min(1).max(7)
+    .refine(v => new Set(v).size === v.length).optional() }),
+  networkSelection.options[1],
 ]);
 
 const text = z.string().max(limits.stringBytes).refine(v => Buffer.byteLength(v) <= limits.stringBytes);
@@ -65,8 +76,11 @@ export const networkSections = z.strictObject({
   timing: z.strictObject({ sendMs: ms, loadendMs: ms.optional() })
     .refine(t => t.loadendMs === undefined || t.loadendMs >= t.sendMs).optional(),
 });
+export const networkSectionsV4 = networkSections.extend({
+  correlation: correlation.optional(), transport: transport.optional(),
+});
 export type NetworkSummary = z.infer<typeof summary> & { ref: string };
-export type NetworkDetails = NetworkSummary & { sections: z.infer<typeof networkSections> };
+export type NetworkDetails = NetworkSummary & { sections: z.infer<typeof networkSectionsV4> };
 export type NetworkLoss = { lost: number; evicted: number; dropped: number };
 export type NetworkPage = NetworkLoss & { rows: NetworkSummary[]; cursor: string; hasMore: boolean };
 export type NetworkChange = NetworkLoss & { row: NetworkSummary; cursor: string };
@@ -74,10 +88,10 @@ export type NetworkWaterfall = NetworkLoss & {
   rows: (NetworkSummary & { offsetMs: number; overlaps: string[] })[];
 };
 type Read = { timeoutMs?: number; signal?: AbortSignal };
-export type NetworkFilters = z.infer<typeof networkFilters>;
+export type NetworkFilters = z.infer<typeof networkFiltersV4>;
 export type NetworkRead = NetworkFilters & Read & { since?: string };
-export type NetworkGet = z.infer<typeof networkSelection> & Read;
-export type NetworkStart = z.infer<typeof networkStart> & Read;
+export type NetworkGet = z.infer<typeof networkSelectionV4> & Read;
+export type NetworkStart = z.infer<typeof networkStartV4> & Read;
 export interface NetworkInspector {
   start(options: NetworkStart): Promise<{ id: string; cursor: string }>;
   list(options?: NetworkRead & { limit?: number }): Promise<NetworkPage>;
