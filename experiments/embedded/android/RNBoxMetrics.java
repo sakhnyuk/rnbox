@@ -24,11 +24,13 @@ final class RNBoxMetrics {
   private final long start = System.nanoTime();
   private WeakReference<Call> expected;
   private boolean verified, denied, terminal, dropped, cancelled;
+  private volatile boolean terminalReturned;
   private long until = Long.MAX_VALUE;
   private int count;
   private String cache = "unknown";
   private final List<Part> connections = new ArrayList<>();
   private final List<Part> exchanges = new ArrayList<>();
+  private Proof proof = new Proof();
 
   RNBoxMetrics(RNBoxNetwork.Permit permit) { this.permit = permit; }
 
@@ -44,6 +46,7 @@ final class RNBoxMetrics {
   }
 
   synchronized void clear() {
+    proof = null;
     connections.clear();
     exchanges.clear();
     expected = null;
@@ -53,9 +56,84 @@ final class RNBoxMetrics {
   synchronized boolean expired() { return SystemClock.elapsedRealtime() >= until; }
 
   private void deny() {
+    proof = null;
     denied = true;
     connections.clear();
     exchanges.clear();
+  }
+
+  // RNBoxNetwork is scoped to one module and clears its witness on every
+  // scope change. No Call, endpoint or connection identifier crosses drains.
+  static final class Witness extends WeakReference<Connection> {
+    final long rule, deadline;
+    final String method;
+    final Protocol protocol;
+
+    Witness(Connection connection, RNBoxNetwork.Permit permit, String method, Protocol protocol) {
+      super(connection);
+      rule = (Long) permit.fields.get("routeIndex");
+      deadline = permit.deadline;
+      this.method = method;
+      this.protocol = protocol;
+    }
+
+    boolean live() { return SystemClock.elapsedRealtime() < deadline && get() != null; }
+  }
+
+  // Recognize a single successful exchange. Unexpected callbacks invalidate
+  // reuse evidence only. The ordinary phase projection remains independent.
+  private static final class Proof {
+    String last = "", method;
+    Protocol protocol;
+    WeakReference<Connection> acquired;
+    boolean matched, body;
+
+    boolean accept(String name, Request request, Response response, Connection link, Witness prior) {
+      String from = last;
+      last = name;
+      boolean beforeSetup = from.equals("callStart") || from.equals("cacheMiss");
+      switch (name) {
+        case "callStart": return from.isEmpty();
+        case "cacheMiss": return from.equals("callStart");
+        case "proxySelectStart": return beforeSetup;
+        case "proxySelectEnd": return from.equals("proxySelectStart");
+        case "dnsStart": return beforeSetup || from.equals("proxySelectEnd");
+        case "dnsEnd": return from.equals("dnsStart");
+        case "connectStart": return beforeSetup || from.equals("proxySelectEnd") || from.equals("dnsEnd");
+        case "secureConnectStart": return from.equals("connectStart");
+        case "secureConnectEnd": return from.equals("secureConnectStart");
+        case "connectEnd": return from.equals("connectStart") || from.equals("secureConnectEnd");
+        case "connectionAcquired":
+          if (link == null || !(beforeSetup || from.equals("connectEnd"))) return false;
+          acquired = new WeakReference<>(link);
+          matched = beforeSetup && prior != null && prior.live() && link == prior.get();
+          return true;
+        case "requestHeadersStart": return from.equals("connectionAcquired");
+        case "requestHeadersEnd":
+          method = request.method();
+          body = request.body() != null;
+          return from.equals("requestHeadersStart");
+        case "requestBodyStart": return body && from.equals("requestHeadersEnd");
+        case "requestBodyEnd": return from.equals("requestBodyStart");
+        case "responseHeadersStart": return from.equals(body ? "requestBodyEnd" : "requestHeadersEnd");
+        case "responseHeadersEnd":
+          protocol = response.protocol();
+          return from.equals("responseHeadersStart") && response.isSuccessful() &&
+              (protocol == Protocol.HTTP_1_1 || protocol == Protocol.HTTP_2);
+        case "responseBodyStart": return from.equals("responseHeadersEnd");
+        case "responseBodyEnd": return from.equals("responseBodyStart");
+        case "connectionReleased":
+          return from.equals("responseBodyEnd") && link != null && link == acquired.get();
+        case "callEnd": return from.equals("connectionReleased");
+        default: return false;
+      }
+    }
+  }
+
+  synchronized Witness witness() {
+    if (proof == null || !proof.last.equals("callEnd") || !permit.live() || expired()) return null;
+    Connection link = proof.acquired.get();
+    return link == null ? null : new Witness(link, permit, proof.method, proof.protocol);
   }
 
   private static class Part {
@@ -133,10 +211,13 @@ final class RNBoxMetrics {
 
   // A follow-up may fail before requestHeadersEnd. Invalidate at the
   // preceding response, including cache hits, before another lookup starts.
-  private synchronized void record(Call call, String name, Request request, Response response, long bytes) {
-    if (!verified || expected.get() != call || !permit.live() || terminal) return;
+  private synchronized void record(Call call, String name, Request request, Response response, long bytes, Connection link) {
+    if (terminal) { proof = null; return; }
+    if (!verified || expected.get() != call || !permit.live()) return;
+    if (proof != null && !proof.accept(name, request, response, link, permit.prior)) proof = null;
     if (name.equals("callEnd") || name.equals("callFailed")) {
       terminal = true;
+      terminalReturned = name.equals("callFailed");
       until = Math.min(permit.deadline, SystemClock.elapsedRealtime() + 3000);
       expected = null;
       if (!exchanges.isEmpty() && last(exchanges).outcome.equals("unknown"))
@@ -213,7 +294,7 @@ final class RNBoxMetrics {
   }
 
   synchronized JSONObject result() throws JSONException {
-    if (!verified || !terminal || expired() || !permit.live()) return null;
+    if (!verified || !terminal || !terminalReturned || expired() || !permit.live()) return null;
     JSONObject section = new JSONObject().put("dropped", 0);
     if (denied) return section.put("state", "denied").put("reason", "policy");
     if (cancelled) return section.put("state", "interrupted").put("reason", "cancelled");
@@ -232,6 +313,12 @@ final class RNBoxMetrics {
     }
     if (marks == 0) return section.put("state", "unavailable").put("reason", "notObserved");
     if (marks > 64) return section.put("state", "partial").put("reason", "dropped").put("dropped", 1);
+    Witness prior = permit.prior;
+    if (proof != null && proof.matched && prior != null && prior.live() && prior.rule == (Long) permit.fields.get("routeIndex")
+        && prior.method.equals(proof.method) && prior.protocol == proof.protocol) {
+      Connection link = proof.acquired.get();
+      if (link != null && link == prior.get()) transactions.getJSONObject(0).put("reuse", "reused");
+    }
     return section.put("state", "ready").put("connections", attempts).put("transactions", transactions);
   }
 
@@ -245,7 +332,11 @@ final class RNBoxMetrics {
     }
 
     private void event(Call call, String name, Request request, Response response, long bytes) {
-      try { observation.record(call, name, request, response, bytes); }
+      event(call, name, request, response, bytes, null);
+    }
+
+    private void event(Call call, String name, Request request, Response response, long bytes, Connection link) {
+      try { observation.record(call, name, request, response, bytes, link); }
       catch (RuntimeException | LinkageError ignored) { observation.clear(); }
     }
 
@@ -300,12 +391,12 @@ final class RNBoxMetrics {
     }
 
     @Override public void connectionAcquired(Call call, Connection value1) {
-      event(call, "connectionAcquired", null, null, -1);
+      event(call, "connectionAcquired", null, null, -1, value1);
       previous.connectionAcquired(call, value1);
     }
 
     @Override public void connectionReleased(Call call, Connection value1) {
-      event(call, "connectionReleased", null, null, -1);
+      event(call, "connectionReleased", null, null, -1, value1);
       previous.connectionReleased(call, value1);
     }
 
@@ -362,6 +453,8 @@ final class RNBoxMetrics {
     @Override public void callEnd(Call call) {
       event(call, "callEnd", null, null, -1);
       previous.callEnd(call);
+      // Start the settlement clock at entry, but never publish a throwing callback.
+      observation.terminalReturned = true;
     }
 
     @Override public void callFailed(Call call, IOException value1) {

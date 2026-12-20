@@ -21,6 +21,7 @@ public final class RNBoxNetwork {
   private final ReactApplicationContext context;
   private final List<?> routes;
   private final Map<Long, Permit> pending = new LinkedHashMap<>();
+  private RNBoxMetrics.Witness previous;
   private volatile NetworkingModule original;
   private long last;
 
@@ -85,6 +86,8 @@ public final class RNBoxNetwork {
     final Route route;
     final long deadline;
     volatile boolean revoked;
+    boolean overlapping;
+    volatile RNBoxMetrics.Witness prior;
     boolean entered, used, sealed;
     long rid = -1;
     int assigned;
@@ -105,6 +108,7 @@ public final class RNBoxNetwork {
 
     void discard() {
       revoked = true;
+      prior = null;
       if (metrics != null) metrics.clear();
       metrics = null;
     }
@@ -127,6 +131,18 @@ public final class RNBoxNetwork {
     if (!p.live() || !context.getNativeModulesMessageQueueThread().runOnQueue(() -> {
       synchronized (this) { p.entered = p.live(); }
     })) return false;
+    // Only adjacent, non-overlapping permits can establish reuse. The
+    // previous drain is consumed even when this dispatch later fails.
+    if (pending.isEmpty()) {
+      p.prior = previous;
+    } else {
+      p.overlapping = true;
+      for (Permit other : pending.values()) {
+        other.overlapping = true;
+        other.prior = null;
+      }
+    }
+    previous = null;
     pending.put(attempt, p);
     return true;
   }
@@ -155,12 +171,14 @@ public final class RNBoxNetwork {
   }
 
   synchronized void clear() {
+    previous = null;
     for (Permit p : pending.values()) p.discard();
     pending.clear();
     last = 0;
   }
 
   synchronized void sweep() {
+    if (previous != null && !previous.live()) previous = null;
     Iterator<Permit> it = pending.values().iterator();
     while (it.hasNext()) {
       Permit p = it.next();
@@ -174,6 +192,7 @@ public final class RNBoxNetwork {
   synchronized String drain() throws Exception {
     sweep();
     JSONArray output = new JSONArray();
+    RNBoxMetrics.Witness candidate = null;
     Iterator<Permit> it = pending.values().iterator();
     while (it.hasNext()) {
       Permit p = it.next();
@@ -185,11 +204,16 @@ public final class RNBoxNetwork {
       value.put("rid", p.rid).put("section", section);
       // 32 fixed slots, including the outer envelope. Only ASCII enums,
       // numbers and canonical UUIDs are emitted.
-      if (p.live() && !p.metrics.expired() && value.toString().length() <= 8190) output.put(value);
+      if (p.live() && !p.metrics.expired() && value.toString().length() <= 8190) {
+        output.put(value);
+        if (!p.overlapping && "ready".equals(section.getString("state"))) candidate = p.metrics.witness();
+      }
       p.discard();
       it.remove();
     }
-    return output.toString();
+    String batch = output.toString();
+    if (batch != null && candidate != null) previous = candidate;
+    return batch;
   }
 
   private static final class Frame {
