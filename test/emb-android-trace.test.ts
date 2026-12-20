@@ -61,3 +61,10 @@ test('Android v4 refuses unknown Gradle ownership and conflicting native sources
   file('android/app/src/debug/rnbox/RNBoxPress.cpp', 'existing');
   await assert.rejects(nativeChanges(input), /INVALID_ANDROID_INPUT/);
 });
+
+test('Android checks version drift only when executing the Debug task', async t => {
+  const { input } = await setup(t, ['correlation']);
+  const build = (await nativeChanges(input)).find(c => c.path.endsWith('build.gradle'))!.after;
+  assert.match(build, /@TaskAction void validateAndBuild\(\) \{\s+if \(!compatible.get\(\)\)/);
+  assert.doesNotMatch(build.slice(build.indexOf('onVariants(')), /throw new GradleException/);
+});

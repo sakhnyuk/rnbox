@@ -19,6 +19,7 @@ abstract class RNBoxInputs extends DefaultTask {
     @InputFiles abstract ConfigurableFileCollection getFbjni()
     @InputFiles abstract ConfigurableFileCollection getOkhttp()
     @InputFiles abstract ConfigurableFileCollection getCpp()
+    @Input abstract Property<Boolean> getCompatible()
     @Input abstract Property<String> getCompiler()
     @OutputDirectory abstract DirectoryProperty getLibraries()
     @Inject abstract ExecOperations getCommands()
@@ -39,6 +40,7 @@ abstract class RNBoxInputs extends DefaultTask {
     }
 
     @TaskAction void validateAndBuild() {
+        if (!compatible.get()) throw new GradleException('Unsupported RNBox Android toolchain')
         def rn = pinned(react, '289c6d0be88b06a27bff4076a2ce810a15bbb04a53cf5504a6832c796596f023')
         // NETWORK_PIN
         filesApi.delete { delete(libraries) }
@@ -78,13 +80,13 @@ abstract class RNBoxInputs extends DefaultTask {
 
 androidComponents {
     onVariants(selector().withBuildType('debug')) { variant ->
-        if (com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION != '9.2.1' ||
-            gradle.gradleVersion != '9.4.1' || android.ndkVersion != '27.1.12297006')
-            throw new GradleException('Unsupported RNBox Android toolchain')
+        def supported = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION == '9.2.1' &&
+            gradle.gradleVersion == '9.4.1' && android.ndkVersion == '27.1.12297006'
         def aar = rnboxArtifact('com.facebook.react', 'react-android', '0.88.2', 'aar')
         // NETWORK_INPUT
         // PRESS_INPUT
         def verified = tasks.register('rnboxDebugInputs', RNBoxInputs) {
+            compatible.set(supported)
             react.from(aar)
             compiler.convention('')
             // NETWORK_FILES
