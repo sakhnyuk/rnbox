@@ -20,6 +20,7 @@
     "dist/network-client.js", "dist/network-client.d.ts",
     "dist/network-policy.js", "dist/network-policy.d.ts",
     "dist/network-wire.js", "dist/network-wire.d.ts",
+    "dist/network-trace.js", "dist/network-trace.d.ts",
     "dist/network-session.js", "dist/network-session.d.ts",
     "dist/projection.js", "dist/projection.d.ts",
     "dist/protocol.js", "dist/protocol.d.ts",

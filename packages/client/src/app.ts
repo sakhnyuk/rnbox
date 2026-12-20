@@ -46,7 +46,7 @@ export const action = z.strictObject({
   changeObserved: evidence,
   nativeConfirmed: evidence,
 });
-export type AppAction = z.infer<typeof action>;
+export type AppAction = z.infer<typeof action> & { actionId?: string };
 export const ownerChain = owner.extend({
   commitSeq: z.int().nonnegative().optional(),
   omitted: z.int().nonnegative().optional(),
@@ -128,7 +128,7 @@ export type NetworkMode = 'read' | 'clear';
 export type Timeout = { timeoutMs?: number };
 export type AppStatus = {
   /** Negotiated Embedded protocol for opt-in installations, independent of capture permissions. */
-  bridgeVersion?: 3;
+  bridgeVersion?: 3 | 4;
   networkInspector?: NetworkStatus;
   connected: boolean;
   mode: 'embedded' | 'hosted';

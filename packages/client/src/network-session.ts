@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from './app.js';
-import { networkLimits } from './network.js';
-import { inspectorCommand, inspectorResult, inspectorWrite, matchesInspectorResult,
-  type InspectorCommand, type InspectorIntent, type InspectorOwner, type InspectorResult } from './network-wire.js';
-import type { PeerV3 } from './embedded.js';
+import { networkLimits, type NetworkPolicy } from './network.js';
+import { inspectorCommand, inspectorResult, inspectorResultV4, inspectorWrite, matchesInspectorResult,
+  type InspectorCommand, type InspectorIntentV4 as InspectorIntent, type InspectorOwner, type InspectorResultV4 as InspectorResult } from './network-wire.js';
+import type { PeerV3, PeerV4 } from './embedded.js';
+type InspectorPeer = PeerV3 | PeerV4;
 
 type Capture = { captureId: string; generation: number; owner: InspectorOwner; expires: number };
 type Row = Extract<InspectorResult, { action: 'get' }>['row'];
 
-function checkRow(peer: PeerV3, row: Row) {
-  const rule = peer.policy.networkInspector.routes.find(route =>
+function checkRow(peer: InspectorPeer, row: Row) {
+  const profile: NetworkPolicy = peer.policy.networkInspector;
+  const rule = profile.routes.find(route =>
     row.url === route.origin + route.path && route.methods.includes(row.method));
   if (!rule && row.url !== undefined) throw new AppError('BAD_RESPONSE');
   for (const side of ['request', 'response'] as const) {
@@ -22,23 +24,28 @@ function checkRow(peer: PeerV3, row: Row) {
   return rule;
 }
 
-export function checkIntent(peer: PeerV3, intent: InspectorIntent) {
+export function checkIntent(peer: InspectorPeer, intent: InspectorIntent) {
   const ready = peer.networkInspector;
   if (!ready) throw new AppError('UNSUPPORTED');
   const q = intent.query;
   if (q.action === 'start' && q.policy !== ready.policy) throw new AppError('SECURE');
+  const live = peer.version === 4 ? peer.networkInspector?.extensions : undefined;
+  if (q.action === 'start' && q.extensions?.some(name => !live?.[name]?.ready))
+    throw new AppError('UNSUPPORTED');
   if (q.action === 'get') {
     const fields = 'select' in q.selection ? [q.selection.section] : q.selection.include ?? [];
-    if (fields.some(field => !ready.fields.includes(field))) throw new AppError('UNSUPPORTED');
+    if (fields.some(field => field === 'correlation' || field === 'transport'
+        ? !live?.[field]?.ready : !ready.fields.includes(field))) throw new AppError('UNSUPPORTED');
   }
 }
 
 // Apply the installed ceiling at both Node boundaries, independently of the device's projection.
-export function checkedResult(peer: PeerV3, intent: InspectorIntent, input: unknown): InspectorResult {
-  const parsed = inspectorResult.safeParse(input);
+export function checkedResult(peer: InspectorPeer, intent: InspectorIntent, input: unknown): InspectorResult {
+  checkIntent(peer, intent);
+  const parsed = (peer.version === 4 ? inspectorResultV4 : inspectorResult).safeParse(input);
   const bad = () => new AppError('BAD_RESPONSE', inspectorWrite(intent.query) ? 'unknown' : 'rejected');
   if (!parsed.success) throw bad();
-  const r = parsed.data;
+  const r: InspectorResult = parsed.data;
   if (intent.expected && (intent.expected.captureId !== r.captureId ||
       (intent.expected.generation !== undefined && intent.expected.generation !== r.generation))) throw bad();
   const command = { op: 'networkInspector' as const, captureId: r.captureId, generation: r.generation, ...intent.query };
@@ -53,6 +60,37 @@ export function checkedResult(peer: PeerV3, intent: InspectorIntent, input: unkn
           (s.timing.sendMs !== r.row.ms || s.timing.loadendMs !==
             (r.row.durationMs === undefined ? undefined : r.row.ms + r.row.durationMs)))) throw bad();
       return r;
+    }
+    if (peer.version === 4) {
+      const live = peer.networkInspector?.extensions;
+      for (const key of ['transport','correlation'] as const) {
+        const section = s[key];
+        if (!section) continue;
+        if (!rule.extensions?.includes(key) || !live?.[key]?.ready || r.row.request.state === 'denied' ||
+            (r.row.response.state === 'denied' && section.state !== 'denied')) throw bad();
+      }
+      const graph = s.correlation;
+      if (graph && 'nodes' in graph) {
+        const ready = live?.correlation;
+        for (const node of graph.nodes) {
+          if (!ready?.ready || !ready.measures.includes(node.kind === 'action' ? 'press' : node.kind)) throw bad();
+          if (node.kind === 'send' && node.ms !== r.row.ms) throw bad();
+          if (node.kind === 'loadend' && (r.row.durationMs === undefined ||
+              Math.abs(node.ms - (r.row.ms + r.row.durationMs)) > 1e-6)) throw bad();
+        }
+      }
+      const transport = s.transport;
+      if (transport && 'transactions' in transport) {
+        const ready = live?.transport;
+        for (const item of [...transport.connections, ...transport.transactions]) {
+          for (const m of item.metrics) {
+            if (!ready?.ready || ready.sources[0] !== m.source || !ready.measures.includes(m.name)) throw bad();
+            const side = m.name.startsWith('request') ? 'request' : m.name.startsWith('response') &&
+              m.name !== 'response' ? 'response' : undefined;
+            if (side && (!rule[side].pointers.length || ['notRequested','denied'].includes(r.row[side].state))) throw bad();
+          }
+        }
+      }
     }
     const q = intent.query;
     if (q.action === 'get' && 'select' in q.selection &&
@@ -86,7 +124,7 @@ export class NetworkSession {
     c.expires = Date.now() + ms;
     this.timer = setTimeout(() => { if (this.capture === c) this.reset(); }, ms).unref();
   }
-  async run(peer: PeerV3, owner: InspectorOwner, intent: InspectorIntent,
+  async run(peer: InspectorPeer, owner: InspectorOwner, intent: InspectorIntent,
     send: (command: InspectorCommand) => Promise<unknown>) {
     checkIntent(peer, intent);
     const { query, expected } = intent;

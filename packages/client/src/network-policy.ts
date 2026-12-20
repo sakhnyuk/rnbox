@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { extensions } from './network-trace.js';
 
 export const networkLimits = Object.freeze({
   defaultDurationMs: 60_000, maxDurationMs: 300_000, retentionMs: 300_000,
@@ -65,7 +66,10 @@ export const networkPolicy = z.strictObject({
 }).refine(({ routes }) => routes.every((r, i) => !routes.slice(0, i).some(other =>
   r.origin === other.origin && r.methods.some(method => other.methods.includes(method)) && overlap(r.path, other.path))))
   .refine(value => Buffer.byteLength(JSON.stringify(value)) <= 32768);
-export type NetworkPolicy = z.infer<typeof networkPolicy>;
+const routeV4 = route.extend({ extensions: extensions.optional() });
+export const networkPolicyV4 = networkPolicy.safeExtend({ routes: z.array(routeV4).min(1).max(32) })
+  .refine(p => p.routes.some(r => r.extensions !== undefined));
+export type NetworkPolicy = z.infer<typeof networkPolicyV4>;
 
 // Match the original spelling before URL normalization could remove dot segments or credentials.
 // Opening a request and authorizing its response must resolve to the same installed rule.

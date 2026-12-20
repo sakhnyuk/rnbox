@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { networkSectionsV4, networkSelectionV4, networkStartV4, transport } from './network.js';
 import { networkLimits as limits, networkRow, networkSections, networkSelection, networkStart } from './network.js';
 
 const count = z.int().nonnegative();
@@ -66,7 +67,7 @@ export function validInspectorResponse(request: InspectorRequest, value: unknown
 }
 
 // Reuse the same correlation checks after the IPC envelope has already been validated.
-export function matchesInspectorResult(q: InspectorCommand, result: InspectorResult) {
+export function matchesInspectorResult(q: InspectorCommandV4, result: InspectorResultV4) {
   if (result.captureId !== q.captureId || result.generation !== q.generation || result.action !== q.action)
     return false;
   if (result.action === 'list' && q.action === 'list') {
@@ -96,9 +97,9 @@ export function matchesInspectorResult(q: InspectorCommand, result: InspectorRes
     }
     if (sections.query && !selection.include?.includes('request')) return false;
     if (!selection.include)
-      return !sections.headers && !sections.initiator && !sections.timing &&
+      return !sections.transport && !sections.correlation && !sections.headers && !sections.initiator && !sections.timing &&
         !sections.request?.body && !sections.response?.body;
-    for (const key of ['headers', 'initiator', 'timing', 'request', 'response'] as const)
+    for (const key of ['headers', 'initiator', 'timing', 'request', 'response', 'correlation', 'transport'] as const)
       if (sections[key] && !selection.include.includes(key)) return false;
   }
   return true;
@@ -121,6 +122,63 @@ export const inspectorIntent = z.strictObject({
   ]),
 }).refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
 export type InspectorIntent = z.infer<typeof inspectorIntent>;
-export function inspectorWrite(q: InspectorIntent['query']) {
+export function inspectorWrite(q: InspectorIntentV4['query']) {
   return q.action !== 'get' && q.action !== 'list';
+}
+
+// V4 reuses the unchanged row, pagination and mutation acknowledgements.
+export const inspectorCommandV4 = z.discriminatedUnion('action', [
+  networkStartV4.extend({ ...base, action: z.literal('start') }),
+  page.safeExtend(base),
+  z.strictObject({ ...base, action: z.literal('get'), rowId: positive, selection: networkSelectionV4 }),
+  inspectorCommand.options[3], inspectorCommand.options[4],
+]);
+export const inspectorRequestV4 = z.strictObject({
+  id: z.uuid(), timeoutMs: positive.max(120000), command: inspectorCommandV4,
+}).refine(req => Buffer.byteLength(JSON.stringify(req)) <= 16384);
+export const inspectorResultV4 = z.discriminatedUnion('action', [
+  inspectorResult.options[0], pageResult,
+  z.strictObject({ ...scope, action: z.literal('get'), row: networkRow, sections: networkSectionsV4 }),
+  inspectorResult.options[3], inspectorResult.options[4],
+]);
+export const inspectorResponseV4 = z.discriminatedUnion('ok', [
+  z.strictObject({ id: z.uuid(), ok: z.literal(true), result: inspectorResultV4 }), inspectorFailure,
+]);
+export const inspectorIntentV4 = z.strictObject({
+  expected: inspectorIntent.shape.expected,
+  query: z.discriminatedUnion('action', [
+    networkStartV4.extend({ action: z.literal('start') }), page,
+    z.strictObject({ action: z.literal('get'), rowId: positive, selection: networkSelectionV4 }),
+    inspectorIntent.shape.query.options[3], inspectorIntent.shape.query.options[4],
+  ]),
+}).refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
+export type InspectorIntentV4 = z.infer<typeof inspectorIntentV4>;
+export type InspectorCommandV4 = z.infer<typeof inspectorCommandV4>;
+export type InspectorRequestV4 = z.infer<typeof inspectorRequestV4>;
+export type InspectorResultV4 = z.infer<typeof inspectorResultV4>;
+export type InspectorResponseV4 = z.infer<typeof inspectorResponseV4>;
+
+export function validInspectorResponseV4(request: InspectorRequestV4, value: unknown): boolean {
+  const parsed = inspectorResponseV4.safeParse(value);
+  if (!parsed.success || parsed.data.id !== request.id ||
+      Buffer.byteLength(JSON.stringify(parsed.data)) + 1 > limits.responseBytes) return false;
+  const r = parsed.data;
+  return r.ok ? matchesInspectorResult(request.command, r.result)
+    : r.outcome === 'rejected' || inspectorWrite(request.command);
+}
+
+// Private JS/native exchange. Instance and owner identity stay in the authenticated channel.
+const attempt = { ...scope, epoch: z.uuid(), attempt: positive };
+export const nativeOpen = z.strictObject({
+  ...attempt, routeIndex: count.max(31), remainingMs: positive.max(limits.maxDurationMs),
+});
+export const nativeConfirm = z.strictObject({ ...attempt, rid: count });
+export const nativeComplete = nativeConfirm.extend({ section: transport });
+export const nativeRevoke = z.strictObject(attempt);
+export type NativeOpen = z.infer<typeof nativeOpen>;
+export type NativeConfirm = z.infer<typeof nativeConfirm>;
+export type NativeComplete = z.infer<typeof nativeComplete>;
+export function matchesNativeAttempt(open: NativeOpen, confirm: NativeConfirm, result: NativeComplete) {
+  return [confirm,result].every(v => v.captureId === open.captureId && v.generation === open.generation &&
+    v.epoch === open.epoch && v.attempt === open.attempt) && confirm.rid === result.rid;
 }
