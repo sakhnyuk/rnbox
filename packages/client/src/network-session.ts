@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from './app.js';
-import { networkLimits, type NetworkPolicy } from './network.js';
-import { inspectorCommand, inspectorResult, inspectorResultV4, inspectorWrite, matchesInspectorResult,
-  type InspectorCommand, type InspectorIntentV4 as InspectorIntent, type InspectorOwner, type InspectorResultV4 as InspectorResult } from './network-wire.js';
-import type { PeerV3, PeerV4 } from './embedded.js';
+import { networkLimits, directAction, type NetworkExtension, type NetworkPolicy } from './network.js';
+import { inspectorCommand, inspectorCommandV4, inspectorResult, inspectorResultV4, inspectorWrite, matchesInspectorResult,
+  type InspectorCommandV4 as InspectorCommand, type InspectorIntentV4 as InspectorIntent, type InspectorOwner, type InspectorResultV4 as InspectorResult } from './network-wire.js';
+import type { ActionTicket, PeerV3, PeerV4 } from './embedded.js';
 type InspectorPeer = PeerV3 | PeerV4;
 
-type Capture = { captureId: string; generation: number; owner: InspectorOwner; expires: number };
+type Capture = { captureId: string; generation: number; owner: InspectorOwner; expires: number;
+  until: number; active: boolean; extensions: NetworkExtension[]; actions: Set<string> };
 type Row = Extract<InspectorResult, { action: 'get' }>['row'];
 
 function checkRow(peer: InspectorPeer, row: Row) {
@@ -30,6 +31,8 @@ export function checkIntent(peer: InspectorPeer, intent: InspectorIntent) {
   const q = intent.query;
   if (q.action === 'start' && q.policy !== ready.policy) throw new AppError('SECURE');
   const live = peer.version === 4 ? peer.networkInspector?.extensions : undefined;
+  if (intent.requireCorrelation && (!live?.correlation?.ready || !live.correlation.measures.includes('press')))
+    throw new AppError('UNSUPPORTED');
   if (q.action === 'start' && q.extensions?.some(name => !live?.[name]?.ready))
     throw new AppError('UNSUPPORTED');
   if (q.action === 'get') {
@@ -126,6 +129,24 @@ export class NetworkSession {
     c.expires = Date.now() + ms;
     this.timer = setTimeout(() => { if (this.capture === c) this.reset(); }, ms).unref();
   }
+  ticket(peer: PeerV4, owner: InspectorOwner, ms: number): ActionTicket | undefined {
+    const c = this.capture;
+    const live = peer.networkInspector?.extensions.correlation;
+    if (!c?.active || owner.kind !== c.owner.kind || owner.id !== c.owner.id ||
+        !c.extensions.includes('correlation') || !live?.ready || !live.measures.includes('press') ||
+        c.actions.size >= networkLimits.changes) return;
+    const remainingMs = Math.min(ms, c.until - Date.now());
+    if (remainingMs < 1) return;
+    return { captureId: c.captureId, generation: c.generation, actionId: randomUUID(), nonce: randomUUID(), remainingMs };
+  }
+
+  confirm(ticket: ActionTicket, nativeConfirmed: string) {
+    const c = this.capture;
+    if (!c?.active || c.captureId !== ticket.captureId || c.generation !== ticket.generation || c.until <= Date.now())
+      throw new AppError('EXPIRED', 'unknown');
+    if (nativeConfirmed === 'yes') c.actions.add(ticket.actionId);
+  }
+
   async run(peer: InspectorPeer, owner: InspectorOwner, intent: InspectorIntent,
     send: (command: InspectorCommand) => Promise<unknown>) {
     checkIntent(peer, intent);
@@ -134,7 +155,9 @@ export class NetworkSession {
     const stale = query.action === 'list' ? 'STALE_CURSOR' : 'STALE_REF';
     if (query.action === 'start') {
       if (this.capture) throw new AppError('SESSION_BUSY');
-      this.capture = { captureId: randomUUID(), generation: ++this.generation, owner, expires: 0 };
+      const until = Date.now() + (query.durationMs ?? networkLimits.defaultDurationMs);
+      this.capture = { captureId: randomUUID(), generation: ++this.generation, owner, expires: 0,
+        until, active: false, extensions: query.extensions ?? [], actions: new Set() };
       this.expire(this.capture, (query.durationMs ?? networkLimits.defaultDurationMs) + networkLimits.retentionMs);
     }
     const c = this.capture;
@@ -142,12 +165,23 @@ export class NetworkSession {
     if (c.owner.kind !== owner.kind || c.owner.id !== owner.id) throw new AppError('SESSION_BUSY');
     if (expected && (c.captureId !== expected.captureId ||
         (expected.generation !== undefined && expected.generation !== c.generation))) throw new AppError(stale);
+    if (intent.requireCorrelation && !c.extensions.includes('correlation')) throw new AppError('SECURE');
+    if (query.action === 'get' && 'include' in query.selection &&
+        query.selection.include?.some(f => (f === 'correlation' || f === 'transport') && !c.extensions.includes(f)))
+      throw new AppError('SECURE');
+    if (query.action === 'stop' || query.action === 'clear') c.active = false;
     const scope = { captureId: c.captureId, generation: c.generation };
     try {
-      const command = inspectorCommand.parse({ op: 'networkInspector', ...scope, ...query });
+      const command = (peer.version === 4 ? inspectorCommandV4 : inspectorCommand).parse({ op: 'networkInspector', ...scope, ...query });
       const result = checkedResult(peer, { query, expected: scope }, await send(command));
       if (this.capture !== c || c.expires <= Date.now())
         throw new AppError('EXPIRED', inspectorWrite(query) ? 'unknown' : 'rejected');
+      if (result.action === 'start') c.active = true;
+      if (result.action === 'list' && !result.active) c.active = false;
+      if (result.action === 'get') {
+        const id = directAction(result.sections.correlation);
+        if (id && !c.actions.has(id)) throw new AppError('BAD_RESPONSE');
+      }
       if (query.action === 'stop') this.expire(c, Math.min(c.expires - Date.now(), networkLimits.retentionMs));
       if (query.action === 'clear') this.reset();
       return result;

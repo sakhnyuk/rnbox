@@ -12,10 +12,8 @@ async function serve(input: unknown) {
     const existing = await owner(path, installation);
     if (existing) return { processId: existing, started: false };
     const connection = readConnection(address.installationId, home);
-    const v3 = 'networkInspector' in installation.policy;
-    const channel = await listenEmbedded(v3
-      ? wire.configV3.parse({ version: 3, installation, connection })
-      : { version: 2, installation, connection });
+    const version = wire.bridgeVersion(installation.policy);
+    const channel = await listenEmbedded(wire.listenerConfig.parse({ version, installation, connection }));
     const processId = randomUUID();
     const idle = new Set<Socket>();
     let stopping: Promise<void> | undefined;
@@ -29,7 +27,7 @@ async function serve(input: unknown) {
       })();
     }
 
-    async function dispatch(q: wire.IpcRequest, signal: AbortSignal): Promise<wire.Response | wire.InspectorResponse> {
+    async function dispatch(q: wire.AnyIpcRequest, signal: AbortSignal): Promise<wire.Response | wire.InspectorResponseV4> {
       const { id } = q;
       let sentWrite = false;
       function remaining() {
@@ -39,6 +37,7 @@ async function serve(input: unknown) {
         return ms;
       }
       try {
+        if ((q.version === 4) !== (version === 4)) throw new AppError('UNSUPPORTED');
         if (stopping) throw new AppError('CLOSED');
         if (q.installationId !== address.installationId || q.platform !== address.platform)
           throw new AppError('STALE_TARGET');
@@ -54,13 +53,13 @@ async function serve(input: unknown) {
             if (e instanceof AppError && e.code === 'DISCONNECTED') return null;
             throw e;
           });
-          return { id, ok: true, result: { ...address, processId, peer, ...(v3 && { bridgeVersion: 3 }) } };
+          return { id, ok: true, result: { ...address, processId, peer, ...(version !== 2 && { bridgeVersion: version }) } };
         }
         const peer = await channel.status(ms);
         if (q.connectionId !== peer.connectionId || q.runtime !== peer.runtime)
           throw new AppError('DISCONNECTED');
         if (q.op === 'inspector') {
-          if (!channel.inspector || peer.version !== 3) throw new AppError('UNSUPPORTED');
+          if (!channel.inspector || peer.version === 2) throw new AppError('UNSUPPORTED');
           const authorize = async () => {
             try { authorizeInspector(home, installation, q.owner); }
             catch (error) {
@@ -77,9 +76,21 @@ async function serve(input: unknown) {
           if (Date.now() >= q.deadline) throw new AppError('TIMEOUT', sentWrite ? 'unknown' : 'rejected');
           return { id, ok: true, result };
         }
-        const budget = remaining();
-        sentWrite = wire.isWrite(q.command);
-        const result = await channel.call(peer, q.command, budget);
+        const principal = q.version === 4 ? q.owner : undefined;
+        function authorizeAction() {
+          if (!principal) return;
+          try { authorizeInspector(home, installation, principal); }
+          catch (e) {
+            if (e instanceof AppError && e.code === 'STALE_TARGET') void shutdown();
+            throw new AppError('SECURE', sentWrite ? 'unknown' : 'rejected');
+          }
+        }
+        const result = await channel.call(peer, q.command, remaining(), principal, () => {
+          authorizeAction();
+          remaining();
+          sentWrite = wire.isWrite(q.command);
+        });
+        authorizeAction();
         if (Date.now() >= q.deadline) throw new AppError('TIMEOUT', sentWrite ? 'unknown' : 'rejected');
         return { id, ok: true, result };
       } catch (e) {
@@ -100,7 +111,8 @@ async function serve(input: unknown) {
       frame(socket, data => {
         idle.delete(socket);
         clearTimeout(timer);
-        const parsed = wire.ipcRequest.safeParse(data);
+        const parsed = (data && typeof data === 'object' && 'version' in data && data.version === 4
+          ? wire.ipcRequestV4 : wire.ipcRequest).safeParse(data);
         if (!parsed.success) return socket.destroy();
         const q = parsed.data;
         const abort = new AbortController();

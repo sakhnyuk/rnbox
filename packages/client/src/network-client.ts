@@ -2,11 +2,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { AppError, type AppIdentity } from './app.js';
 import {
-  networkFilters, networkLimits, networkSelection, networkStart,
+  directAction, networkFiltersV4 as networkFilters, networkLimits, networkSelectionV4 as networkSelection,
+  networkStartV4 as networkStart,
   type NetworkChange, type NetworkFilters, type NetworkInspector,
   type NetworkRead, type NetworkSummary,
 } from './network.js';
-import type { InspectorIntent, InspectorResult } from './network-wire.js';
+import type { InspectorIntentV4 as InspectorIntent, InspectorResultV4 as InspectorResult } from './network-wire.js';
 
 type Read = { timeoutMs?: number | undefined; signal?: AbortSignal | undefined };
 type Run = (intent: InspectorIntent, left: () => number, signal: AbortSignal | undefined,
@@ -60,7 +61,7 @@ function match(row: Row, q: NetworkFilters) {
 export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
   // Pin a client's subsequent writes even if another process sharing the context starts a new capture.
   let active: Scope | undefined;
-  function operation(options: Read) {
+  function operation(options: Read & { actionId?: string | undefined }) {
     const signal = options.signal ? AbortSignal.any([closed, options.signal]) : closed;
     const deadline = performance.now() + (options.timeoutMs ?? 10000);
     let target: AppIdentity | undefined;
@@ -75,7 +76,8 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
       query: InspectorIntent['query'] & { action: A }, expected?: InspectorIntent['expected'],
     ) {
       left();
-      const result = await run({ query, expected }, left, signal, s => {
+      const result = await run({ query, expected,
+        ...(options.actionId && query.action === 'list' && { requireCorrelation: true as const }) }, left, signal, s => {
         if (target && (target.connectionId !== s.connectionId || target.runtime !== s.runtime ||
             target.targetId !== s.targetId)) throw new AppError('STALE_TARGET');
         target = s;
@@ -90,12 +92,29 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
       catch { left(); }
       left();
     }
-    return { call, pause, left };
+    async function matching(row: Row, page: Page, q: NetworkFilters): Promise<Row | undefined> {
+      if (!q.actionId) return match(row, q) ? row : undefined;
+      if (!row.url || row.request.state === 'denied') return;
+      try {
+        const result = await call({ action: 'get', rowId: row.id, selection: { include: ['correlation'] } }, identity(page));
+        const current = result.row;
+        if (current.id !== row.id || current.startSeq !== row.startSeq || current.ms !== row.ms ||
+            current.url !== row.url || current.method !== row.method || current.seq < row.seq)
+          throw new AppError('BAD_RESPONSE');
+        // A later confirmation is a distinct change. Never attribute it to an older event.
+        if (page.mode === 'changes' && row.seq !== current.seq) return;
+        if (directAction(result.sections.correlation) === q.actionId && match(current, q)) return current;
+      } catch (e) {
+        if (e instanceof AppError && (e.code === 'EVICTED' || e.code === 'NOT_FOUND')) throw new AppError('EVENTS_LOST');
+        throw e;
+      }
+    }
+    return { call, pause, left, matching };
   }
 
   async function list(options: NetworkRead & { limit?: number } = {}) {
     const q = parse(listing, options);
-    const { call } = operation(q);
+    const { call, matching } = operation(q);
     const since = q.since === undefined ? undefined : decode(cursor, q.since, 'STALE_CURSOR');
     let after = since?.after ?? 0;
     let through = since?.through;
@@ -112,7 +131,8 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
       for (const row of page.rows) {
         if (seen.has(row.id) || seen.size >= networkLimits.rows) throw new AppError('BAD_RESPONSE');
         seen.add(row.id);
-        if (match(row, q)) rows.push(summary(page, row));
+        const selected = await matching(row, page, q);
+        if (selected) rows.push(summary(page, selected));
       }
       after = page.next;
       through = page.through;
@@ -126,7 +146,7 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
 
   async function* changes(options: NetworkRead, wait: boolean): AsyncGenerator<NetworkChange> {
     const q = parse(reads, options);
-    const { call, pause, left } = operation(q);
+    const { call, pause, left, matching } = operation(q);
     const since = q.since === undefined ? undefined : decode(cursor, q.since, 'STALE_CURSOR');
     const start = since ?? await call({ action: 'list', mode: 'head', after: 0, limit: 1 });
     const expected = identity(start);
@@ -138,8 +158,12 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
     for (;;) {
       const page = await call({ action: 'list', mode: 'changes', after, through, limit }, expected);
       if (page.lost || page.dropped > start.dropped) throw new AppError('EVENTS_LOST');
-      const row = page.rows.find(r =>
-        (!wait || (r.startSeq > boundary && (q.pending || r.state !== 'pending'))) && match(r, q));
+      let row: Row | undefined;
+      for (const candidate of page.rows) {
+        if (wait && (candidate.startSeq <= boundary || (!q.pending && candidate.state === 'pending'))) continue;
+        row = await matching(candidate, page, q);
+        if (row) break;
+      }
       // Scan rejected runs in batches. After yielding a match, re-read any tail
       // in the same window, rechecking the owner and capture even across processes.
       limit = wait || (!row && page.hasMore) ? networkLimits.pageSize : 1;
@@ -147,7 +171,7 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
         left();
         yield { row: summary(page, row), cursor: encode({ ...expected, mode: 'changes', dropped: page.dropped, after: row.seq }),
           lost: page.lost, evicted: page.evicted, dropped: page.dropped };
-        if (row !== page.rows.at(-1)) {
+        if (row.seq !== page.rows.at(-1)?.seq) {
           after = row.seq;
           through = page.through;
           continue;
@@ -172,12 +196,22 @@ export function networkClient(run: Run, closed: AbortSignal): NetworkInspector {
       const { signal, timeoutMs, ...selection } = parse(getting, options);
       const { rowId, ...expected } = decode(ref, token, 'STALE_REF');
       const { call, pause } = operation({ signal, timeoutMs });
+      let last: Extract<InspectorResult, { action: 'get' }> | undefined;
       for (;;) {
-        const result = await call({ action: 'get', selection, rowId }, expected);
-        const pending = (['request', 'response'] as const).some(side => result.row[side].state === 'pending' &&
+        let result: Extract<InspectorResult, { action: 'get' }>;
+        try {
+          if (last) await pause();
+          result = await call({ action: 'get', selection, rowId }, expected);
+        } catch (e) {
+          if (last && e instanceof AppError && e.code === 'TIMEOUT' &&
+              (last.sections.correlation?.state === 'pending' || last.sections.transport?.state === 'pending'))
+            return { ...summary(last, last.row), sections: last.sections };
+          throw e;
+        }
+        const pending = result.sections.correlation?.state === 'pending' || result.sections.transport?.state === 'pending' || (['request', 'response'] as const).some(side => result.row[side].state === 'pending' &&
           ('section' in selection ? selection.section === side : !selection.include || selection.include.includes(side)));
         if (!timeoutMs || !pending) return { ...summary(result, result.row), sections: result.sections };
-        await pause();
+        last = result;
       }
     },
     async wait(options = {}) {

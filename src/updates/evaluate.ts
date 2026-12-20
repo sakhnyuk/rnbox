@@ -61,8 +61,9 @@ const client = '@rnbox/client';
 function checkBridge(value: BridgeFact | undefined): UpdateReport['bridge'] {
   const parsed = fact.safeParse(value);
   if (!parsed.success) return 'unknown';
-  // Embedded v3 is opt-in. Existing v2 installations remain compatible.
-  const expected = parsed.data.mode === 'embedded' && parsed.data.protocol === 3 ? 3 : defaultProtocol[parsed.data.mode];
+  // Opt-in profiles do not change the default Embedded protocol.
+  const expected = parsed.data.mode === 'embedded' && [3, 4].includes(parsed.data.protocol)
+    ? parsed.data.protocol : defaultProtocol[parsed.data.mode];
   return { ...parsed.data, supported: expected, state: parsed.data.protocol === expected ? 'compatible' : 'incompatible' };
 }
 

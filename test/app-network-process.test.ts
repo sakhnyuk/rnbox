@@ -39,7 +39,8 @@ async function setup(t: TestContext) {
   assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 3 });
   socket.send(JSON.stringify({ ...hello, installationId: targetId, capabilities: policy.capabilities }));
   const calls: InspectorCommand[] = [];
-  const state = { active: true, lost: 0, ignoreClear: false, visible: false, presses: 0 };
+  const state = { active: true, lost: 0, ignoreClear: false, visible: false, presses: 0,
+    hold: undefined as PromiseWithResolvers<void> | undefined };
   const results = exampleResults();
   results.inspect.nodes[0]!.testID = 'save';
   delete results.inspect.nodes[0]!.value;
@@ -62,8 +63,14 @@ async function setup(t: TestContext) {
       const through = state.visible ? ready.seq : 0;
       const position = mode === 'snapshot' ? ready.startSeq : ready.seq;
       const rows = state.visible && mode !== 'head' && after < position ? [ready] : [];
-      return reply({ ...scope, mode, through, next: through, hasMore: false, active: state.active,
-        rows, ...counters, lost: state.lost });
+      const page = { ...scope, mode, through, next: through, hasMore: false, active: state.active,
+        rows, ...counters, lost: state.lost };
+      if (state.hold) {
+        state.hold.resolve();
+        state.hold = undefined;
+        return setTimeout(() => reply(page), 550);
+      }
+      return reply(page);
     }
     if (command.action === 'get') {
       const selection = command.selection;
@@ -263,4 +270,17 @@ test('the installed network recipe executes only reviewed commands and reads a c
   assert((await run('network clear --details')).cleared);
   assert.equal(state.presses, 1);
   assert.deepEqual(lines, []);
+});
+
+test('a press waits for the in-flight inspector read before inspect and dispatches once', async t => {
+  const { root, state, command } = await setup(t);
+  await command(start);
+  const hold = state.hold = Promise.withResolvers<void>();
+  const read = command(['list']);
+  await hold.promise;
+  const action = await cli(root, ['press', '--test-id', 'save']);
+  await read;
+  assert(action.ok);
+  assert.equal(state.presses, 1);
+  await command(clear);
 });

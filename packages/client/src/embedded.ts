@@ -13,7 +13,7 @@ import {
 } from './app.js';
 import { evidence, networkOptions, profileOptions, results } from './devtools.js';
 import {
-  inspectorRequest, inspectorIntent, inspectorRequestV4, inspectorIntentV4, inspectorOwner, type InspectorIntent, type InspectorOwner, type InspectorResult,
+  inspectorRequest, inspectorIntent, inspectorRequestV4, inspectorIntentV4, inspectorOwner, type InspectorIntentV4, type InspectorOwner, type InspectorResultV4,
 } from './network-wire.js';
 import { networkPolicy, networkReadiness, networkPolicyV4, networkReadinessV4 } from './network.js';
 import { connection, owners } from './protocol.js';
@@ -39,7 +39,7 @@ export const hello = z
   );
 export type HelloV2 = z.infer<typeof hello>;
 export const peer = hello.safeExtend({ connectionId: uuid });
-export type Peer = z.infer<typeof peer> | PeerV3;
+export type Peer = z.infer<typeof peer> | PeerV3 | PeerV4;
 export const reference = z.strictObject({
   runtime: uuid,
   root: uuid,
@@ -140,9 +140,9 @@ export const stopped = z.strictObject({ stopped: z.literal(true) });
 export const maxBytes = 1024 * 1024;
 export interface Channel {
   status(timeoutMs: number, signal?: AbortSignal): Promise<Peer>;
-  inspector?(expected: Peer, owner: InspectorOwner, intent: InspectorIntent, timeoutMs: number,
-    signal?: AbortSignal): Promise<InspectorResult>;
-  call<K extends Command['op']>(expected: Peer, command: Command & { op: K }, timeoutMs: number): Promise<Reply[K]>;
+  inspector?(expected: Peer, owner: InspectorOwner, intent: InspectorIntentV4, timeoutMs: number,
+    signal?: AbortSignal): Promise<InspectorResultV4>;
+  call<K extends Command['op']>(expected: Peer, command: Command & { op: K }, timeoutMs: number, owner?: InspectorOwner, beforeSend?: () => void): Promise<Reply[K]>;
   close(): Promise<void>;
 }
 export interface Handlers {
@@ -182,8 +182,8 @@ export const peerV3 = helloV3.safeExtend({ connectionId: uuid });
 export type PeerV3 = z.infer<typeof peerV3>;
 export const requestV3 = z.union([request, inspectorRequest]);
 export type RequestV3 = z.infer<typeof requestV3>;
-export function supportsInspector(peer: HelloV2 | HelloV3) {
-  return peer.version === 3 && peer.capabilities.includes('network') && !!peer.networkInspector;
+export function supportsInspector(peer: HelloV2 | HelloV3 | HelloV4) {
+  return peer.version !== 2 && peer.capabilities.includes('network') && !!peer.networkInspector;
 }
 
 export const listenerStatus = start.extend({
@@ -251,3 +251,6 @@ export const listenerStatusV4 = start.extend({
   processId: uuid, bridgeVersion: z.literal(4), peer: peerV4.nullable(),
 });
 export { checkIntent, checkedResult } from './network-session.js';
+
+export type AnyIpcRequest = IpcRequest | IpcRequestV4;
+export const listenerConfig = z.discriminatedUnion('version', [config, configV3, configV4]);

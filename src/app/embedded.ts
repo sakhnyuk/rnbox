@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { AppError, networkLimits, type AppStatus, type Installation, type Operation } from '@rnbox/client';
-import { command, type Channel, type Peer, type InspectorOwner, type Reply } from '@rnbox/client/embedded';
+import { bridgeVersion, command, type Channel, type Peer, type InspectorOwner, type Reply } from '@rnbox/client/embedded';
 import { application, identity, node, support, type Params, type Result } from './client.js';
 
 // Live probes own their listener. Only connect() owns the disposable IPC proxy.
@@ -17,17 +17,18 @@ export function embeddedAdapter(item: Installation, channel: Channel, testData: 
     async status(ms, signal) {
       const p = await channel.status(ms, signal);
       if (item.installationId !== p.installationId || p.platform !== item.platform) throw new AppError('STALE_TARGET');
-      if (p.version === 3 && !isDeepStrictEqual(item.policy, p.policy)) throw new AppError('STALE_TARGET');
+      if (p.version !== bridgeVersion(item.policy)) throw new AppError('VERSION_MISMATCH');
+      if (p.version !== 2 && !isDeepStrictEqual(item.policy, p.policy)) throw new AppError('STALE_TARGET');
       const status: AppStatus = {
         mode: 'embedded',
         connected: true,
         platform: p.platform,
-        ...(p.version === 3 && { bridgeVersion: p.version }),
+        ...(p.version !== 2 && { bridgeVersion: p.version }),
         targetId: p.installationId,
         runtime: p.runtime,
         connectionId: p.connectionId,
         testData: testData && item.policy.testData && p.policy.testData,
-        ...(owner && channel.inspector && p.version === 3 && p.networkInspector &&
+        ...(owner && channel.inspector && p.version !== 2 && p.networkInspector &&
           { networkInspector: { ...p.networkInspector, limits: networkLimits } }),
         ...support(item.policy.capabilities, p.capabilities, p.unavailable),
       };
@@ -57,7 +58,8 @@ export function embeddedAdapter(item: Installation, channel: Channel, testData: 
       const parsed = command.safeParse({ op, ...rest, ...page });
       if (!parsed.success) throw new AppError('INVALID_REQUEST');
       const q = parsed.data;
-      const result = await channel.call<Operation>(peers.get(s)!, q, ms);
+      const result = await channel.call<Operation>(peers.get(s)!, q, ms,
+        s.bridgeVersion === 4 && op === 'press' && s.networkInspector ? owner ?? undefined : undefined);
       if (op === 'inspect') {
         const { nodes, appState } = result as Reply['inspect'];
         return {
