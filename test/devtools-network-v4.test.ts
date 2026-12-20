@@ -145,3 +145,30 @@ test('a duplicate or failed binding invalidates activation and retained handles'
     assert.equal(delivered, 0);
   }
 });
+const load = createRequire(import.meta.url);
+for (const os of ['android', 'ios'] as const) test('v4 closed wire and source permissions, ' + os, () => {
+  const { hello, result, get, start } = traceFixture(os);
+  const profile = hello.policy.networkInspector;
+  const policy = load('../../src/devtools/network-policy.cjs')();
+  assert(!policy.compile(profile));
+  assert(policy.compile(profile, true));
+  const validator = load('../../src/devtools/network-v4-wire.cjs')(os);
+  const wire = load('../../src/devtools/network-wire.cjs')(policy, profile, validator);
+  assert(wire.valid(start.command));
+  assert(wire.valid(get.command));
+  assert(wire.safe(get.command, result));
+  assert(!wire.valid({ ...start.command, extensions: ['transport', 'transport'] }));
+  assert(!wire.valid({ ...get.command, selection: { include: ['unknown'] } }));
+  const section = result.sections.transport!;
+  assert('transactions' in section);
+  const transaction = section.transactions[0]!;
+  const first = transaction.metrics[0]!;
+  const safe = (change: object) => wire.safe(get.command, { ...result, sections: {
+    transport: { ...section, transactions: [{ ...transaction, metrics: [{ ...first, ...change }] }] },
+  } });
+  for (const change of [{ url: 'private' }, { source: 'other' }, { endMs: -1 }, { from: 'wrong' }, { quality: 'measured' }])
+    assert(!safe(change));
+  assert(!wire.safe(get.command, { ...result, sections: { correlation: { ...result.sections.correlation, owner: 'hidden' } } }));
+  Object.defineProperty(first, 'secret', { get() { assert.fail(); } });
+  assert(!wire.safe(get.command, result));
+});
