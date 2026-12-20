@@ -10,10 +10,10 @@
     },
     {
       "id": "network",
-      "summary": "Inspect allowed XHR fields, call sites and capture gaps in Embedded.",
+      "summary": "Inspect XHR fields and call sites, check press attribution and read available native timings.",
       "modes": ["embedded", "hosted"],
       "requires": ["network"],
-      "optional": ["inspect", "press"]
+      "optional": ["inspect", "press", "react"]
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { capabilities, planRequest, type AdapterInput, type InstallPlan, type PlanRequest, type Report } from './contracts.js';
+import { capabilities, planRequest, traceGrants, type AdapterInput, type InstallPlan, type PlanRequest, type Report } from './contracts.js';
 
 export function planEmbedded(report: Report, request: PlanRequest): InstallPlan {
   const parsed = planRequest.safeParse(request);
@@ -34,7 +34,10 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
   }
   change(report.js.entry, 'Подключить мост только в Debug на ' + platform + '.');
   if (observers.length) change(report.js.metro, 'Ограничить источники и трансформацию выбранной платформой в dev.');
+  const { correlation, transport } = traceGrants(policy);
   if (native.platform === 'android') {
+    if (transport.routes || (correlation.routes && !correlation.missing.length))
+      change(native.module + '/build.gradle', 'Подключить выбранные преобразования только в Debug.');
     change(native.application, 'Зарегистрировать Debug-модуль в PackageList.');
     change(native.debugSources, 'Добавить исходники адаптера.', 'Сверить хеши и удалить только созданные файлы.');
   } else {
@@ -49,5 +52,7 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
   ];
   if (networkInspector) plan.verify.push(
     'Сверить status.networkInspector и доступные поля. Сбор деталей XHR включается отдельной командой network start.');
+  if (correlation.routes || transport.routes) plan.verify.push(
+    'Сверить bridgeVersion 4 и доступность каждого источника в status.networkInspector.extensions перед записью.');
   return plan;
 }
