@@ -37,6 +37,14 @@ function pack(cwd: string, destination?: string): Archive[] {
         const file = 'src/devtools/network-' + part + '.cjs';
         assert(list.includes(file), file);
       }
+      for (const name of [
+        'trace.mjs', 'RNBoxCall.gradle', 'RNBoxClick.gradle', 'RNBoxJni.gradle', 'RNBoxNetwork.java',
+        'RNBoxMetrics.java', 'RNBoxPress.java', 'RNBoxPress.cpp', 'RNBoxV4.kt',
+      ]) assert(list.includes('experiments/embedded/android/' + name), name);
+      for (const name of ['Trace', 'Press', 'Transport']) {
+        const path = 'experiments/embedded/ios/RNBox' + name + '.inc';
+        assert(list.includes(path), path);
+      }
       for (const path of [
         'bin/rnbox', 'dist/src/cli.js', 'src/devtools/embedded.cjs', 'src/embedded-setup/SKILL.md',
         'experiments/embedded/android/index.mjs', 'experiments/embedded/android/RNBoxEmbedded.kt',
