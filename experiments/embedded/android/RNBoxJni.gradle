@@ -1,0 +1,96 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
+import java.security.MessageDigest
+
+// Only selected Debug variants resolve the pinned artifacts. The hashes also
+// cover the prefab headers, class files and the linked arm64 libraries.
+def rnboxArtifact = { group, module, version, type ->
+    configurations.debugRuntimeClasspath.incoming.artifactView {
+        componentFilter { id ->
+            id instanceof ModuleComponentIdentifier && id.group == group &&
+                id.module == module && id.version == version
+        }
+        attributes { attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, type) }
+    }.files
+}
+
+abstract class RNBoxInputs extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getReact()
+    @InputFiles abstract ConfigurableFileCollection getFbjni()
+    @InputFiles abstract ConfigurableFileCollection getOkhttp()
+    @InputFiles abstract ConfigurableFileCollection getCpp()
+    @Input abstract Property<String> getCompiler()
+    @OutputDirectory abstract DirectoryProperty getLibraries()
+    @Inject abstract ExecOperations getCommands()
+    @Inject abstract FileSystemOperations getFilesApi()
+    @Inject abstract ArchiveOperations getArchives()
+
+    private static File pinned(FileCollection files, String hash) {
+        File artifact = files.singleFile
+        def digest = MessageDigest.getInstance('SHA-256')
+        artifact.withInputStream { stream ->
+            byte[] buffer = new byte[65536]
+            int n
+            while ((n = stream.read(buffer)) > 0) digest.update(buffer, 0, n)
+        }
+        if (digest.digest().encodeHex().toString() != hash)
+            throw new GradleException('Unsupported RNBox Debug artifact')
+        return artifact
+    }
+
+    @TaskAction void validateAndBuild() {
+        def rn = pinned(react, '289c6d0be88b06a27bff4076a2ce810a15bbb04a53cf5504a6832c796596f023')
+        // NETWORK_PIN
+        filesApi.delete { delete(libraries) }
+        libraries.get().asFile.mkdirs()
+        if (cpp.empty) return
+        def fb = pinned(fbjni, '7e319ae110ac5e5ef18904170aea5c3e753e915d196699d7fd39d36c8e1dfe36')
+        def root = new File(temporaryDir, 'deps')
+        filesApi.sync {
+            from(archives.zipTree(rn), archives.zipTree(fb))
+            include 'prefab/modules/reactnative/include/**', 'prefab/modules/jsi/include/**',
+                'prefab/modules/fbjni/include/**', 'jni/arm64-v8a/libreactnative.so',
+                'jni/arm64-v8a/libjsi.so'
+            into(root)
+        }
+        filesApi.copy {
+            from(archives.zipTree(fb))
+            include 'jni/arm64-v8a/libfbjni.so'
+            into(root)
+        }
+        def output = new File(libraries.get().asFile, 'arm64-v8a')
+        output.mkdirs()
+        commands.exec {
+            workingDir(root)
+            commandLine compiler.get(), '-std=c++20', '-shared', '-fPIC', '-fvisibility=hidden',
+                '-Wl,--no-undefined', '-Wl,-z,max-page-size=16384', '-Wl,-soname,librnboxpress.so',
+                '-DFOLLY_NO_CONFIG=1', '-DFOLLY_HAVE_CLOCK_GETTIME=1', '-DFOLLY_USE_LIBCPP=1',
+                '-DFOLLY_CFG_NO_COROUTINES=1', '-DFOLLY_MOBILE=1', '-DFOLLY_HAVE_RECVMMSG=1',
+                '-DFOLLY_HAVE_PTHREAD=1', '-DFOLLY_HAVE_XSI_STRERROR_R=1',
+                '-DRN_SERIALIZABLE_STATE', '-DHERMES_V1_ENABLED=1',
+                '-Iprefab/modules/reactnative/include', '-Iprefab/modules/jsi/include',
+                '-Iprefab/modules/fbjni/include', cpp.singleFile, '-Ljni/arm64-v8a',
+                '-lreactnative', '-ljsi', '-lfbjni', '-llog', '-landroid',
+                '-o', new File(output, 'librnboxpress.so')
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('debug')) { variant ->
+        if (com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION != '9.2.1' ||
+            gradle.gradleVersion != '9.4.1' || android.ndkVersion != '27.1.12297006')
+            throw new GradleException('Unsupported RNBox Android toolchain')
+        def aar = rnboxArtifact('com.facebook.react', 'react-android', '0.88.2', 'aar')
+        // NETWORK_INPUT
+        // PRESS_INPUT
+        def verified = tasks.register('rnboxDebugInputs', RNBoxInputs) {
+            react.from(aar)
+            compiler.convention('')
+            // NETWORK_FILES
+            // PRESS_FILES
+        }
+        variant.sources.jniLibs.addGeneratedSourceDirectory(verified, { it.libraries })
+        // INSTRUMENT
+    }
+}
