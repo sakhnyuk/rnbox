@@ -2,7 +2,7 @@
 
 // Serialized by the project-local Metro worker into setup-env. Native keys and
 // the unprojected exception object never enter this per-runtime history.
-module.exports = function bind({ global, bridge, allowed, observing, dispatch, events, recorder, network, wire }) {
+module.exports = function bind({ global, bridge, allowed, observing, dispatch, events, recorder, network, wire, revision }) {
   const diagnostics = global.__RNBoxDiagnostics;
   const historyId = bridge.runtime;
   const rows = [];
@@ -72,14 +72,15 @@ module.exports = function bind({ global, bridge, allowed, observing, dispatch, e
   };
   if (network?.press) {
     // The generated entry takes this binding once during module initialization.
-    let take = network.press;
+    // Keep capture lifetime and HMR state inside the one-shot probe binding.
+    let take = { press: network.press, hasDetails: network.hasDetails, revision };
     Object.defineProperty(global.__RNBoxEmbeddedHandlers, 'takePress', {
       configurable:true,
       value() {
-        const press = take;
+        const binding = take;
         take = undefined;
         delete global.__RNBoxEmbeddedHandlers.takePress;
-        return press;
+        return binding;
       },
     });
   }

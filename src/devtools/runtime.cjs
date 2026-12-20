@@ -41,11 +41,11 @@ module.exports = function install(global, createInspector, createRecorder, creat
 
   const v4 = scope?.version === 4;
   const sites = new Map();
-  let trace, invalid = false;
+  let trace, invalidations = 0;
   const correlation = v4 && allowed('react') && allowed('inspect') && allowed('press') &&
     createCorrelation?.({ inspector, roots, now, observing });
   function verified(k) {
-    if (invalid || !events.detailsReady() || sites.get('xhr') !== global.XMLHttpRequest ||
+    if (invalidations || !events.detailsReady() || sites.get('xhr') !== global.XMLHttpRequest ||
         !sites.has('setup') || !sites.has('hmr') || global.__RNBoxDevTools?.trace !== traceHooks) return false;
     if (k === 'transport') {
       const net = sites.get('network');
@@ -59,7 +59,8 @@ module.exports = function install(global, createInspector, createRecorder, creat
     sites.set(name, name === 'network' ? { object, send:object.sendRequest, native, original:native?.sendRequest } : object);
   }
   function invalidate() {
-    invalid = true;
+    // Every update invalidates the connection, even after readiness was lost.
+    invalidations++;
     trace?.stop();
   }
   function guard(fn) {
@@ -187,7 +188,8 @@ module.exports = function install(global, createInspector, createRecorder, creat
         }
         try { events.observeNetwork(network); } catch {}
       }
-      bind({ global, bridge, allowed, observing, dispatch, events, recorder, network, wire });
+      bind({ global, bridge, allowed, observing, dispatch, events, recorder, network, wire,
+        ...(v4 && { revision: () => global.__RNBoxDevTools?.trace === traceHooks ? invalidations : -1 }) });
       if (!allowed('owners') || typeof global.RN$registerCallableModule !== 'function') return;
     } else {
       global.__RNBoxDiagnostics?.connect(bridge);
