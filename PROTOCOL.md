@@ -12,6 +12,21 @@ The listener verifies ownership before sending [network commands](packages/clien
 
 Start, list, get, stop and clear operate on a capture. List returns up to 25 rows per call. Head fixes a boundary, snapshot orders by start time and changes uses change order. Preserve through during pagination. The [client](packages/client/src/network-client.ts) filters the allowed representation, waits, watches and computes overlaps. Replacing a capture invalidates references and cursors.
 
+### Embedded v4 trace extensions
+
+A policy with a nonempty route `extensions` list selects v4. A plain inspector profile stays on v3. The listener checks the installed policy, authenticated peer and current owner. The live hello describes each configured extension with either a refusal reason or its available sources and measures. A missing inspector grants nothing. A start requests an explicit subset of ready extensions. An unsupported request fails as a whole. Omitting the list starts ordinary details.
+
+| Extension | Required evidence | Limits per XHR |
+| --- | --- | --- |
+| `correlation` | Direct programmatic press requires inspect, press, react, verified Fabric delivery and a synchronous send from the handler. | 32 nodes, 48 edges and gaps combined |
+| `transport` | The native module must associate the exact attempt with its Call or task and verify the complete route. Network access alone can suffice. | 8 connections, 8 transactions, 64 marks |
+
+A ticketed press carries a one-use nonce, action ID, remaining budget, capture ID and generation on the private bridge. Ordinary actions retain the original frame. Only the issuing session can confirm the action. An ID in the acknowledgement identifies an attempt. To match a row the [evidence graph](packages/client/src/network-trace.ts) must prove both direct edges from action to handler to send. One handler can send multiple requests. The SDK checks authorized details while scanning pages. A change must match the exact row revision. A lost detail breaks the scan with `EVENTS_LOST`. Summaries and cursors contain no action ID.
+
+Select the extensions explicitly on `get`. A later observation updates the existing row. A pending section at the read deadline can be returned as pending. A policy gap may retain authorized evidence through send while withholding the entire transport and all response-dependent observations. Never infer a redirect destination from a gap.
+
+JS events use one performance clock. Each native interval identifies its own source, clock, endpoints and quality. TLS is contained in connect. Keep connection attempts separate from exchanges. Reuse and cache hits can leave phases unobserved. Compare durations within their clock domains. A temporal edge to a React commit establishes order only. Check the resulting UI independently.
+
 ## Host transport
 
 An authenticated host sends an unwrapped hello first. Platform is android or ios and defaults to android for older hosts. A server accepts one active run. Use distinct RNBOX_HOME directories for concurrent hosts. An unsupported operation returns UNSUPPORTED. See the [Android](examples/android.jsonl) and [iOS](examples/ios.jsonl) exchanges.
