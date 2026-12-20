@@ -7,7 +7,7 @@ Embedded uses the app’s runtime. Hosted creates a runtime for each named sessi
 
 ## Start one session
 
-Use the built RNBox checkout. Set `APP` to a supported project’s absolute path and `PLATFORM` to `android` or `ios`. Start the project’s required services and choose a running emulator or simulator.
+Use the [trusted CLI](/docs/install/). Set `APP` to a supported project’s absolute path and `PLATFORM` to `android` or `ios`. Start the project’s required services and choose a running emulator or simulator.
 
 ```sh
 rnbox skills sessions

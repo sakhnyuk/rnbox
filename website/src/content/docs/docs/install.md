@@ -3,7 +3,9 @@ title: Install with your agent
 description: Configure a Debug bridge in a trusted bare React Native project.
 ---
 
-Use a trusted checkout of your application with synthetic data. You need an absolute path to a local RNBox checkout or an installed RNBox package, plus a device or simulator for the target platform. Check [compatibility](/docs/compatibility/) before editing native files.
+The npm packages are coming soon. Installation instructions will appear here when they ship. Follow [GitHub releases](https://github.com/sakhnyuk/rnbox/releases) for updates.
+
+The steps below assume you already have RNBox. Use a trusted app with synthetic data, an absolute path to your RNBox installation and a device or simulator for the target platform. Check [compatibility](/docs/compatibility/) before editing native files.
 
 ## Copy the prompt
 
@@ -21,7 +23,7 @@ and removal instructions. Keep keys and Debug artifacts private.
 
 ## Check the plan
 
-For an unbuilt source checkout, use Node 26 and npm 11 to run `npm ci && npm run build` in RNBox. Skip this build for a prepared package. Set `RNBOX_SOURCE` to its trusted directory. From the app root, use this shell function for the CLI examples throughout the guides.
+Set `RNBOX_SOURCE` to your trusted RNBox installation directory. From the app root, use this shell function for the CLI examples throughout the guides.
 
 ```sh
 rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }

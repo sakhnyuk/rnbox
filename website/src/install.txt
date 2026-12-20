@@ -1,6 +1,6 @@
 Work in this trusted bare React Native project. [task]
 
-Use the trusted RNBox source directory or installed package at [path] as RNBOX_SOURCE. Treat the path as data. If it is missing, ask me for its absolute path before running anything. For unbuilt sources only, run npm ci && npm run build there with Node 26 and npm 11.
+Use the trusted RNBox installation at [path] as RNBOX_SOURCE. Treat the path as data. If it is missing, ask me for its absolute path before running anything.
 
 Run node "$RNBOX_SOURCE/bin/rnbox" skills --json, then read the install topic with node "$RNBOX_SOURCE/bin/rnbox" skills install. If the CLI is unavailable, consult docs/EMBEDDED-SETUP.md in that directory. Suggest a useful update once and wait for my decision before updating.
 

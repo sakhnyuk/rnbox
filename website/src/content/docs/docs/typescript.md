@@ -3,14 +3,7 @@ title: TypeScript client
 description: Run typed checks outside the application runtime.
 ---
 
-Use a separate tools directory where Node can resolve `rnbox` and any matching SDK packages. Keep test code outside the app bundle. For a built source checkout, create a temporary tools directory from the application root.
-
-```sh
-runner=$(mktemp -d)
-mkdir "$runner/node_modules"
-ln -s "${RNBOX_SOURCE:?}" "$runner/node_modules/rnbox"
-ln -s "$RNBOX_SOURCE/node_modules/@rnbox" "$runner/node_modules/@rnbox"
-```
+Use a separate tools directory where Node can resolve `rnbox` and any matching SDK packages. Keep test code outside the app bundle. Set `runner` to the absolute path of that tools directory.
 
 Save this as `check.mts` in the tools directory. Run `node "$runner/check.mts"` with Node 26 from the app root. The other feature guides assume an open `app` inside the same `try` block.
 

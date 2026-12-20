@@ -8,10 +8,12 @@ const group = (label, pages) => ({
 });
 
 export default defineConfig({
+  site: "https://rnbox.sakhnyukmikhail.workers.dev",
   integrations: [
     react(),
     starlight({
       title: "RNBox",
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/sakhnyuk/rnbox" }],
       logo: { src: "./public/favicon.svg" },
       customCss: ["./src/docs.css"],
       components: { PageTitle: "./src/DocTitle.astro" },

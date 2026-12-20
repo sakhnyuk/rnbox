@@ -60,7 +60,7 @@ export default function Landing({ prompt: template }) {
         <a href="#demo">Demo</a>
         <a href="#inside">Features</a>
         <a href="/docs/">Docs</a>
-        <a href="#install">Install</a>
+        <a href="https://github.com/sakhnyuk/rnbox">GitHub</a>
       </header>
       <main>
         <h1>
@@ -73,10 +73,7 @@ export default function Landing({ prompt: template }) {
           <br className="wide" /> and verify fixes without opening DevTools.
         </p>
         <div className="actions">
-          <button className="primary" onClick={copy} aria-live="polite">
-            <Icon size={17} />
-            {copied ? "Prompt copied" : "Copy install prompt"}
-          </button>
+          <a className="primary" href="/docs/">Explore the docs</a>
           <a href="#demo" onClick={() => setRun((n) => n + 1)}>
             Watch demo <ArrowDown size={16} />
           </a>
@@ -85,14 +82,15 @@ export default function Landing({ prompt: template }) {
         <Overview />
         <section className="block setup" id="install">
           <div>
-            <h2>One prompt to get started.</h2>
+            <h2>Set up your agent.</h2>
             <p>
-              Choose a task and paste the prompt into your coding agent in a
-              trusted bare React Native project.
+              The npm packages are coming soon. Follow the{" "}
+              <a href="https://github.com/sakhnyuk/rnbox/releases">GitHub releases</a>{" "}
+              for updates.
             </p>
             <p>
-              You’ll need a local RNBox checkout or installed package. For
-              unbuilt sources, use Node 26 and npm 11.
+              Already have RNBox? Choose a task and paste the prompt into your
+              coding agent in a trusted bare React Native project.
             </p>
           </div>
           <div className="builder">
@@ -159,6 +157,7 @@ export default function Landing({ prompt: template }) {
           <a href="#demo">Demo</a>
           <a href="#inside">Features</a>
           <a href="/docs/">Docs</a>
+          <a href="#install">Setup</a>
           <a href="#home">Back to top ↑</a>
         </footer>
       </main>

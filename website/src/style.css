@@ -1456,6 +1456,11 @@ textarea {
 .setup {
   align-items: start;
 }
+.setup p a {
+  color: var(--mint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .setup p:last-child {
   font-size: 15px;
 }

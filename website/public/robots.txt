@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://rnbox.sakhnyukmikhail.workers.dev/sitemap-index.xml

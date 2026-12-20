@@ -4,7 +4,7 @@ Debug and test React Native apps with AI coding agents.
 
 RNBox gives your agent a CLI and a TypeScript API for a running app. It can trace a native view back to the JSX that rendered it, interact with the app and check the result.
 
-[Installation](#installation) · [TypeScript API](docs/APPLICATION.md) · [Hosted sessions](docs/SESSIONS.md)
+[Website](https://rnbox.sakhnyukmikhail.workers.dev/) · [Docs](https://rnbox.sakhnyukmikhail.workers.dev/docs/) · [Installation](#installation) · [TypeScript API](docs/APPLICATION.md) · [Hosted sessions](docs/SESSIONS.md)
 
 ## What can an agent investigate?
 
