@@ -1,4 +1,4 @@
-import { networkPolicy, type NetworkPolicy } from '@rnbox/client';
+import { networkPolicy, networkPolicyV4, type NetworkPolicy } from '@rnbox/client';
 import { z } from 'zod';
 import type { Platform } from '../protocol.js';
 
@@ -10,12 +10,13 @@ export interface Policy {
   networkInspector?: NetworkPolicy;
 }
 
+export const inspectorPolicy: z.ZodType<NetworkPolicy> = z.union([networkPolicy, networkPolicyV4]);
 export const planRequest = z.strictObject({
   platform: z.enum(['android', 'ios']),
   operations: z.array(z.enum([...capabilities, 'wait'])).min(1).max(capabilities.length + 1)
     .refine(list => new Set(list).size === list.length),
   testData: z.boolean().optional(),
-  networkInspector: networkPolicy.optional(),
+  networkInspector: inspectorPolicy.optional(),
   networkSource: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 }).refine(r => r.networkInspector ? r.operations.includes('network') : r.networkSource === undefined);
 export type PlanRequest = z.infer<typeof planRequest>;
@@ -106,4 +107,14 @@ export interface InstallPlan {
   changes: { path: string; action: string; undo: string }[];
   verify: string[];
   adapter?: AdapterInput;
+}
+
+export function traceGrants({ capabilities, networkInspector }: Policy) {
+  const count = (name: 'correlation' | 'transport') =>
+    networkInspector?.routes.filter(r => r.extensions?.includes(name)).length ?? 0;
+  const missing = (['inspect', 'press', 'react'] as const).filter(op => !capabilities.includes(op));
+  return {
+    correlation: { routes: count('correlation'), missing },
+    transport: { routes: count('transport') },
+  };
 }

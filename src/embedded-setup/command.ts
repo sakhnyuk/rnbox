@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
+import { bridgeVersion } from '@rnbox/client/embedded';
 import { AppError } from '@rnbox/client';
 import { installations } from '../app/registry.js';
 import { apply, remove, verify } from './lifecycle.js';
@@ -11,7 +12,7 @@ import { planEmbedded } from './plan.js';
 import { standaloneState } from './meta.js';
 import { publicPlan, publicPolicy, readNetwork } from './network.js';
 import { Store } from './storage.js';
-import { exists, overlap, prepare, SetupError } from './changes.js';
+import { checkTraceSites, exists, overlap, prepare, traceSites, SetupError } from './changes.js';
 
 function parse(args: string[]) {
   const [command, ...rest] = args;
@@ -65,7 +66,8 @@ export async function setupCommand(args: string[], observations: Observations = 
       const report = await analyzeEmbedded({ project }, observations);
       const active = installations().filter(i => i.projectRoot === project)
         .map(({ installationId: targetId, policy, platform }) => ({ targetId, ...publicPolicy(policy), platform }));
-      return print({ ...report, active }, active.length || report.android.input || report.ios.input ? 0 : 1);
+      const trace = { android: traceSites(project, 'android'), ios: traceSites(project, 'ios') };
+      return print({ ...report, active, trace }, active.length || report.android.input || report.ios.input ? 0 : 1);
     }
     if ('target' in options) {
       if (options.command === 'remove') return print(await remove(project, options.target), 0);
@@ -79,10 +81,12 @@ export async function setupCommand(args: string[], observations: Observations = 
     if (port && exists(join(project, '.rnbox/embedded'))) overlap();
     const devices = device ? { [request.platform]: device } : {};
     const plan = planEmbedded(await analyzeEmbedded({ project, devices }, observations), request);
+    if (!port && plan.adapter && bridgeVersion(plan.adapter.policy) === 4) checkTraceSites(project, plan.adapter);
     if (!port || !plan.adapter) return print(publicPlan(plan), plan.state === 'candidate' ? 0 : 1);
     const store = new Store(project);
     const { digest, files } = await store.exclusive(async state => {
       if (state) overlap();
+      store.available();
       return prepare(project, plan, port, device, undefined, standaloneState(store)?.identity);
     }, { preview: true });
     return print({ ...publicPlan(plan), port, digest, files: files.map(({ path, before }) => ({
