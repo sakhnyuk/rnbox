@@ -12,9 +12,10 @@ function check(ok) {
 exports.jsChanges = async function jsChanges({ project, adapter, installation }) {
   try {
     const { installation: v2 } = await import('@rnbox/client');
-    const { installationV3 } = await import('@rnbox/client/embedded');
-    const { analyzeEmbedded, planEmbedded } = await import('../../dist/src/embedded-setup/index.js');
-    const schema = 'networkInspector' in installation.policy ? installationV3 : v2;
+    const { bridgeVersion, installationV3, installationV4 } = await import('@rnbox/client/embedded');
+    const { analyzeEmbedded, planEmbedded, traceGrants } = await import('../../dist/src/embedded-setup/index.js');
+    const version = bridgeVersion(installation.policy);
+    const schema = version === 4 ? installationV4 : version === 3 ? installationV3 : v2;
     const { platform, projectRoot, policy } = schema.parse(installation);
     check(realpathSync(project) === project && projectRoot === project);
     const plan = planEmbedded(await analyzeEmbedded({ project }), {
@@ -58,9 +59,14 @@ exports.jsChanges = async function jsChanges({ project, adapter, installation })
       if (has('xhr') && policy.networkInspector) {
         for (const name of ['policy', 'body', 'history', 'inspector', 'wire', 'stack']) sources.add('network-' + name);
       }
+      if (version === 4) {
+        for (const name of ['network-v4', 'network-v4-wire', 'network-transforms']) sources.add(name);
+        const { correlation } = traceGrants(policy);
+        if (correlation.routes && !correlation.missing.length) sources.add('network-correlation');
+      }
       for (const name of sources) add(name + '.cjs', readFileSync(join(__dirname, name + '.cjs'), 'utf8'));
       add('devtools.cjs', template('devtools.js'));
-      const scope = { platform, policy, files: [...sources, 'devtools'] };
+      const scope = { ...(version === 4 && { version }), platform, policy, files: [...sources, 'devtools'] };
       add('worker.cjs', "module.exports = require('./metro.cjs').scoped(__filename, " + JSON.stringify(scope) + ");\n");
     }
     return changes;
