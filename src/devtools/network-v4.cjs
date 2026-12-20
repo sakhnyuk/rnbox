@@ -155,6 +155,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     live.pending.delete(p.id);
     live.keys.delete(p.key);
     live.bytes -= p.bytes;
+    p.result = undefined;
     signal('revoke',p.permit);
   }
   function cancel(key) {
@@ -164,7 +165,14 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   }
   function graph(record, evidence) {
     record.sections.correlation = correlation.graph(record.row, evidence.handler, evidence.action,
-      evidence.response, evidence.commits);
+      evidence.response);
+  }
+  function project(record) {
+    const { row, sections, window } = record;
+    const nodes = sections.correlation.nodes;
+    const handler = nodes.find(n => n.kind === 'handler')?.ms;
+    const action = nodes.find(n => n.kind === 'action');
+    return correlation.graph(row,handler,action,true,window);
   }
   function publish(key, action) {
     if (!current()) return;
@@ -179,10 +187,15 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     const record = live.history.find(p.key);
     release(p);
     if (!record) return;
+    if (!section.transactions) {
+      const e = live.evidence.get(record.key);
+      if (e) e.root = e.window = undefined;
+    }
     record.sections.transport = section;
     const e = live.evidence.get(record.key);
     if (e && section.transactions && record.row.state === 'done') {
       e.response = true;
+      record.window = e.window;
       graph(record,e);
     }
     live.history.save(record,{});
@@ -195,6 +208,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     if (correlation) correlation.reset();
     close();
     for (const p of prior.pending.values()) {
+      p.result = undefined;
       const record = prior.history.find(p.key);
       if (record) {
         record.sections.transport = { state:'interrupted',reason:'interrupted',dropped:0 };
@@ -256,7 +270,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     if (!rule?.extensions || row.request.state === 'denied' || !current()) return;
     const selected = k => live.extensions.includes(k) && rule.extensions.includes(k);
     if (selected('correlation')) {
-      const e = { handler:correlation.sent(key), commits:[], root:correlation.root() };
+      const e = { handler:correlation.sent(key) };
       live.evidence.set(key,e);
       graph({ row, sections },e);
     }
@@ -268,6 +282,11 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     const permit = { ...live.scope, epoch:live.epoch, attempt:id, routeIndex, remainingMs };
     if (!signal('open', permit)) return;
     const p = { id, key, permit, until:live.until, bytes:0 };
+    const e = live.evidence.get(key);
+    if (e) {
+      e.window = { commits:[],dropped:0 };
+      e.root = correlation.root();
+    }
     live.pending.set(id,p);
     live.keys.set(key,p);
     live.xhr.set(xhr,p);
@@ -325,6 +344,8 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     if (!p) return;
     if (!pending(p) || !p.completed || end.state !== 'done' || end.response.state === 'denied') {
       record.sections.transport = denied();
+      const e = live.evidence.get(key);
+      if (e) e.root = e.window = undefined;
       return release(p);
     }
     if (end.response.state === 'pending') return;
@@ -334,6 +355,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       const e = live.evidence.get(key);
       if (e) {
         e.response = true;
+        record.window = e.window;
         graph({ row:{ ...record.row,...end }, sections:record.sections },e);
       }
       release(p);
@@ -341,16 +363,27 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   }
   function commit(root,summary) {
     if (!live?.evidence.size || !current()) return;
+    const observed = correlation.root();
     for (const [key,e] of live.evidence) {
-      if (!root.current.child || correlation.root() !== e.root) { e.root = undefined; continue; }
-      if (e.root !== root || e.commits.length >= 28) continue;
+      if (!e.root) continue;
+      if (observed !== e.root || !e.root.current.child) { e.root = undefined; continue; }
+      if (e.root !== root) continue;
       const record = live.history.find(key);
-      if (!record || summary.ms < record.row.ms || summary.ms > record.row.ms + (record.row.durationMs ?? Infinity) + 3000) continue;
-      e.commits.push({ seq:summary.seq,ms:summary.ms });
-      if (e.response) {
-        graph(record,e);
-        live.history.reweigh(record);
+      if (!record || summary.ms < record.row.ms) continue;
+      const after = record.row.durationMs !== undefined;
+      if (after && summary.ms > record.row.ms + record.row.durationMs + 3000) {
+        e.root = undefined;
+        continue;
       }
+      // Keep a rolling sample on both sides of completion. The per-commit
+      // work is bounded and never serializes a body or writes a history row.
+      const { commits } = e.window;
+      if (commits.length === 28) {
+        const i = after && commits[14].after ? commits.findIndex(c => c.after) : 0;
+        commits.splice(i,1);
+        e.window.dropped++;
+      }
+      commits.push({ seq:summary.seq,ms:summary.ms,after });
     }
   }
   function press(ticket,ref) {
@@ -362,5 +395,5 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     const value = remainingMs > 0 ? JSON.stringify({ ...live.scope,epoch:live.epoch,nonce:t.nonce,remainingMs }) : '';
     return { value, settle:accepted => correlation.settle(t,accepted) };
   }
-  return { readiness,start,stop,cancel,poll,send:observeSend,finish,commit,press,begin,callback,forward:select,complete };
+  return { readiness,start,stop,cancel,poll,project,send:observeSend,finish,commit,press,begin,callback,forward:select,complete };
 };

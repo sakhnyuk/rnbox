@@ -413,3 +413,98 @@ test('A2 refuses a replacement Android send method', () => {
   assert.equal(read().sections.transport.state,'denied');
   handlers.network.disconnect();
 });
+
+for (const os of ['android','ios'] as const) test('bounded commit window preserves both sides and reports loss, '+os, () => {
+  const {f,s,global,command,send,read,handlers} = runtime(os,['correlation','transport']);
+  const root = { current:{ child:{} as any } };
+  const commit = () => { s.tick(1); global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1,root); };
+  commit();
+  send();
+  command(f.start.command);
+  const xhr = send();
+  for (let i=0;i<40;i++) commit();
+  s.tick(1);
+  xhr.finish(s.f.confirm.rid);
+  commit();
+  const first = read();
+  const graph = first.sections.correlation;
+  const commits = graph.nodes.filter((n:any) => n.kind === 'commit');
+  const end = graph.nodes.find((n:any) => n.kind === 'loadend');
+  assert.equal(commits.length,28);
+  assert.equal(commits.filter((n:any) => n.ms > end.ms).length,1);
+  assert.equal(graph.dropped,13);
+  assert.equal(graph.reason,'dropped');
+  for (let i=0;i<40;i++) commit();
+  const next = read();
+  assert.equal(next.row.seq,first.row.seq);
+  assert.equal(next.sections.correlation.dropped,53);
+  assert(next.sections.correlation.nodes.some((n:any) => n.kind === 'commit' && n.ms < end.ms));
+  root.current.child = null;
+  commit();
+  root.current.child = {};
+  commit();
+  assert.deepEqual(read(),next);
+  handlers.network.disconnect();
+});
+
+test('inactive and unauthorized requests never enter the native channel', () => {
+  const {f,s,command,send,read,handlers,timers} = runtime('android');
+  const {extensions,...baseline} = f.start.command as any;
+  command(baseline);
+  send();
+  assert(!read().sections.transport);
+  assert(!s.calls.length);
+  handlers.network.disconnect();
+  command(f.start.command);
+  send(undefined,'https://unlisted.invalid/secret');
+  assert(!read().sections.transport);
+  assert.equal(s.calls.length,1);
+  handlers.network.disconnect();
+  assert.equal(timers.size,0);
+});
+
+test('ten runtimes with equal request IDs isolate confirmation, policy, expiry, stop and reset', () => {
+  const peers = Array.from({length:10},() => runtime('ios'));
+  const xs = peers.map(({command,send,f}) => {
+    send();
+    command(f.start.command);
+    return send();
+  });
+  for (const [i,p] of peers.entries()) {
+    const {f,callbacks,command,api,s} = p;
+    const xhr = xs[i]!;
+    if (i===0) callbacks.at(-1)!(0);
+    if (i===1) xhr.responseURL = 'https://unlisted.invalid/secret';
+    if (i===2) api.trace.invalidate();
+    if (i===3) s.tick(2000);
+    if (i===4) command({op:'networkInspector',action:'stop',...f.scope});
+    if (i===5) command({op:'networkInspector',action:'clear',details:true,...f.scope});
+    xhr.finish(i === 6 ? 1 : 0);
+  }
+  for (const [i,p] of peers.entries()) {
+    if (i===5) assert.throws(() => p.read(),/STALE_REF/);
+    else {
+      const r = p.read();
+      assert.equal(!!r.sections.transport.transactions,i>=7);
+      assert(!JSON.stringify(r).includes('secret'));
+    }
+    p.handlers.network.disconnect();
+    assert.equal(p.timers.size,0);
+  }
+});
+
+test('a reused XHR cannot revive its first callback, and pending joins stay bounded', () => {
+  const {f,s,command,send,read,callbacks,handlers} = runtime('ios');
+  send();
+  command(f.start.command);
+  const xhr = send();
+  send(xhr);
+  callbacks[1]!(0);
+  xhr.finish(0);
+  assert.equal(read(1).sections.transport.state,'denied');
+  assert.equal(read(2).sections.transport.state,'denied');
+  for (let i=0;i<33;i++) send();
+  assert.equal(s.calls.filter(q => q.op === 'open').length,34);
+  assert.equal(read(35).sections.transport.state,'denied');
+  handlers.network.disconnect();
+});

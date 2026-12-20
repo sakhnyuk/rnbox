@@ -122,7 +122,7 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
 
   // Reconstruct only facts with a verified origin. No response evidence is
   // inferred from the last observed URL, matching status or elapsed time.
-  function graph(row, handler, action, response, commits = []) {
+  function graph(row, handler, action, response, window) {
     const nodes = [], edges = [], gaps = [];
     function node(kind,source,ms,extra) {
       const id = nodes.length + 1;
@@ -144,14 +144,15 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
       direct(send,loadend,'sameXhrAttempt');
       observedThroughMs = end;
       gaps.push({ fromKind:'loadend',toKind:'dispatch',reason:'contextLost' });
-      for (const { seq, ms } of commits) {
+      for (const { seq, ms, after } of window?.commits ?? []) {
         if (ms < row.ms || nodes.length >= 32) continue;
         const to = node('commit','react',ms,{ commitSeq:seq });
-        edges.push({ from: ms < end ? send : loadend, to, level:'temporal', basis:'sameClock', reason:'contextLost' });
+        edges.push({ from: after && ms >= end ? loadend : send, to, level:'temporal', basis:'sameClock', reason:'contextLost' });
         observedThroughMs = Math.max(ms,observedThroughMs);
       }
     } else gaps.push({ fromKind:'send',toKind:'loadend',reason:'policy' });
-    return { state:'partial', reason:response ? 'contextLost' : 'policy', dropped:0,
+    const dropped = window?.dropped ?? 0;
+    return { state:'partial', reason:dropped ? 'dropped' : response ? 'contextLost' : 'policy', dropped,
       clock:'jsPerformance', observedThroughMs, nodes, edges, gaps };
   }
   return { start, reset, arm:safe(arm), settle:safe(settle), materialize:safe(materialize), sent, graph, root,

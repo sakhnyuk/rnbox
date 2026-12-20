@@ -72,7 +72,7 @@ module.exports = function createNetworkInspector({ global, now, profile, policy,
     if (action === 'get' || action === 'list') trace?.poll();
     switch (action) {
       case 'list': return { ...base, ...live.history.page(q, live.active) };
-      case 'get': return { ...base, ...live.history.get(q) };
+      case 'get': return { ...base, ...live.history.get(q,trace?.project) };
       case 'stop': stop(); return { ...base, stopped: true };
       case 'clear': disconnect(); return { ...base, cleared: true };
       default: fail('INVALID_REQUEST');
