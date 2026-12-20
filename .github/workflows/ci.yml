@@ -32,6 +32,19 @@ jobs:
 
       - run: npm ci
 
+      # npm ci downloads tarballs but can skip the registry metadata needed
+      # when the archive test installs packages offline without a lockfile.
+      - name: Cache locked runtime dependencies for offline installation
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const { packages } = require('./package-lock.json');
+          const specs = Object.entries(packages)
+            .filter(([path, pkg]) => path.startsWith('node_modules/') && !pkg.link && !pkg.dev)
+            .map(([path, pkg]) => (pkg.name ?? path.split('node_modules/').pop()) + '@' + pkg.version);
+          execFileSync('npm', ['cache', 'add', ...specs], { stdio: 'inherit' });
+          NODE
+
       - name: Build and test packages, including npm archives
         run: npm test
 
