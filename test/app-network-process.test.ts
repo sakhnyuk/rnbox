@@ -308,13 +308,14 @@ test('the installed network recipe executes only reviewed commands and reads a c
   const row = await run('network wait --since "$cursor" --method PATCH --url /tasks/101 --timeout-ms 5000');
   variables.set('"$ref"', row.ref);
   assert.equal(row.status, 422);
-  const sent = await run('network get "$ref" --payload --select /important --timeout-ms 5000');
   const received = await run('network get "$ref" --response --select /error --timeout-ms 5000');
+  assert((await run('network stop')).stopped);
+  assert.equal(state.active, false);
+  const sent = await run('network get "$ref" --payload --select /important');
   assert.equal(sent.sections.request.body[0].value, 'false');
   assert.equal(received.sections.response.body[0].value, 'invalid');
   assert.equal((await run('network get "$ref" --initiator')).sections.initiator.source.line, 12);
   assert.equal((await run('network waterfall')).rows.length, 1);
-  assert((await run('network stop')).stopped);
   assert((await run('network clear --details')).cleared);
   assert.equal(state.presses, 1);
   assert.deepEqual(lines, []);
