@@ -227,6 +227,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       else if (p.ended && !p.result) waiting = true;
     }
     if (!waiting) return;
+    live.completedSincePoll = false;
     const values = drain();
     if (!current()) return stop();
     for (const v of values) {
@@ -240,6 +241,9 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       const bytes = env.bytes(JSON.stringify(v));
       if (live.bytes + bytes > 262144) { p.invalid = true; continue; }
       live.bytes += bytes;
+      // Both native implementations consume a returned permit. Do not
+      // synchronously revoke it a second time when the row is published.
+      session.permits.delete(v.attempt);
       p.bytes = bytes;
       p.result = v.section;
     }
@@ -270,6 +274,13 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   function observeSend(xhr,key,routeIndex,rule,row,sections) {
     if (!rule?.extensions || row.request.state === 'denied' || !current()) return;
     const selected = k => live.extensions.includes(k) && rule.extensions.includes(k);
+    // A burst can fill the window between timer ticks. Reclaim only
+    // completed attempts, once per new completion if native is still busy.
+    if (selected('transport') && live.pending.size >= 32 && live.completedSincePoll) {
+      const prior = live;
+      poll();
+      if (live !== prior || !current()) return;
+    }
     if (selected('correlation')) {
       const e = { handler:correlation.sent(key) };
       live.evidence.set(key,e);
@@ -354,6 +365,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     }
     if (end.response.state === 'pending') return;
     p.ended = true;
+    if (!p.result) live.completedSincePoll = true;
     if (p.result) {
       record.sections.transport = p.result;
       const e = live.evidence.get(key);

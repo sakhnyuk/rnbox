@@ -277,12 +277,13 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
   const get = (name:string) => load('../../src/devtools/' + name + '.cjs');
   const bridge = Object.assign(s.bridge, {version:5, policy:f.hello.policy, platform:os, runtime:f.hello.runtime});
   const original = bridge.traceCommand;
+  const drain = { results: () => [{ ...s.f.complete,...f.scope }] };
   bridge.traceCommand = text => {
     const q = JSON.parse(text);
     if (q.op === 'activate') s.api.bindTrace = global.__RNBoxDevTools.bindTrace;
     if (q.op === 'drain') {
       s.calls.push(q);
-      return JSON.stringify([{ ...s.f.complete,...f.scope }]);
+      return JSON.stringify(drain.results());
     }
     return original(text);
   };
@@ -308,7 +309,7 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
     return xhr;
   };
   const read = (rowId = 1) => command({ ...f.get.command,rowId });
-  return { s, f, api, command, send, read, timers, callbacks, handlers, global, native };
+  return { s, f, api, command, send, read, timers, callbacks, handlers, global, native, drain };
 }
 
 for (const os of ['android','ios'] as const) test('verified terminal updates the original row, '+os, () => {
@@ -325,9 +326,61 @@ for (const os of ['android','ios'] as const) test('verified terminal updates the
   assert.equal(after.row.startSeq,before.row.startSeq);
   assert(after.row.seq > before.row.seq);
   assert.deepEqual(after.sections.transport,f.transport);
+  assert.equal(s.calls.filter(q => q.op === 'revoke').length,0);
   assert.equal(s.calls.filter(Array.isArray).length,os === 'android' ? 1 : 0);
   handlers.network.disconnect();
   assert.equal(timers.size,0);
+});
+
+for (const os of ['android','ios'] as const) test('a full window drains completed attempts before refusing new ones, '+os, () => {
+  const {s,f,command,send,read,drain} = runtime(os);
+  send(); // The first captured request uses the fixture RID.
+  command(f.start.command);
+  let first = 0, finished = 0;
+  drain.results = () => {
+    const rows = [];
+    while (first < finished) {
+      rows.push({ ...s.f.complete,...f.scope, attempt:first + 1, rid:s.f.confirm.rid + first });
+      first++;
+    }
+    return rows;
+  };
+  for (let n = 0; n < 54; n++) {
+    const xhr = send();
+    xhr.finish(s.f.confirm.rid + n);
+    finished++;
+  }
+  assert.equal(s.calls.filter(q => q.op === 'drain').length,1);
+  assert.equal(s.calls.filter(q => q.op === 'open').length,54);
+  for (let n = 1; n <= 54; n++) assert.deepEqual(read(n).sections.transport,f.transport);
+  assert.equal(s.calls.filter(q => q.op === 'revoke').length,0);
+});
+
+test('saturation never evicts live attempts or spins on a stalled native peer', () => {
+  const {s,f,command,send,drain} = runtime('ios');
+  send(); // The first captured request uses the fixture RID.
+  command(f.start.command);
+  drain.results = () => [];
+  const active = Array.from({ length:54 }, () => send());
+  assert.equal(s.calls.filter(q => q.op === 'drain').length,0);
+  active[0]!.finish(s.f.confirm.rid);
+  for (let n = 0; n < 22; n++) send();
+  assert.equal(s.calls.filter(q => q.op === 'drain').length,1);
+  assert.equal(s.calls.filter(q => q.op === 'open').length,32);
+  active[1]!.finish(-1);
+  assert.equal(s.calls.filter(q => q.op === 'revoke').length,1);
+});
+
+test('a capture invalidated during a capacity drain cannot issue another permit', () => {
+  const {s,f,command,send,drain,api} = runtime('android');
+  send(); // The first captured request uses the fixture RID.
+  command(f.start.command);
+  drain.results = () => { api.trace.invalidate(); return []; };
+  send().finish(s.f.confirm.rid);
+  for (let n = 1; n <= 33; n++) send();
+  assert.equal(s.calls.filter(q => q.op === 'drain').length,1);
+  assert.equal(s.calls.filter(q => q.op === 'open').length,32);
+  assert.equal(s.calls.filter(q => q.op === 'close').length,1);
 });
 
 for (const proof of ['yes','no','unknown','malformed','js']) test('ticketed probe requires exact native evidence, '+proof, async () => {
