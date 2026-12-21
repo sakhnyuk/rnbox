@@ -53,12 +53,12 @@ test('panel separates shared data and routes, filters unsafe text and only acts 
     error: { code: 'WINDOW_BUSY', outcome: 'rejected', reason: 'do-not-print' },
   });
   assert.equal(p.input.isRaw, true);
-  assert.match(p.frame(), /Общие ресурсы +network/);
-  assert.match(p.frame(), /Данные неполны/);
+  assert.match(p.frame(), /Shared resources +network/);
+  assert.match(p.frame(), /Incomplete data/);
   assert.match(p.frame(), /Home @3/);
   assert.match(p.frame(), /project0/);
   assert.match(p.frame(), /PIN/);
-  assert.match(p.frame(), /q выход/);
+  assert.match(p.frame(), /q quit/);
   assert.doesNotMatch(p.frame(), /secret|sensitive|\x1b\]|\x07/);
   await p.key('r');
   assert.deepEqual(p.sent, [{ op: 'list' }, { op: 'list' }]);
@@ -70,7 +70,7 @@ test('panel separates shared data and routes, filters unsafe text and only acts 
   await p.key('p');
   await p.key('h');
   await p.key('i');
-  assert.match(p.frame(), /изменить ревизию/);
+  assert.match(p.frame(), /change the revision/);
   assert.equal(p.sent.filter(c => c.op === 'inspect').length, 0);
   await p.key('i');
   assert.deepEqual(p.sent.filter(c => c.op !== 'list'), [
@@ -95,7 +95,7 @@ test('generation changes and disconnects invalidate selection, including a pendi
   await p.key('i');
   list.sessions[0]!.generation++;
   await p.key('r');
-  assert.match(p.frame(), /заново/);
+  assert.match(p.frame(), /again/);
   await p.key('\r');
   await p.key('i');
   await p.key('\x1b[B');
@@ -105,7 +105,7 @@ test('generation changes and disconnects invalidate selection, including a pendi
   assert.deepEqual(p.sent.at(-2), { op: 'show', switch: true, target: { ...first, generation: 2 } });
   offline = true;
   await p.key('r');
-  assert.match(p.frame(), /Сервер недоступен/);
+  assert.match(p.frame(), /Server unavailable/);
   assert.doesNotMatch(p.frame(), /do-not-print|project/);
   offline = false;
   list = status();

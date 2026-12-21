@@ -76,8 +76,8 @@ export function injectAndroid({ hostDir, templateDir, project }: BuildContext) {
     appendFileSync(join(app, 'build.gradle'), '\n' + read(join(adapter, 'debug.gradle')));
     return namespace;
   } catch {
-    throw failure('build', 'BUILD_FAILED', 'Не удалось подготовить точки входа и исходники Debug',
-      'Проверьте права записи в копии и конфликты с src/debug, src/release и пакетом local.rnbox.host.');
+    throw failure('build', 'BUILD_FAILED', 'Could not prepare Debug entry points and sources',
+      'Check write access in the copy and conflicts with src/debug, src/release and the local.rnbox.host package.');
   }
 }
 
@@ -86,7 +86,7 @@ export function verifyInjectedApk(namespace: string, badging: string, manifest: 
   const window = activities.find(block => block.includes('"local.rnbox.host.MainActivity"'));
   if (!window?.includes('":injected"') || !manifest.includes('"' + namespace + '.MainApplication"') ||
       !badging.includes("launchable-activity: name='" + namespace + ".MainActivity'")) {
-    throw failure('build', 'BUILD_FAILED', 'В APK не подтверждены точки входа приложения или процесс Injected',
-      'Проверьте слияние манифестов Debug и настройки процесса.');
+    throw failure('build', 'BUILD_FAILED', 'Could not verify app entry points or the Injected process in the APK',
+      'Check Debug manifest merging and process settings.');
   }
 }

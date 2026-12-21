@@ -7,4 +7,5 @@ export type {
 export type {
   ConnectedAppClient, NetworkInspector, NetworkPolicy, NetworkStatus, NetworkStart, NetworkFilters, NetworkRead,
   NetworkGet, NetworkSummary, NetworkDetails, NetworkLoss, NetworkPage, NetworkChange, NetworkWaterfall,
+  NetworkExtension, Correlation, Transport,
 } from '@rnbox/client';

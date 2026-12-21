@@ -11,7 +11,7 @@ import { temp } from './fixture.js';
 test('managed start checks the requested device before project IO, fingerprint and build', async t => {
   const project = join(temp(t), 'missing');
   const calls: string[] = [];
-  const issue = issueFor('android', 'device', 'DEVICE_OFFLINE', 'Эмулятор недоступен', 'Проверьте adb.', true);
+  const issue = issueFor('android', 'device', 'DEVICE_OFFLINE', 'Emulator unavailable', 'Check adb.', true);
   const adapter: PlatformAdapter = {
     ...androidAdapter,
     async preflight(_, requested) {

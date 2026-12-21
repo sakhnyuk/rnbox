@@ -5,10 +5,10 @@ import test from 'node:test';
 import { operation } from '@rnbox/client';
 import type { Command } from '@rnbox/client/embedded';
 import { embeddedApp } from '../src/app/index.js';
-import { exampleResults, fixtureV2, installationFixture } from './embedded-fixture.js';
+import { exampleResults, embeddedFixture, installationFixture } from './embedded-fixture.js';
 
 test('every operation checks capability, success, refusal and malformed result', async (t) => {
-  const { attach, ready, listener } = await fixtureV2(t);
+  const { attach, ready, listener } = await embeddedFixture(t);
   const data = exampleResults();
   const peer = await attach();
   const generation = await ready();
@@ -53,7 +53,7 @@ test('every operation checks capability, success, refusal and malformed result',
 });
 
 test('reject downgrade, policy drift, wrong installation and second peer', async (t) => {
-  const { attach, ready, item } = await fixtureV2(t);
+  const { attach, ready, item } = await embeddedFixture(t);
   for (const bad of [
     { version: 1 as never },
     { installationId: randomUUID() },
@@ -72,7 +72,7 @@ test('reject downgrade, policy drift, wrong installation and second peer', async
 });
 
 test('late write response never completes a new request or replays on reconnect', async (t) => {
-  const { attach, ready, listener } = await fixtureV2(t);
+  const { attach, ready, listener } = await embeddedFixture(t);
   const p = await attach();
   const peer = await ready();
   const data = exampleResults();
@@ -102,7 +102,7 @@ test('late write response never completes a new request or replays on reconnect'
 });
 
 test('profile is pinned to a single connection, including a reconnect with the same runtime', async (t) => {
-  const { attach, ready, listener, item } = await fixtureV2(t);
+  const { attach, ready, listener, item } = await embeddedFixture(t);
   const p = await attach();
   const peer = await ready();
   const app = embeddedApp(item, listener);
@@ -119,7 +119,7 @@ test('profile is pinned to a single connection, including a reconnect with the s
 test('sensitive fields are excluded at the common API boundary', async (t) => {
   const item = installationFixture();
   item.policy.testData = false;
-  const { attach, ready, listener } = await fixtureV2(t, item);
+  const { attach, ready, listener } = await embeddedFixture(t, item);
   const p = await attach();
   await ready();
   const app = embeddedApp(item, listener);
@@ -173,7 +173,7 @@ test('bounded parsers reject oversized or inconsistent fields', async () => {
 });
 
 test('closing the adapter leaves a borrowed listener available', async t => {
-  const {attach, ready, listener, item} = await fixtureV2(t);
+  const {attach, ready, listener, item} = await embeddedFixture(t);
   await attach();
   const peer = await ready();
   await embeddedApp(item,listener).close();

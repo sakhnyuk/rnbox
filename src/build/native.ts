@@ -16,14 +16,14 @@ const ios = z.object({ podspecPath: text });
 export function nativeModule(root: string, dir: string, platform: Platform, config: unknown,
   version: string, codegenConfig: unknown, requires: string[]): NativeModule {
   function path(value: string) {
-    if (!isAbsolute(value) || value.includes('\0') || !inside(dir, value)) throw new Error('Путь вне нативного пакета');
+    if (!isAbsolute(value) || value.includes('\0') || !inside(dir, value)) throw new Error('Path outside the native package');
     return relative(root, value);
   }
   const spec = codegenConfig == null ? null : z.object({
     name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), jsSrcsDir: text.optional(), outputDir: z.undefined().optional(),
   }).parse(codegenConfig);
   if (spec?.jsSrcsDir) {
-    if (isAbsolute(spec.jsSrcsDir)) throw new Error('Абсолютный путь Codegen');
+    if (isAbsolute(spec.jsSrcsDir)) throw new Error('Absolute Codegen path');
     path(resolve(dir, spec.jsSrcsDir));
   }
   const codegen = spec?.name ?? null;

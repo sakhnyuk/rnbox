@@ -114,7 +114,7 @@ test('small JSON text and structured +json use decoded UTF-8 bytes and never cop
   assert.equal(read('{"PRIVATE":').kind, 'invalid');
   assert.equal(read(payload.padEnd(65536)).kind, 'ready');
   assert.equal(read(payload.padEnd(65537)).kind, 'limit');
-  assert.equal(read('я'.repeat(32769)).kind, 'limit');
+  assert.equal(read('é'.repeat(32769)).kind, 'limit');
   assert.doesNotMatch(JSON.stringify(events), /PRIVATE|secret/);
 });
 
@@ -167,7 +167,7 @@ test('readers are bounded, revocable and isolated even when callbacks arrive aft
   last.onload!();
   assert.deepEqual(events.at(-1), {kind: 'ready', size: blob.size, fields: [['/important', false]]});
   assert.equal(timers.size, 3);
-  readers[1]!.result = 'я'.repeat(32769);
+  readers[1]!.result = 'é'.repeat(32769);
   readers[1]!.onload!();
   assert.equal(events.at(-1).kind, 'limit');
   const afterStop = readers[2]!.onload!;
@@ -188,11 +188,11 @@ test('readers are bounded, revocable and isolated even when callbacks arrive aft
 
 test('gzip after platform decoding reports the UTF-8 representation, not transfer bytes', () => {
   const { read } = sample();
-  const text = JSON.stringify({important:'значение', notes:'PRIVATE'.repeat(100)});
+  const text = JSON.stringify({important:'café', notes:'PRIVATE'.repeat(100)});
   const compressed = gzipSync(text);
   const decoded = gunzipSync(compressed).toString('utf8');
   const event = read(decoded);
-  assert.deepEqual(event.fields, [['/important','значение']]);
+  assert.deepEqual(event.fields, [['/important','café']]);
   assert.equal(event.size, Buffer.byteLength(text));
   assert.notEqual(event.size, compressed.length);
 });

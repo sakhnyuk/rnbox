@@ -14,7 +14,7 @@ const [first = 'A', second = 'B'] = process.argv.slice(2);
 assert.notEqual(first, second);
 function address(name) {
   const session = before.sessions.find(s => s.name === name);
-  assert.ok(session, 'Нет сессии ' + name);
+  assert.ok(session, 'No session named ' + name);
   const { hostRunId, sessionId, generation } = session;
   return { hostRunId, sessionId, generation };
 }
@@ -30,12 +30,12 @@ const ref = { ...target, revision: inbox.tree.revision,
 const press = await request({ op: 'press', target, ref });
 console.log('press', press.action);
 const editor = await wait(target, 'title', '');
-assert.ok(!editor.tree.nodes.some(n => n.testID === 'discard'), 'Нужна форма без черновика');
+assert.ok(!editor.tree.nodes.some(n => n.testID === 'discard'), 'Expected a form without a draft');
 assert.ok(editor.tree.revision > ref.revision);
 const stale = await client.request({ op: 'press', target, ref });
 assert.equal(stale.error?.code, 'STALE_REF');
 
-const text = 'Проверка RNBox';
+const text = 'RNBox check';
 const fill = await request({ op: 'fill', target, testID: 'title', text });
 console.log('fill', fill.action);
 assert.equal(fill.action.nativeConfirmed, 'yes');
@@ -46,4 +46,4 @@ const other = await request({ op: 'inspect', target: neighbor });
 assert.ok(other.tree.nodes.some(n => n.testID === 'create'));
 assert.ok(!other.tree.nodes.some(n => n.testID === 'title' || n.testID === 'discard'));
 assert.deepEqual(owners(await request({ op: 'list' })), owners(before));
-console.log(`${first} · открыт редактор с черновиком. ${second} · список задач. Владелец окна сохранился.`);
+console.log(`${first} · Editor open with a draft. ${second} · Task list. Window ownership is unchanged.`);

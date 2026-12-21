@@ -17,7 +17,7 @@
     "requestId": "r2", "ok": false,
     "error": {
       "code": "UNSUPPORTED", "outcome": "rejected",
-      "reason": "Изоляция недоступна для mmkv (shared)", "resources": { "mmkv": "shared" }
+      "reason": "Isolation unavailable for mmkv (shared)", "resources": { "mmkv": "shared" }
     }
   }
 }

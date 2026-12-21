@@ -70,7 +70,9 @@ module.exports = function createNetworkPolicy() {
         !profile.routes.length || profile.routes.length > 32) return;
     const routes = [];
     for (const r of profile.routes) {
-      if (!exact(r, ['origin', 'methods', 'path', 'query', 'request', 'response']) ||
+      const extended = r && 'extensions' in Object(r);
+      if (!exact(r, ['origin', 'methods', 'path', 'query', 'request', 'response', ...(extended ? ['extensions'] : [])]) ||
+          (extended && (!list(r.extensions, k => ['transport', 'correlation'].includes(k)) || !r.extensions.length)) ||
           !origin(r.origin) || !list(r.methods, m => methods.includes(m)) || !r.methods.length ||
           !list(r.query, k => /^[A-Za-z0-9_.-]{1,64}$/.test(k) && !sensitive(k)) ||
           !direction(r.request) || !direction(r.response) ||

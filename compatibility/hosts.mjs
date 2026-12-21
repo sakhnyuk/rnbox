@@ -63,7 +63,7 @@ async function record(args, profile) {
     terminal?.on('SIGINT', stop);
     const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(timeoutMs - Math.min(15_000, timeoutMs / 5))]);
     const checkpoint = async phase => {
-      if (terminal) await terminal.question(phase + ' · запишите память и нажмите Enter\n', { signal });
+      if (terminal) await terminal.question(phase + ' · Record memory usage and press Enter\n', { signal });
     };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);

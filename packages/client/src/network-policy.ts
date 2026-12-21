@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { extensions } from './network-trace.js';
 
 export const networkLimits = Object.freeze({
   defaultDurationMs: 60_000, maxDurationMs: 300_000, retentionMs: 300_000,
@@ -49,7 +50,7 @@ function validPath(path: string, template: boolean) {
 const route = z.strictObject({
   origin, methods: unique(grantedMethod, 16, 1),
   path: z.string().max(512).refine(path => validPath(path, true)),
-  query: unique(queryName, 64), request: direction, response: direction,
+  extensions: extensions.optional(), query: unique(queryName, 64), request: direction, response: direction,
 });
 
 // A parameter covers exactly one non-empty segment. Never use route order as precedence.

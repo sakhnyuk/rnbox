@@ -62,7 +62,7 @@ function exchange(path: string, request: wire.IpcRequest) {
 }
 
 function base({ installationId, platform }: Address) {
-  return { version: 1 as const, installationId, platform, id: randomUUID(), deadline: Date.now() + 3000 };
+  return { version: wire.EMBEDDED_VERSION, installationId, platform, id: randomUUID(), deadline: Date.now() + 3000 } as const;
 }
 
 // Only the holder of the installation lock may reclaim a refused, unchanged socket.
@@ -72,13 +72,11 @@ export async function owner(path: string, item: Installation, stopping = false) 
   if (!before.isSocket() || before.uid !== process.getuid!() || before.nlink !== 1)
     throw new AppError('UNSAFE_STATE');
   try {
-    const state = wire.listenerStatus.safeParse(await exchange(path, { ...base(item), op: 'status' }));
-    if (!state.success) throw new AppError('BAD_RESPONSE');
-    if (state.data.installationId !== item.installationId || state.data.platform !== item.platform)
+    const state = wire.parseListenerStatus(await exchange(path, { ...base(item), op: 'status' }));
+    if (state.installationId !== item.installationId || state.platform !== item.platform)
       throw new AppError('STALE_TARGET');
-    if (!stopping && ('networkInspector' in item.policy) !== (state.data.bridgeVersion === 3))
-      throw new AppError('VERSION_MISMATCH');
-    return state.data.processId;
+    if (!stopping && state.peerError) throw new AppError(state.peerError);
+    return state.processId;
   } catch (e) {
     if (!(e instanceof AppError && e.code === 'NO_LISTENER')) throw e;
     const now = lstatSync(path, { throwIfNoEntry: false });

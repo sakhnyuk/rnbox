@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { networkLimits as limits, networkRow, networkSections, networkSelection, networkStart } from './network.js';
+import { networkLimits as limits, networkRow, networkSections, networkSelection, networkStart, transport } from './network.js';
 
 const count = z.int().nonnegative();
 const positive = z.int().positive();
@@ -21,7 +21,7 @@ export const inspectorCommand = z.discriminatedUnion('action', [
 export type InspectorCommand = z.infer<typeof inspectorCommand>;
 export const inspectorRequest = z.strictObject({
   id: z.uuid(), timeoutMs: positive.max(120000), command: inspectorCommand,
-}).refine(req => JSON.stringify(req).length <= 16384);
+}).refine(req => Buffer.byteLength(JSON.stringify(req)) <= 16384);
 export type InspectorRequest = z.infer<typeof inspectorRequest>;
 
 // through is fixed at the first read. Snapshot pages advance by startSeq, changes by seq.
@@ -43,7 +43,7 @@ export type InspectorResult = z.infer<typeof inspectorResult>;
 export const inspectorFailure = z.strictObject({
   id: z.uuid(), ok: z.literal(false),
   code: z.enum([
-    'UNSUPPORTED', 'UNAVAILABLE', 'INVALID_REQUEST', 'SESSION_BUSY', 'BUSY', 'STALE_REF', 'STALE_CURSOR',
+    'VERSION_MISMATCH', 'UNSUPPORTED', 'UNAVAILABLE', 'INVALID_REQUEST', 'SESSION_BUSY', 'BUSY', 'STALE_REF', 'STALE_CURSOR',
     'STALE_TARGET', 'NOT_FOUND', 'SECURE', 'TIMEOUT', 'DISCONNECTED', 'CLOSED', 'BAD_RESPONSE',
     'PROBE_ERROR', 'HOST_ERROR', 'EVICTED', 'EXPIRED', 'TOO_LARGE',
   ]),
@@ -96,9 +96,9 @@ export function matchesInspectorResult(q: InspectorCommand, result: InspectorRes
     }
     if (sections.query && !selection.include?.includes('request')) return false;
     if (!selection.include)
-      return !sections.headers && !sections.initiator && !sections.timing &&
+      return !sections.transport && !sections.correlation && !sections.headers && !sections.initiator && !sections.timing &&
         !sections.request?.body && !sections.response?.body;
-    for (const key of ['headers', 'initiator', 'timing', 'request', 'response'] as const)
+    for (const key of ['headers', 'initiator', 'timing', 'request', 'response', 'correlation', 'transport'] as const)
       if (sections[key] && !selection.include.includes(key)) return false;
   }
   return true;
@@ -111,6 +111,7 @@ export const inspectorOwner = z.discriminatedUnion('kind', [
 ]);
 export type InspectorOwner = z.infer<typeof inspectorOwner>;
 export const inspectorIntent = z.strictObject({
+  requireCorrelation: z.literal(true).optional(),
   expected: z.strictObject({ captureId: scope.captureId, generation: positive.optional() }).optional(),
   query: z.discriminatedUnion('action', [
     networkStart.extend({ action: z.literal('start') }),
@@ -119,8 +120,25 @@ export const inspectorIntent = z.strictObject({
     z.strictObject({ action: z.literal('stop') }),
     z.strictObject({ action: z.literal('clear'), details: z.literal(true) }),
   ]),
-}).refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
+}).refine(i => !i.requireCorrelation || i.query.action === 'list')
+  .refine(i => i.query.action === 'start' ? !i.expected : i.query.action !== 'get' || !!i.expected?.generation);
 export type InspectorIntent = z.infer<typeof inspectorIntent>;
 export function inspectorWrite(q: InspectorIntent['query']) {
   return q.action !== 'get' && q.action !== 'list';
+}
+
+// Private JS/native exchange. Instance and owner identity stay in the authenticated channel.
+const attempt = { ...scope, epoch: z.uuid(), attempt: positive };
+export const nativeOpen = z.strictObject({
+  ...attempt, routeIndex: count.max(31), remainingMs: positive.max(limits.maxDurationMs),
+});
+export const nativeConfirm = z.strictObject({ ...attempt, rid: count });
+export const nativeComplete = nativeConfirm.extend({ section: transport });
+export const nativeRevoke = z.strictObject(attempt);
+export type NativeOpen = z.infer<typeof nativeOpen>;
+export type NativeConfirm = z.infer<typeof nativeConfirm>;
+export type NativeComplete = z.infer<typeof nativeComplete>;
+export function matchesNativeAttempt(open: NativeOpen, confirm: NativeConfirm, result: NativeComplete) {
+  return [confirm,result].every(v => v.captureId === open.captureId && v.generation === open.generation &&
+    v.epoch === open.epoch && v.attempt === open.attempt) && confirm.rid === result.rid;
 }

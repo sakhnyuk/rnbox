@@ -33,8 +33,8 @@ export function hostManifest(project: Project) {
 export async function autolink(root: string, platform: Platform, run: Run) {
   root = realpathSync.native(root);
   const cli = join(root, 'node_modules/@react-native-community/cli/build/bin.js');
-  const invalid = () => nativeProblem(platform, 'PROJECT_INVALID', 'Не удалось прочитать autolinking проекта',
-    'Проверьте вывод локальной команды react-native config.');
+  const invalid = () => nativeProblem(platform, 'PROJECT_INVALID', 'Could not read project autolinking data',
+    'Check the local react-native config output.');
   let config;
   try {
     const { stdout } = await run(process.execPath, [cli, 'config'], { cwd: root });
@@ -53,23 +53,23 @@ export async function autolink(root: string, platform: Platform, run: Run) {
     const native = dep.platforms[platform];
     if (native == null) continue;
     const rule = catalog.get(name);
-    if (!rule) throw incompatible(platform, 'Обнаружен неизвестный модуль в autolinking');
+    if (!rule) throw incompatible(platform, 'Found an unknown module in autolinking');
     const dir = join(root, 'node_modules', name);
     if (!Object.hasOwn(declared, name) || dep.root !== dir || realpathSync.native(dir) !== dir) {
-      throw incompatible(platform, 'Нужна локальная зависимость ' + name);
+      throw incompatible(platform, 'Expected a local dependency on ' + name);
     }
     const { version, name: installedName, codegenConfig } = readManifest(join(dir, 'package.json'));
     if (installedName !== name || version !== rule.version || (native.version != null && native.version !== version)) {
       throw versionMismatch(platform, name, rule.version);
     }
     if (name === '@shopify/react-native-skia' && existsSync(join(dir, 'libs/.graphite'))) {
-      throw incompatible(platform, 'Сборка Skia с Graphite вне профиля');
+      throw incompatible(platform, 'Skia with Graphite is outside the profile');
     }
     modules[name] = version;
     try {
       nativeModules[name] = nativeModule(root, dir, platform, native, version, codegenConfig, rule.requires?.slice() ?? []);
     } catch {
-      throw incompatible(platform, 'Неверные пути или данные autolinking и Codegen для ' + name);
+      throw incompatible(platform, 'Invalid autolinking or Codegen paths or data for ' + name);
     }
     links[name] = canonical(native).replaceAll(root + '/', '<root>/');
   }
@@ -80,13 +80,13 @@ export async function autolink(root: string, platform: Platform, run: Run) {
 export function checkProjectOptions(root: string, platform: Platform, pkg: ReturnType<typeof readManifest>) {
   for (const key of ['reanimated', 'worklets']) {
     if (pkg[key]?.staticFeatureFlags !== undefined) {
-      throw nativeProblem(platform, 'PROJECT_INCOMPATIBLE', key + '.staticFeatureFlags вне профиля сборки',
-        'Используйте стандартные флаги библиотеки без переопределения в package.json.');
+      throw nativeProblem(platform, 'PROJECT_INCOMPATIBLE', key + '.staticFeatureFlags is outside the build profile',
+        'Use the default library flags without overrides in package.json.');
     }
   }
   if (pkg.codegenConfig || pkg.rnpm || pkg['react-native']?.assets ||
       readdirSync(root).some(f => /^react-native\.config\./.test(f))) {
-    throw incompatible(platform, 'Пользовательские autolinking, ресурсы и codegen приложения не поддерживаются');
+    throw incompatible(platform, 'Custom autolinking, assets and app Codegen are unsupported');
   }
 }
 
@@ -95,11 +95,11 @@ export function checkProjectOptions(root: string, platform: Platform, pkg: Retur
 function checkLock({ root, platform, expo, modules }: Project, pins: Inputs) {
   const path = join(root, 'package-lock.json');
   if (!existsSync(path)) return;
-  if (realpathSync.native(path) !== path) throw incompatible(platform, 'Недопустимая ссылка package-lock.json');
+  if (realpathSync.native(path) !== path) throw incompatible(platform, 'Invalid package-lock.json link');
   const lock = readManifest(path);
   if (![2, 3].includes(lock.lockfileVersion) || !lock.packages || typeof lock.packages !== 'object') {
-    throw nativeProblem(platform, 'PROJECT_INVALID', 'Не удалось проверить package-lock.json',
-      'Обновите lock-файл с помощью поддерживаемой версии npm.');
+    throw nativeProblem(platform, 'PROJECT_INVALID', 'Could not verify package-lock.json',
+      'Update the lockfile using a supported npm version.');
   }
   const manifest = join(root, 'package.json');
   const owner = expo ? expoMetroOwner(manifest) : metroOwner(manifest);
@@ -112,8 +112,8 @@ function checkLock({ root, platform, expo, modules }: Project, pins: Inputs) {
     const installed = join(dir, 'package.json');
     if (!inside(root, dir) || !existsSync(installed) || realpathSync.native(installed) !== installed ||
         typeof entry?.version !== 'string' || entry.version !== readManifest(installed).version) {
-      throw nativeProblem(platform, 'VERSION_MISMATCH', 'Установка ' + name + ' не соответствует package-lock.json',
-        'Сверьте зависимости проекта и повторите npm ci.');
+      throw nativeProblem(platform, 'VERSION_MISMATCH', 'The installed version of ' + name + ' does not match package-lock.json',
+        'Check project dependencies and rerun npm ci.');
     }
   }
 }
@@ -129,9 +129,9 @@ export async function inspectProject(path: string, platform: Platform, run: Run)
     return result;
   }
   const componentName = readManifest(join(root, 'app.json')).name;
-  if (typeof componentName !== 'string' || !componentName.trim()) throw new Error('Не задано app.json.name');
+  if (typeof componentName !== 'string' || !componentName.trim()) throw new Error('Missing app.json.name');
   for (const f of ['index.js', 'metro.config.js', 'babel.config.js']) {
-    if (!statSync(join(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error('Не найден ' + f);
+    if (!statSync(join(root, f), { throwIfNoEntry: false })?.isFile()) throw new Error('Missing ' + f);
   }
   const versions = {
     react: profile.react, 'react-native': profile['react-native'], metro: profile.metro,

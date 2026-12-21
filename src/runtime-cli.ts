@@ -15,12 +15,12 @@ import { platformAdapter } from './build/platform.js';
 import { buildProject, platformDoctor } from './build/service.js';
 import { sessionUpdates } from './session-updates.js';
 
-const usage = `Инструкции для агента
+const usage = `Agent instructions
 rnbox skills [install|debug|network|e2e|performance|sessions|visual] [--json]
 rnbox skills meta plan | apply --plan <digest> | remove [--project <path>] [--json]
 rnbox updates [--connected] [--json]
 
-Приложение Embedded или Hosted
+Embedded or Hosted app
 rnbox status | inspect
 rnbox press | owners --test-id <id>
 rnbox fill --test-id <id> (--stdin | --text <value>)
@@ -29,22 +29,22 @@ rnbox react [--test-id <id>]
 rnbox network [read|clear]
 rnbox profile [start|read|stop]
 rnbox logs | errors [--since <n>] [--history-id <id>]
-Общие параметры
+Common options
   [--project <path>] [--target <id> | --session <name>] [--test-data] [--timeout-ms <n>] [--json]
-Переменная RNBOX_CONTEXT закрепляет приложение за задачей. Явный выбор действует на один вызов.
+RNBOX_CONTEXT binds an app to the task. An explicit selection applies to one invocation.
 
-Network Inspector в Embedded Debug
-Для всех команд требуется привязка RNBOX_CONTEXT и разрешённый профиль. Подробности в rnbox skills network.
-rnbox network start --capture details --policy <name> [--duration-ms <n>]
+Network Inspector in Embedded Debug
+All commands require a bound RNBOX_CONTEXT and an approved profile. See rnbox skills network.
+rnbox network start --capture details --policy <name> [--extensions correlation,transport] [--duration-ms <n>]
 rnbox network list [--limit <n>]
-rnbox network get <ref> [--payload | --response] [--select <pointer>] [--headers] [--initiator] [--timing]
+rnbox network get <ref> [--payload | --response] [--select <pointer>] [--headers] [--initiator] [--timing] [--correlation] [--transport]
 rnbox network wait | watch | waterfall
 rnbox network stop
 rnbox network clear --details
-Фильтры list, wait, watch и waterfall
-  [--since <cursor>] [--method <method>] [--status <code|class>] [--url <fragment>] [--failed] [--pending] [--slower-than <ms>]
+Filters for list, wait, watch and waterfall
+  [--since <cursor>] [--action <uuid>] [--method <method>] [--status <code|class>] [--url <fragment>] [--failed] [--pending] [--slower-than <ms>]
 
-Подготовка Embedded
+Embedded setup
 rnbox embedded doctor [--project <path>] [--json]
 rnbox embedded plan --platform android|ios --operations <list> [--port <n>] [--network-policy <file>]
   [--test-data] [--project <path>] [--device <id>] [--json]
@@ -53,14 +53,14 @@ rnbox embedded apply --platform android|ios --operations <list> --port <n> --pla
 rnbox embedded verify | remove --target <id> [--project <path>] [--json]
 rnbox embedded start | stop [--project <path>] [--target <id>] [--platform android|ios] [--json]
 
-Управление Hosted и команды с указанием сессии
+Hosted management and session commands
 rnbox doctor [--project <path>] [--platform android|ios [--host auto|managed|injected]] [--device <id>] [--json]
 rnbox build | start --platform android|ios [--host auto|managed|injected] [--project <path>] [--device <id>]
 rnbox cache list | prune
 rnbox start | stop | session list
 rnbox session create <name> [--project <path>] [--require-isolated <resource,...>]
 rnbox session reset <name> [--require-isolated <resource,...>]
-Ресурсы для --require-isolated — asyncStorage, mmkv, files, cookies, network.
+Resources for --require-isolated include asyncStorage, mmkv, files, cookies and network.
 rnbox session destroy | hide | unpin | back <name>
 rnbox show <name> [--switch] [--pin]
 rnbox screenshot <name> [--test-id <id> | --ref <json>] [--wait stable] --out <file.png>
@@ -78,11 +78,11 @@ rnbox health | diagnose <name>
 rnbox wait <name> --healthy
 rnbox wait <name> [--test-id <id>] [--text <value>] [--route <name>]
   [--value <value> | --changed-from <value> | --absent] [--visibility visible|hidden]
-rnbox trace <name> press|fill|back [аргументы действия] [--until <text>]
+rnbox trace <name> press|fill|back [action arguments] [--until <text>]
   [--until-test-id <id>] [--until-route <name>] [--until-value <value>]
   [--until-visibility visible|hidden] [--until-absent] [--until-changed-from <value>]
-Вместо имени можно задать --host-run-id <run> --session-id <id> --generation <n>.
-Сессионные команды принимают --timeout-ms <n>. Для JSON вместо интерактивной panel используйте session list --json.`;
+Instead of a name, specify --host-run-id <run> --session-id <id> --generation <n>.
+Session commands accept --timeout-ms <n>. For JSON output, use session list --json instead of the interactive panel.`;
 
 function parse(args: string[]) {
   return parseArgs({
@@ -147,7 +147,7 @@ function command({ positionals, values }: ReturnType<typeof parse>): Command | '
   const target = explicit ? { hostRunId, sessionId, generation: Number(generation) } : name;
   let reference: unknown;
   if (ref !== undefined) {
-    try { reference = JSON.parse(ref); } catch { throw new Error('Некорректный JSON ссылки'); }
+    try { reference = JSON.parse(ref); } catch { throw new Error('Invalid reference JSON'); }
   }
   const args = {
     ...other, ...(since !== undefined && { since: Number(since) }), ...(testID !== undefined && { testID }), ...(text !== undefined && { text }),
@@ -166,7 +166,7 @@ function command({ positionals, values }: ReturnType<typeof parse>): Command | '
 function describeIssue(issue: EnvironmentIssue) {
   const candidates = issue.candidates?.length ? ' ' + issue.candidates.join(', ') : '';
   return '[' + issue.platform + '/' + issue.stage + '] ' + issue.code + ' — ' + issue.reason +
-    ' ' + issue.hint + ' Повтор — ' + (issue.retryable ? 'да' : 'нет') + '.' + candidates;
+    ' ' + issue.hint + ' Retryable — ' + (issue.retryable ? 'yes' : 'no') + '.' + candidates;
 }
 
 export async function main(args: string[]): Promise<number> {
@@ -201,7 +201,7 @@ export async function main(args: string[]): Promise<number> {
       let regions;
       if (mask !== undefined) {
         try { regions = rectSchema.array().max(128).parse(JSON.parse(mask)); }
-        catch { throw new VisualError('INVALID_OPTIONS', 'Ожидается JSON-массив прямоугольников --mask'); }
+        catch { throw new VisualError('INVALID_OPTIONS', 'Expected a JSON array of rectangles for --mask'); }
       }
       const result = await client.diff({ before: action, after, out, ...(regions && { mask: regions }),
         ...(threshold !== undefined && { threshold: Number(threshold) }),
@@ -234,7 +234,7 @@ export async function main(args: string[]): Promise<number> {
       const report = platform ? await platformDoctor(values.project ?? '.', await platformAdapter(platform), values.device, host)
         : await doctor(values);
       if (values.json) console.log(JSON.stringify(report));
-      else console.log(`RNBox doctor — ${report.project} — ${report.ok ? 'OK' : 'ошибка'}`);
+      else console.log(`RNBox doctor — ${report.project} — ${report.ok ? 'OK' : 'error'}`);
       if (!values.json && report.host) console.log(`host: ${report.host.selected ?? '—'} (${report.host.reason})`);
       for (const check of report.checks) {
         if (!check.ok) console.error(check.name + ': ' + (check.issue ? describeIssue(check.issue) : check.reason));
@@ -247,9 +247,9 @@ export async function main(args: string[]): Promise<number> {
       try { mode = boundMode(process.env.RNBOX_CONTEXT); } catch { /* Unknown contexts cannot authorize stop. */ }
       if (mode !== 'hosted') {
         const code = mode === 'embedded' ? 'EMBEDDED_CONTEXT' : 'CONTEXT_LOST';
-        const reason = 'Не подтверждён контекст Hosted. Команда остановки не отправлена.';
-        const hint = mode === 'embedded' ? 'Для остановки слушателя используйте rnbox embedded stop.'
-          : 'Проверьте каталог проекта и RNBOX_CONTEXT.';
+        const reason = 'Could not verify the Hosted context. The stop command was not sent.';
+        const hint = mode === 'embedded' ? 'Use rnbox embedded stop to stop the listener.'
+          : 'Check the project directory and RNBOX_CONTEXT.';
         if (values.json) console.log(JSON.stringify({ ok: false, code, outcome: 'rejected', reason, hint }));
         else console.error(reason, hint);
         return 2;
@@ -292,7 +292,7 @@ export async function main(args: string[]): Promise<number> {
     if (values.json) console.log(JSON.stringify(result));
     else if (result.ok) {
       if (result.op === 'start') console.log(`RNBox PID ${result.pid}\n${result.connectUrl}`);
-      else if (result.op === 'list' && !result.host) console.log('Ожидается подключение хоста');
+      else if (result.op === 'list' && !result.host) console.log('Waiting for a host connection');
       else console.log(JSON.stringify(result, null, 2));
     }
     if (!result.ok) {
@@ -307,7 +307,7 @@ export async function main(args: string[]): Promise<number> {
       return 1;
     }
     const reason = error instanceof Error && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS')
-      ? usage : error instanceof Error ? error.message : 'Ошибка команды';
+      ? usage : error instanceof Error ? error.message : 'Command failed';
     if (args.includes('--json')) console.log(JSON.stringify({ ok: false, reason,
       ...(error instanceof VisualError && { code: error.code }) }));
     console.error(reason);

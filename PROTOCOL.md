@@ -4,13 +4,28 @@ The [wire schemas](src/protocol.ts) define the contract. The [session fixture](e
 
 ## Embedded network inspection
 
-Embedded uses a [separate bridge](packages/client/src/embedded.ts). Hosted v1 and Embedded v2 retain the original network metadata read and clear operations. Keep their existing frames unchanged.
+Embedded uses a [separate bridge](packages/client/src/embedded.ts). Every Embedded installation uses protocol 5. The listener and app must agree on the protocol before exchanging commands. A mismatch returns `VERSION_MISMATCH` without a downgrade. Hosted uses its own protocol. Both modes support reading and clearing network metadata when the target grants network access.
 
-Embedded v3 requires policy.networkInspector, the network operation and networkInspector in the live hello. Verify the target's status. Protocol version alone grants no access.
+Detail capture requires `policy.networkInspector`, the network operation and `networkInspector` in the live hello. Verify the target's status. Protocol version alone grants no access.
 
 The listener verifies ownership before sending [network commands](packages/client/src/network-wire.ts) with `op: "networkInspector"`, captureId and generation. The app applies field selection and size limits. Replies are limited to 256 KiB in UTF-8. Verify any unknown write outcome before acting again.
 
 Start, list, get, stop and clear operate on a capture. List returns up to 25 rows per call. Head fixes a boundary, snapshot orders by start time and changes uses change order. Preserve through during pagination. The [client](packages/client/src/network-client.ts) filters the allowed representation, waits, watches and computes overlaps. Replacing a capture invalidates references and cursors.
+
+### Optional trace extensions
+
+Each route grants only the extensions in its `extensions` list. Omitting the list grants neither extension. The listener checks the installed policy, authenticated peer and current owner. The live hello describes each configured extension with either a refusal reason or its available sources and measures. A missing inspector grants nothing. A start requests an explicit subset of ready extensions. An unsupported request fails as a whole. Omitting the list starts ordinary details.
+
+| Extension | Required evidence | Limits per XHR |
+| --- | --- | --- |
+| `correlation` | Direct programmatic press requires inspect, press, react, verified Fabric delivery and a synchronous send from the handler. | 32 nodes, 48 edges and gaps combined |
+| `transport` | The native module must associate the exact attempt with its Call or task and verify the complete route. Network access alone can suffice. | 8 connections, 8 transactions, 64 marks |
+
+A ticketed press carries a one-use nonce, action ID, remaining budget, capture ID and generation on the private bridge. Ordinary actions retain the original frame. Only the issuing session can confirm the action. An ID in the acknowledgement identifies an attempt. To match a row the [evidence graph](packages/client/src/network-trace.ts) must prove both direct edges from action to handler to send. One handler can send multiple requests. The SDK checks authorized details while scanning pages. A change must match the exact row revision. A lost detail breaks the scan with `EVENTS_LOST`. Summaries and cursors contain no action ID.
+
+Select the extensions explicitly on `get`. A later observation updates the existing row. A pending section at the read deadline can be returned as pending. A policy gap may retain authorized evidence through send while withholding the entire transport and all response-dependent observations. Never infer a redirect destination from a gap.
+
+JS events use one performance clock. Each native interval identifies its own source, clock, endpoints and quality. TLS is contained in connect. Keep connection attempts separate from exchanges. Reuse and cache hits can leave phases unobserved. Compare durations within their clock domains. A temporal edge to a React commit establishes order only. Check the resulting UI independently.
 
 ## Host transport
 

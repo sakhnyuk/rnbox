@@ -17,8 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError, installation, type Installation } from '@rnbox/client';
-import { installationV3, type InspectorOwner } from '@rnbox/client/embedded';
-import { connection } from '@rnbox/client/protocol';
+import { connection, EMBEDDED_VERSION, type InspectorOwner } from '@rnbox/client/embedded';
 import { address, type Address } from '../commands.js';
 
 export function appHome() {
@@ -59,7 +58,7 @@ function directory(home: string, keys: string[], create = false) {
   }
   return path;
 }
-function read<T>(path: string, schema: z.ZodType<T>): T {
+function read<T>(path: string, schema: z.ZodType<T>, expectedVersion?: number): T {
   if (!safe(path, true)) throw new AppError('MISSING_STATE');
   let fd: number | undefined;
   try {
@@ -73,8 +72,13 @@ function read<T>(path: string, schema: z.ZodType<T>): T {
       (info.mode & 0o777) !== 0o600
     )
       throw new AppError('UNSAFE_STATE');
-    return schema.parse(JSON.parse(readFileSync(fd, 'utf8')));
-  } catch {
+    const value: unknown = JSON.parse(readFileSync(fd, 'utf8'));
+    if (expectedVersion !== undefined && value && typeof value === 'object' && 'version' in value &&
+        typeof value.version === 'number' && value.version !== expectedVersion)
+      throw new AppError('VERSION_MISMATCH');
+    return schema.parse(value);
+  } catch (error) {
+    if (error instanceof AppError) throw error;
     throw new AppError('INVALID_STATE');
   } finally {
     if (fd !== undefined) closeSync(fd);
@@ -83,17 +87,19 @@ function read<T>(path: string, schema: z.ZodType<T>): T {
 export function installations(home = appHome()) {
   const root = directory(home, ['embedded', 'installations']);
   if (!root) return [];
-  return readdirSync(root).map((id) => {
+  return readdirSync(root).map(id => {
     const path = join(root, id);
     if (!z.uuid().safeParse(id).success || !safe(path)) throw new AppError('INVALID_STATE');
-    const item = read(join(path, 'installation.json'), z.union([installation, installationV3]));
+    const item = read(join(path, 'installation.json'), installation, EMBEDDED_VERSION);
     if (item.installationId !== id) throw new AppError('INVALID_STATE');
     return item;
   });
 }
 export function readConnection(id: string, home = appHome()) {
-  const dir = directory(home, ['embedded', 'installations', z.uuid().parse(id)]);
-  if (!dir) throw new AppError('NO_TARGET');
+  const item = installations(home).find(i => i.installationId === id);
+  if (!item) throw new AppError('NO_TARGET');
+  const dir = join(installationDirectory(home), id);
+  if (!safe(dir)) throw new AppError('NO_TARGET');
   return read(join(dir, 'connection.json'), connection);
 }
 export const key = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -150,7 +156,7 @@ export function targetId(t: Target) {
   return t.mode === 'embedded' ? t.item.installationId : 'hosted-' + key(identity(t)).slice(0, 32);
 }
 function fingerprint(item: Installation) {
-  if ('networkInspector' in item.policy) return key(item.policy.networkInspector);
+  if (item.policy.networkInspector) return key(item.policy.networkInspector);
 }
 export function bindTarget(home: string, root: string, target: Target, testData?: boolean, inspector = true) {
   const contextId = randomUUID();
@@ -255,4 +261,8 @@ export function choose(home: string, root: string, options: ConnectOptions, targ
         bound.networkProfile === fingerprint(target.item))),
     testData: permitted && options.testData !== false && (contextId === undefined || bound?.testData === true),
   };
+}
+
+export function installationDirectory(home: string) {
+  return join(home, 'embedded', 'installations');
 }

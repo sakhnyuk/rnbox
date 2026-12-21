@@ -40,12 +40,11 @@ function identity(path: string) {
   return hash([stat.dev, stat.ino, stat.birthtimeNs].join('/'));
 }
 
-// Keep the v1 journal readable by the old CLI. Only B's exact rendered
-// template predates file identities. A missing proof for a new file is a conflict.
+// Only exact v1 guides predate file identities. A missing proof for a new file is a conflict.
 export function checkEmbeddedSkill(store: Store, state: Journal, item: Entry) {
   if (item.path !== skill) return;
   const proof = read(store.stage(state) + '.skill', proofSchema);
-  check(proof ? proof.identity === identity(join(store.root, skill)) : item.after === hash(guide(true, state)), skill);
+  check(proof ? proof.identity === identity(join(store.root, skill)) : item.after === hash(guide(store, true, state)), skill);
   return proof?.applied;
 }
 
@@ -64,7 +63,12 @@ export function releaseEmbeddedStage(store: Store, state: Journal) {
   const stage = store.stage(state) + '.skill-stage';
   const stat = exists(stage);
   if (!stat) return;
-  check(stat.isFile() && stat.uid === process.getuid!() && (stat.mode & 0o777) === 0o600);
+  const item = state.files[state.pending - 1];
+  check(state.phase === 'applying' && item?.path === skill && stat.isFile() && stat.uid === process.getuid!() &&
+    (stat.mode & 0o777) === 0o600 && hash(readFileSync(stage, 'utf8')) === item.after, skill);
+  const proof = read(store.stage(state) + '.skill', proofSchema);
+  if (proof) check(proof.identity === identity(stage), skill);
+  if (stat.nlink !== 1) check(stat.nlink === 2 && proof && identity(join(store.root, skill)) === proof.identity, skill);
   unlinkSync(stage);
 }
 
@@ -84,15 +88,36 @@ export function standaloneState(store: Store) {
   return state;
 }
 
-function guide(legacy: boolean, state?: Journal) {
-  const base = join(sourceRoot, 'src/embedded-setup');
-  if (!legacy) return readFileSync(join(base, 'SKILL.md'), 'utf8');
-  if (!state) throw new SetupError('META_LEGACY', 'Прежняя инструкция доступна только для установки Embedded.');
-  const { platform, policy } = state.installation;
-  return readFileSync(join(base, 'legacy-skill-v1.txt'), 'utf8')
-    .replace('{{platform}}', platform)
+function renderV1(template: string, { installation: { platform, policy } }: Journal) {
+  return template.replace('{{platform}}', platform)
     .replace('{{capabilities}}', policy.capabilities.join(', '))
     .replace('{{testData}}', String(policy.testData));
+}
+
+// Recognize the original v1 bytes without shipping the retired text. Check
+// both the fixed template and the three values from this installation.
+function originalV1(text: string, state: Journal) {
+  const { platform, policy } = state.installation;
+  const template = text.replace(' ' + platform + ' ', ' {{platform}} ')
+    .replace(' ' + policy.capabilities.join(', ') + '.', ' {{capabilities}}.')
+    .replace('testData=' + policy.testData + '.', 'testData={{testData}}.');
+  return hash(template) === '3dee9552156a8c68da11e7b66c79381ee9f8def8faa877181cc660d5dd6349f0' &&
+    renderV1(template, state) === text;
+}
+
+function guide(store: Store, legacy: boolean, state?: Journal) {
+  const base = join(sourceRoot, 'src/embedded-setup');
+  if (!legacy) return readFileSync(join(base, 'SKILL.md'), 'utf8');
+  if (!state) throw new SetupError('META_LEGACY', 'The legacy guide is available only for Embedded installations.');
+  const backup = store.stage(state) + '.skill-v1';
+  if (privatePath(backup, true)) {
+    const text = readFileSync(backup, 'utf8');
+    check(originalV1(text, state), skill);
+    return text;
+  }
+  const installed = inspectFile(store.root, skill);
+  if (installed && originalV1(installed.text, state)) return installed.text;
+  return renderV1(readFileSync(join(base, 'legacy-skill-v1.txt'), 'utf8'), state);
 }
 
 function embeddedEntry(store: Store, state?: Journal) {
@@ -101,7 +126,7 @@ function embeddedEntry(store: Store, state?: Journal) {
     return;
   }
   if (state.phase !== 'installed')
-    throw new SetupError('SETUP_PENDING', 'Сначала завершите прерванную операцию embedded apply или remove.');
+    throw new SetupError('SETUP_PENDING', 'Finish the interrupted embedded apply or remove operation first.');
   store.registration(state);
   const entries = state.files.filter(item => item.path === skill);
   const [item] = entries;
@@ -117,7 +142,16 @@ function result(action: string, target: string | null, digest: string, changed: 
 // Publish the first missing directory as a unit, or link a single new file
 // without clobbering an existing one. Remember identities before publication.
 function stage(store: Store, tx: Transaction, state?: Journal) {
-  const text = guide(tx.action === 'restore', state);
+  // Preserve a verified original only for explicit rollback of that installation.
+  if (tx.action === 'migrate' && state) {
+    const prior = inspectFile(store.root, skill);
+    if (prior && hash(prior.text) === tx.before && originalV1(prior.text, state)) {
+      const backup = store.stage(state) + '.skill-v1';
+      if (privatePath(backup, true)) check(readFileSync(backup, 'utf8') === prior.text, skill);
+      else replace(backup, prior.text, 0o600, () => check(!exists(backup), skill));
+    }
+  }
+  const text = guide(store, tx.action === 'restore', state);
   check(hash(text) === tx.after, skill);
   const path = join(store.work, tx.stage);
   const prefix = tx.missing[0] ?? skill;
@@ -137,7 +171,7 @@ function stage(store: Store, tx: Transaction, state?: Journal) {
 function resume(tx: Transaction): never {
   const command = tx.action === 'remove' ? 'remove' :
     'apply ' + (tx.action === 'restore' ? '--legacy ' : '') + '--plan ' + tx.digest;
-  throw new SetupError('META_PENDING', 'Для завершения операции в том же проекте повторите skills meta ' + command);
+  throw new SetupError('META_PENDING', 'To finish the operation in the same project, rerun skills meta ' + command);
 }
 
 function commit(store: Store, tx: Transaction, state?: Journal) {
@@ -214,8 +248,8 @@ export function manageMeta(root: string, options: Options) {
     const target = entry ? state!.installation.installationId : null;
     const removing = options.command === 'remove';
     if (removing && target) throw new SetupError('META_OWNED',
-      'Инструкция принадлежит Embedded. Команда embedded remove --target <uuid> снимет также мост.');
-    const text = removing ? '' : guide(options.legacy, entry ? state : undefined);
+      'Embedded owns this guide. Running embedded remove --target <uuid> also removes the bridge.');
+    const text = removing ? '' : guide(store, options.legacy, entry ? state : undefined);
     const after = hash(text);
     const before = file?.after ?? null;
     const project = identity(root);
@@ -229,8 +263,8 @@ export function manageMeta(root: string, options: Options) {
     if (options.command === 'plan') return result(action, target, digest, false);
     if (!removing && options.digest !== digest) {
       const replay = action === 'unchanged' &&
-        (applied === options.digest || options.legacy && plan(hash(guide(false))) === options.digest);
-      if (!replay) throw new SetupError('PLAN_CHANGED', 'Сверьте новый skills meta plan до применения.');
+        (applied === options.digest || options.legacy && plan(hash(guide(store, false))) === options.digest);
+      if (!replay) throw new SetupError('PLAN_CHANGED', 'Review the new skills meta plan before applying it.');
     }
     if (action === 'unchanged') return result(action, target, options.digest ?? digest, false);
     const next = transaction.parse({
@@ -240,7 +274,7 @@ export function manageMeta(root: string, options: Options) {
     // Do not leave an unfinishable transaction if publication would cross volumes.
     const parent = dirname(join(root, next.missing[0] ?? skill));
     if (!removing && lstatSync(parent).dev !== lstatSync(store.work).dev)
-      throw new SetupError('META_VOLUME', 'Для атомарной записи нужны проект и RNBOX_HOME на одном томе.');
+      throw new SetupError('META_VOLUME', 'Atomic writes require the project and RNBOX_HOME to be on the same volume.');
     // Record the private stage name before its first write so a retry can reuse it.
     try {
       save(pending, next);

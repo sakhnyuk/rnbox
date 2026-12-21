@@ -114,7 +114,7 @@ export function matrix(reports, observations = []) {
 }
 
 export function markdown({ rows, comparisons }) {
-  const lines = ['# Совместимость хостов', '', '| Платформа | Проект | Запрос | Выбор | Статус | Детали |',
+  const lines = ['# Host compatibility', '', '| Platform | Project | Requested | Selected | Status | Details |',
     '|---|---|---|---|---|---|'];
   const unique = values => [...new Set(values.filter(Boolean))].join(', ') || '—';
   for (const row of rows) {
@@ -125,8 +125,8 @@ export function markdown({ rows, comparisons }) {
   }
   for (const group of comparisons) {
     lines.push('', '## ' + [group.platform, group.device, group.conditions].join(' · '), '',
-      group.paired ? 'Есть оба режима.' : 'Нет сопоставимой пары.', '',
-      '| Режим | Сборка, мс | Кеш, мс | Старт, мс | 0 / 1 / 2 / после destroy, КиБ |',
+      group.paired ? 'Both modes are available.' : 'No comparable pair.', '',
+      '| Mode | Build, ms | Cache, ms | Startup, ms | 0 / 1 / 2 / after destroy, KiB |',
       '|---|---:|---:|---:|---|');
     for (const mode of ['managed', 'injected', 'withOrdinaryWindow']) {
       for (const sample of group[mode]) {

@@ -42,22 +42,22 @@ export function nativeInputs({ modules, platform }: Pick<Project, 'modules' | 'p
 
 export function incompatible(platform: Platform, reason: string) {
   return nativeProblem(platform, 'PROJECT_INCOMPATIBLE', reason,
-    'Сверьте локальные зависимости и вывод react-native config с профилем сборки.');
+    'Compare local dependencies and react-native config output with the build profile.');
 }
 
 export function versionMismatch(platform: Platform, name: string, version: string) {
-  return nativeProblem(platform, 'VERSION_MISMATCH', 'Для сборки требуется ' + name + '@' + version,
-    'Проверьте версию пакета и диапазоны зависимостей, затем повторите установку.');
+  return nativeProblem(platform, 'VERSION_MISMATCH', 'The build requires ' + name + '@' + version,
+    'Check the package version and dependency ranges, then reinstall.');
 }
 
 // Resolve package roots without requiring packages to export package.json. Stop at the app boundary.
 function resolvePackage(root: string, owner: string, name: string, platform: Platform) {
-  if (!/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(name)) throw incompatible(platform, 'Некорректное имя пакета');
+  if (!/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(name)) throw incompatible(platform, 'Invalid package name');
   for (let dir = owner; inside(root, dir); dir = dirname(dir)) {
     if (dir !== root && basename(dir) === 'node_modules') continue;
     const path = join(dir, 'node_modules', name);
     if (existsSync(path)) {
-      if (realpathSync.native(path) !== path) throw incompatible(platform, 'Найдена ссылка на внешний пакет');
+      if (realpathSync.native(path) !== path) throw incompatible(platform, 'Found a link to an external package');
       return path;
     }
     if (dir === root) break;
@@ -85,13 +85,13 @@ export async function checkGraph(root: string, platform: Platform, modules: Inpu
     const manifest = readManifest(join(dir, 'package.json'));
     const rule = dir === root ? undefined : catalog.get(manifest.name);
     if (dir !== root && manifest.codegenConfig && !rule && manifest.name !== 'react-native') {
-      throw incompatible(platform, 'Обнаружен Codegen вне профиля autolinking');
+      throw incompatible(platform, 'Found Codegen outside the autolinking profile');
     }
     const deps = { ...manifest.peerDependencies, ...(dir === root && manifest.devDependencies),
       ...manifest.dependencies, ...manifest.optionalDependencies };
     for (const name of [...(rule?.requires ?? []), ...Object.keys(rule?.inputs?.[platform] ?? {})]) {
       if (!Object.hasOwn(deps, name) || !resolvePackage(root, dir, name, platform)) {
-        throw incompatible(platform, 'Не найдена обязательная зависимость ' + name);
+        throw incompatible(platform, 'Missing required dependency ' + name);
       }
     }
     for (const [name, range] of Object.entries(deps)) {
@@ -100,13 +100,13 @@ export async function checkGraph(root: string, platform: Platform, modules: Inpu
       const input = Object.hasOwn(inputs, name) ? inputs[name] : undefined;
       if (!path) {
         if (linked && !manifest.peerDependenciesMeta?.[name]?.optional && !manifest.optionalDependencies?.[name]) {
-          throw incompatible(platform, 'Отсутствует нативная зависимость ' + name);
+          throw incompatible(platform, 'Missing native dependency ' + name);
         }
         continue;
       }
       if (linked || input || name === 'react-native') {
         if (path !== join(installed, name) || (linked && !Object.hasOwn(modules, name))) {
-          throw incompatible(platform, 'Пакет не совпадает с autolinking проекта — ' + name);
+          throw incompatible(platform, 'Package differs from project autolinking — ' + name);
         }
         const expected = linked?.version ?? input ?? profile['react-native'];
         const pkg = readManifest(join(path, 'package.json'));
@@ -117,7 +117,7 @@ export async function checkGraph(root: string, platform: Platform, modules: Inpu
       } else if (!queue.has(path)) {
         if (existsSync(join(path, platform)) ||
             (platform === 'ios' && readdirSync(path).some(f => /\.podspec(\.json)?$/.test(f)))) {
-          throw incompatible(platform, 'Обнаружен нативный пакет вне профиля autolinking');
+          throw incompatible(platform, 'Found a native package outside the autolinking profile');
         }
         if (!existsSync(join(path, 'package.json'))) continue;
       }

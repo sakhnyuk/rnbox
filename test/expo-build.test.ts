@@ -84,21 +84,21 @@ test('Expo stage must match the project except for the explicitly excluded launc
   assert.equal(project.modules['react-native-reanimated'], '4.7.1');
   assert.deepEqual(project.native['react-native-reanimated']?.requires, ['react-native-worklets']);
   assert.deepEqual(hostManifest(project).expo?.autolinking.exclude, Object.keys(launcher));
-  await assert.rejects(expoLinks(root, 'android', run, true), /вне профиля/);
+  await assert.rejects(expoLinks(root, 'android', run, true), /outside the .*profile/);
   resolved.splice(0, Object.keys(launcher).length);
   assert.equal((await expoLinks(root, 'android', run, true)).autolinking, autolinking);
   duplicates.push('expo');
-  await assert.rejects(expoLinks(root, 'android', run, true), /дубликаты/);
+  await assert.rejects(expoLinks(root, 'android', run, true), /duplicate/);
   duplicates.pop();
   resolved[0]!.projects[0]!.sourceDir = '/outside/android';
-  await assert.rejects(expoLinks(root, 'android', run, true), /за пределами/);
+  await assert.rejects(expoLinks(root, 'android', run, true), /outside the local installation/);
   assert.equal(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).expo, undefined);
 });
 
 test('Expo rejects an empty native target before deriving its directory', async t => {
   const { root, resolved, run } = fixture(t);
   resolved[0]!.projects = [];
-  await assert.rejects(expoLinks(root, 'android', run, false), /Нет нативного каталога/);
+  await assert.rejects(expoLinks(root, 'android', run, false), /Missing native Expo Modules directory/);
 });
 
 test('doctor reports the Expo project once, includes Crypto and rejects unsupported flags', async t => {

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { source } from './devtools.js';
 import { headerName, httpMethod, jsonPointer, networkLimits as limits, policyName, queryName, safeNetworkUrl } from './network-policy.js';
 
+import { extensions, extension, extensionReadiness, correlation, transport } from './network-trace.js';
+export * from './network-trace.js';
 export { networkLimits, networkPolicy, networkRoute, networkResponseRoute, jsonPointer, type NetworkPolicy } from './network-policy.js';
 
 const count = z.int().nonnegative();
@@ -10,20 +12,21 @@ const status = z.int().min(100).max(599);
 const fields = z.enum(['headers', 'request', 'response', 'initiator', 'timing']);
 const include = z.array(fields).min(1).max(5).refine(values => new Set(values).size === values.length);
 export const networkReadiness = z.strictObject({
-  policy: policyName, fields: include,
+  policy: policyName, fields: include, extensions: extensionReadiness.optional(),
 });
 export type NetworkStatus = z.infer<typeof networkReadiness> & { limits: typeof limits };
 export const networkStart = z.strictObject({
-  capture: z.literal('details'), policy: policyName,
+  capture: z.literal('details'), policy: policyName, extensions: extensions.optional(),
   durationMs: z.int().min(1).max(limits.maxDurationMs).optional(),
 });
 export const networkFilters = z.strictObject({
-  method: httpMethod.optional(), status: z.union([status, z.enum(['1xx', '2xx', '3xx', '4xx', '5xx'])]).optional(),
+  actionId: z.uuid().optional(), method: httpMethod.optional(), status: z.union([status, z.enum(['1xx', '2xx', '3xx', '4xx', '5xx'])]).optional(),
   url: z.string().min(1).max(512).optional(), failed: z.boolean().optional(),
   pending: z.boolean().optional(), slowerThanMs: ms.optional(),
 });
 export const networkSelection = z.union([
-  z.strictObject({ include: include.optional() }),
+  z.strictObject({ include: z.array(z.union([fields, extension])).min(1).max(7)
+    .refine(v => new Set(v).size === v.length).optional() }),
   z.strictObject({ section: z.enum(['request', 'response']), select: jsonPointer }),
 ]);
 
@@ -64,6 +67,7 @@ export const networkSections = z.strictObject({
   }).refine(i => !!(i.source || i.frames?.length || i.reason)).optional(),
   timing: z.strictObject({ sendMs: ms, loadendMs: ms.optional() })
     .refine(t => t.loadendMs === undefined || t.loadendMs >= t.sendMs).optional(),
+  correlation: correlation.optional(), transport: transport.optional(),
 });
 export type NetworkSummary = z.infer<typeof summary> & { ref: string };
 export type NetworkDetails = NetworkSummary & { sections: z.infer<typeof networkSections> };

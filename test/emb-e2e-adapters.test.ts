@@ -8,7 +8,7 @@ import { request } from '@rnbox/client/embedded';
 import { createTest, TestFailure } from '@rnbox/test';
 import { embeddedApp } from '../src/app/embedded.js';
 import { hostedApp } from '../src/app/hosted.js';
-import { exampleAction, fixtureV2, installationFixture } from './embedded-fixture.js';
+import { exampleAction, embeddedFixture, installationFixture } from './embedded-fixture.js';
 import { discardDraft, exerciseDraft, missingDiscard } from './emb-e2e-draft.js';
 import { temp } from './fixture.js';
 
@@ -43,7 +43,7 @@ function relay(bug: boolean) {
 type Relay = ReturnType<typeof relay>;
 
 async function embedded(t: TestContext, platform: Platform, state: Relay) {
-  const { listener, item, attach, ready } = await fixtureV2(t, installationFixture(platform));
+  const { listener, item, attach, ready } = await embeddedFixture(t, installationFixture(platform));
   const peer = await attach({ capabilities: ['inspect', 'owners', 'press', 'fill'] });
   await ready();
   const root = randomUUID();
@@ -136,7 +136,7 @@ test('wrong JSX line stops the scenario before filling', async t => {
 });
 
 test('wait follows AppClient semantics for NO_ROOT and terminal errors', async t => {
-  const { listener, item, attach, ready } = await fixtureV2(t);
+  const { listener, item, attach, ready } = await embeddedFixture(t);
   const peer = await attach({ capabilities: ['inspect'] });
   await ready();
   const app = embeddedApp(item, listener);
@@ -166,7 +166,7 @@ test('wait follows AppClient semantics for NO_ROOT and terminal errors', async t
 for (const op of ['press', 'fill'] as const) {
   for (const code of ['STALE_REF', 'TIMEOUT', 'DISCONNECTED'] as const) {
     test(`${op} over WS: one request on ${code}, no replay`, async t => {
-      const { listener, item, attach, ready } = await fixtureV2(t);
+      const { listener, item, attach, ready } = await embeddedFixture(t);
       const peer = await attach({ capabilities: ['inspect', op] });
       const original = await ready();
       const app = embeddedApp(item, listener);

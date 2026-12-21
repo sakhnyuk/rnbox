@@ -54,11 +54,11 @@ export async function platformDoctor(path: string, adapter: PlatformAdapter, req
   async function version(name: 'node' | 'npm', probe: () => Promise<string>) {
     try {
       const value = await probe();
-      if (value !== profile[name]) throw new Error('Ожидалось ' + profile[name] + ', найдено ' + value);
+      if (value !== profile[name]) throw new Error('Expected ' + profile[name] + ', found ' + value);
       checks.push({ name, ok: true, value });
     } catch {
       checks.push(failedCheck(name, issueFor(adapter.platform, 'environment', 'VERSION_MISMATCH',
-        'Не подтверждена версия ' + name, 'Установите ' + name + ' ' + profile[name] + '.')));
+        'Could not verify the version of ' + name, 'Install ' + name + ' ' + profile[name] + '.')));
     }
   }
   await version('node', async () => process.versions.node);
@@ -93,7 +93,7 @@ export async function connect(client: Client, adapter: PlatformAdapter, ctx: Con
   const hostMode = ctx.host ?? 'managed';
   if (report.platform !== platform || report.appId !== hostAppId[hostMode]) {
     throw new DiagnosticError(issueFor(platform, 'install', 'INSTALL_FAILED',
-      'Артефакт не соответствует выбранной платформе или хосту', 'Проверьте кеш и повторите сборку.'));
+      'Artifact does not match the selected platform or host', 'Check the cache and rebuild.'));
   }
   const { started, terminate } = await client.startOwned({ root, device, platform, key: report.key, hostMode })
     .catch(error => { throw problem(error, platform, 'connection'); });
@@ -106,14 +106,14 @@ export async function connect(client: Client, adapter: PlatformAdapter, ctx: Con
     do {
       ctx.signal?.throwIfAborted();
       const status = await client.request({ op: 'list' });
-      if (!status.ok || status.op !== 'list' || status.pid !== started.pid) throw new Error('Сервер сменился');
+      if (!status.ok || status.op !== 'list' || status.pid !== started.pid) throw new Error('The server changed');
       if (status.hostMode === hostMode && status.host?.platform === platform && status.host.buildKey === report.key) {
         return { ok: true as const, op: 'start' as const, ...report, ...nativeReport(ctx),
           pid: started.pid, device, hostRunId: status.host.hostRunId };
       }
       await delay(100, undefined, { signal: ctx.signal });
     } while (performance.now() < end);
-    throw new Error('Хост не подтвердил платформу и buildKey за 30 секунд');
+    throw new Error('The host did not confirm the platform and buildKey within 30 seconds');
   } catch (error) {
     await terminate();
     throw problem(error, platform, phase);
@@ -153,7 +153,7 @@ export async function buildProject(path: string, adapter: PlatformAdapter, start
       await stage(build, inputs);
       const result = await adapter.build(build);
       if ((await fingerprint(ctx.project.root, adapter, signal, request)).key !== key) {
-        throw new Error('Входы изменились во время сборки, повторите build');
+        throw new Error('Inputs changed during the build. Run build again');
       }
       return result;
     }, async report => {
@@ -163,7 +163,7 @@ export async function buildProject(path: string, adapter: PlatformAdapter, start
     }, signal);
   } catch (error) {
     if (signal.aborted) throw new DiagnosticError(issueFor(adapter.platform, phase, 'CANCELLED',
-      'Операция отменена', 'Проверьте состояние перед повтором.'), host);
+      'Operation canceled', 'Check the current state before retrying.'), host);
     const failure = problem(error, adapter.platform, phase);
     throw host ? new DiagnosticError(failure.issue, host) : failure;
   } finally {

@@ -11,7 +11,7 @@ import { planEmbedded } from './plan.js';
 import { standaloneState } from './meta.js';
 import { publicPlan, publicPolicy, readNetwork } from './network.js';
 import { Store } from './storage.js';
-import { exists, overlap, prepare, SetupError } from './changes.js';
+import { checkTraceSites, exists, overlap, prepare, traceSites, SetupError } from './changes.js';
 
 function parse(args: string[]) {
   const [command, ...rest] = args;
@@ -58,14 +58,15 @@ export async function setupCommand(args: string[], observations: Observations = 
   let options;
   try { options = parse(args); } catch { /* Do not echo arbitrary arguments. */ }
   if (!options) return print({ code: 'INVALID_SETUP_REQUEST',
-    hint: 'doctor | plan --platform android|ios --operations inspect,network [--network-policy file] [--port n] [--test-data] [--device id] | apply с параметрами plan и --port n --plan digest | verify|remove --target uuid. Общие параметры [--project path] [--json]' }, 2);
+    hint: 'doctor | plan --platform android|ios --operations inspect,network [--network-policy file] [--port n] [--test-data] [--device id] | apply with the plan options and --port n --plan digest | verify|remove --target uuid. Common options [--project path] [--json]' }, 2);
   try {
     const project = realpathSync(await resolveProject(options.project));
     if (options.command === 'doctor') {
       const report = await analyzeEmbedded({ project }, observations);
       const active = installations().filter(i => i.projectRoot === project)
         .map(({ installationId: targetId, policy, platform }) => ({ targetId, ...publicPolicy(policy), platform }));
-      return print({ ...report, active }, active.length || report.android.input || report.ios.input ? 0 : 1);
+      const trace = { android: traceSites(project, 'android'), ios: traceSites(project, 'ios') };
+      return print({ ...report, active, trace }, active.length || report.android.input || report.ios.input ? 0 : 1);
     }
     if ('target' in options) {
       if (options.command === 'remove') return print(await remove(project, options.target), 0);
@@ -79,10 +80,12 @@ export async function setupCommand(args: string[], observations: Observations = 
     if (port && exists(join(project, '.rnbox/embedded'))) overlap();
     const devices = device ? { [request.platform]: device } : {};
     const plan = planEmbedded(await analyzeEmbedded({ project, devices }, observations), request);
+    if (!port && plan.adapter) checkTraceSites(project, plan.adapter);
     if (!port || !plan.adapter) return print(publicPlan(plan), plan.state === 'candidate' ? 0 : 1);
     const store = new Store(project);
     const { digest, files } = await store.exclusive(async state => {
       if (state) overlap();
+      store.available();
       return prepare(project, plan, port, device, undefined, standaloneState(store)?.identity);
     }, { preview: true });
     return print({ ...publicPlan(plan), port, digest, files: files.map(({ path, before }) => ({
@@ -92,7 +95,7 @@ export async function setupCommand(args: string[], observations: Observations = 
     if (error instanceof AppError) return print({ code: error.code, hint: error.hint, outcome: error.outcome }, 1);
     if (error instanceof SetupError) return print({ code: error.code, hint: error.hint, file: error.file }, 1);
     if (['apply', 'remove', 'verify'].includes(options.command))
-      return print({ code: 'SETUP_FAILED', hint: 'Сверьте входы, права и журнал. При прерывании повторите ту же команду.' }, 1);
-    return print({ code: 'SETUP_ANALYSIS_FAILED', hint: 'Проверьте доступность каталога проекта и входы адаптеров.' }, 1);
+      return print({ code: 'SETUP_FAILED', hint: 'Check inputs, permissions and the journal. If interrupted, repeat the same command.' }, 1);
+    return print({ code: 'SETUP_ANALYSIS_FAILED', hint: 'Check access to the project directory and verify adapter inputs.' }, 1);
   }
 }

@@ -28,7 +28,7 @@ function gone(pid: number) {
 }
 
 async function server(t: TestContext) {
-  const home = join(temp(t), 'длинный'.repeat(12));
+  const home = join(temp(t), 'long-path-🌐'.repeat(12));
   const path = socketPath(home);
   assert.ok(Buffer.byteLength(path) < 104);
   const client = new Client(home);

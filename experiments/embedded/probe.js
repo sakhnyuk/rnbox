@@ -26,10 +26,12 @@ const failures = [
 const fail = (code) => {
   throw new Error(code);
 };
-const legacy = bridge && bridge.version === undefined && Platform.OS === 'android';
+const EMBEDDED_VERSION = 5;
 const hooks = () => globalThis.__RNBoxEmbeddedHandlers;
-const v3 = bridge?.version === 3;
-const inspector = v3 ? hooks()?.inspector : undefined;
+const compatible = bridge?.version === EMBEDDED_VERSION;
+const binding = compatible ? hooks()?.takePress?.() : undefined;
+const press = binding?.press;
+const inspector = compatible && bridge.policy?.networkInspector ? hooks()?.inspector : undefined;
 const inspectorErrors = ['INVALID_REQUEST', 'UNSUPPORTED', 'UNAVAILABLE', 'SESSION_BUSY', 'STALE_REF',
   'STALE_CURSOR', 'SECURE', 'NOT_FOUND', 'EVICTED', 'EXPIRED', 'TOO_LARGE', 'BAD_RESPONSE'];
 const native = ['inspect', 'press', 'fill', 'owners'];
@@ -47,7 +49,13 @@ function ready(op) {
   }
 }
 
-function valid(q) {
+function validTicket(t, id, ms) {
+  return fields(t, ['captureId', 'generation', 'actionId', 'nonce', 'remainingMs']) &&
+    isUUID(t.captureId) && isUUID(t.actionId) && isUUID(t.nonce) &&
+    new Set([t.captureId, t.actionId, t.nonce]).size === 3 && t.nonce !== id && t.actionId !== id &&
+    Number.isSafeInteger(t.generation) && t.generation > 0 && positive(t.remainingMs) && t.remainingMs <= ms;
+}
+function valid(q, id, ms) {
   if (!q || typeof q !== 'object') return false;
   const { op, ref } = q;
   if (op === 'networkInspector') return inspector?.valid(q) === true;
@@ -65,16 +73,17 @@ function valid(q) {
   if (op === 'react' && ref === undefined) return fields(q, ['op']);
   return (
     ['press', 'fill', 'owners', 'react'].includes(op) &&
-    fields(q, op === 'fill' ? ['op', 'ref', 'value'] : ['op', 'ref']) &&
+    fields(q, op === 'fill' ? ['op', 'ref', 'value'] : op === 'press' ? ['op','ref','ticket'] : ['op','ref']) &&
+    (q.ticket === undefined || validTicket(q.ticket,id,ms)) &&
     (op !== 'fill' || (typeof q.value === 'string' && q.value.length <= 2048)) &&
-    fields(ref, legacy ? ['runtime', 'element', 'testID', 'tag'] : ['runtime', 'root', 'element', 'testID', 'tag']) &&
+    fields(ref, ['runtime', 'root', 'element', 'testID', 'tag']) &&
     isUUID(ref.runtime) &&
     isUUID(ref.element) &&
-    (legacy || isUUID(ref.root)) &&
+    isUUID(ref.root) &&
     typeof ref.testID === 'string' &&
     /\S/.test(ref.testID) &&
     ref.testID.length <= 256 &&
-    (ref.tag === undefined ? !legacy : positive(ref.tag))
+    (ref.tag === undefined || positive(ref.tag))
   );
 }
 function deadline(p, ms) {
@@ -87,9 +96,9 @@ function deadline(p, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 async function owners(tag, id, ms) {
-  const raw = legacy ? bridge.owners(tag) : bridge.owners(tag, id, ms);
+  const raw = bridge.owners(tag, id, ms);
   const r = JSON.parse(await deadline(raw, ms));
-  if (r.id !== (legacy ? 'probe' : id)) fail('BAD_RESPONSE');
+  if (r.id !== id) fail('BAD_RESPONSE');
   if (r.ok !== true) fail(r.code);
   if (tag === 0) {
     if (r.result?.owners?.length !== 0) fail('BAD_RESPONSE');
@@ -231,24 +240,40 @@ async function execute(q, id, ms) {
   if (op === 'inspect') {
     const nodes = JSON.parse(await bridge.execute(op, '', ''));
     if (!Array.isArray(nodes) || nodes.length > 10000) fail('BAD_RESPONSE');
-    if (!legacy)
-      for (const n of nodes) {
-        if (
-          !fields(n, ['root', 'element', 'type', 'testID', 'tag', 'text', 'value', 'secure', 'enabled', 'visibility'])
-        )
-          fail('BAD_RESPONSE');
-        if (n.secure || !bridge.policy.testData) {
-          delete n.text;
-          delete n.value;
-        }
+    for (const n of nodes) {
+      if (
+        !fields(n, ['root', 'element', 'type', 'testID', 'tag', 'text', 'value', 'secure', 'enabled', 'visibility'])
+      )
+        fail('BAD_RESPONSE');
+      if (n.secure || !bridge.policy.testData) {
+        delete n.text;
+        delete n.value;
       }
+    }
     return { nodes, appState: AppState.currentState ?? null };
   }
   let tag;
   if (ref) {
-    const result = await bridge.execute(op, JSON.stringify(ref), value ?? '');
+    const armed = q.ticket && press?.(q.ticket, ref);
+    if (q.ticket && !armed) fail('STALE_REF');
+    let result;
+    try {
+      result = await bridge.execute(op, JSON.stringify(ref), armed?.value ?? value ?? '');
+      if (armed) {
+        const data = JSON.parse(result);
+        const keys = ['method','handlerDelivered','changeObserved','nativeConfirmed'];
+        if (!fields(data,keys) || !['native','js'].includes(data.method) ||
+            !keys.slice(1).every(key => ['yes','no','unknown'].includes(data[key]))) fail('BAD_RESPONSE');
+        const { method, changeObserved, nativeConfirmed } = data;
+        const delivered = armed.settle(method === 'native' && nativeConfirmed === 'yes');
+        return { method, handlerDelivered: delivered ? 'yes' : 'unknown', changeObserved, nativeConfirmed,
+          actionId: q.ticket.actionId };
+      }
+    } catch (error) {
+      armed?.settle(false);
+      throw error;
+    }
     if (op === 'press' || op === 'fill') {
-      if (legacy) return result;
       const { method, handlerDelivered, changeObserved, nativeConfirmed } = JSON.parse(result);
       return { method, handlerDelivered, changeObserved, nativeConfirmed };
     }
@@ -261,7 +286,6 @@ async function execute(q, id, ms) {
 }
 
 async function available(previous = []) {
-  if (legacy) return ['inspect', 'press', 'fill', 'owners'];
   const caps = [];
   for (const op of bridge.policy.capabilities) {
     if (!implemented(op)) continue;
@@ -305,7 +329,31 @@ function connect() {
     headers: { Origin: 'rnbox://embedded', Authorization: 'Bearer ' + bridge.token },
   });
   const liveInspector = () => !!inspector && hooks()?.inspector === inspector && ready('networkInspector');
-  let announced = false, closed = false;
+  let announced = false, closed = false, incompatible = false, extensions;
+  const readiness = () => liveInspector() ? hooks().extensions?.() : undefined;
+  const endpoint = hooks();
+  const { extensions: readExtensions, ready: checkReady, dispatch, disconnect } = endpoint || {};
+  const revision = binding?.revision();
+  let deferred;
+  function changedExtensions() {
+    if (hooks() !== endpoint || endpoint?.extensions !== readExtensions || endpoint?.ready !== checkReady ||
+        endpoint?.dispatch !== dispatch || endpoint?.disconnect !== disconnect ||
+        bridge !== NativeModules.RNBoxDevToolsBridge || binding?.revision() !== revision) return true;
+    const next = readiness();
+    const previous = deferred ?? extensions;
+    if (JSON.stringify(next) === JSON.stringify(previous)) return !!deferred && !binding.hasDetails();
+    // A first use of Pressability can install the last missing Fabric site.
+    // Keep the original hello as the ceiling until the last ref expires.
+    if (!announced || !previous || !next || !binding?.hasDetails() ||
+        Object.keys(next).length !== Object.keys(previous).length) return true;
+    for (const key of Object.keys(previous)) {
+      const before = previous[key], after = next[key];
+      if (JSON.stringify(before) === JSON.stringify(after)) continue;
+      if (before.ready !== false || before.reason !== 'unsupported' || after?.ready !== true) return true;
+    }
+    deferred = next;
+    return false;
+  }
   let caps,
     checking = false,
     retry;
@@ -321,12 +369,14 @@ function connect() {
     if (socket.readyState !== WebSocket.OPEN) return;
     if (!busy) {
       const next = await available(caps);
-      if ((next.join() !== caps.join() || announced !== liveInspector()) && !busy) return socket.close();
+      if (!busy && !closed && socket.readyState === WebSocket.OPEN &&
+          (next.join() !== caps.join() || announced !== liveInspector() || changedExtensions()))
+        return socket.close();
     }
     if (socket.readyState === WebSocket.OPEN) retry = setTimeout(refresh, 1500);
   }
   socket.onmessage = async ({ data }) => {
-    if (v3 && (closed || socket.readyState !== WebSocket.OPEN)) return;
+    if (closed || socket.readyState !== WebSocket.OPEN) return;
     let request;
     try {
       if (typeof data !== 'string' || data.length > 16384) return socket.close();
@@ -335,24 +385,25 @@ function connect() {
       return socket.close();
     }
     if (!caps) {
-      if (
-        checking ||
-        request?.serverToken !== bridge.serverToken ||
-        !fields(request, legacy ? ['serverToken'] : ['serverToken', 'version']) ||
-        (legacy ? request.version !== undefined : request.version !== bridge.version)
-      )
+      if (checking || request?.serverToken !== bridge.serverToken || !fields(request, ['serverToken', 'version']))
         return socket.close();
       checking = true;
+      if (request.version !== EMBEDDED_VERSION || !compatible) {
+        incompatible = true;
+        if (!compatible && request.version === EMBEDDED_VERSION)
+          return send({ version: Number.isSafeInteger(bridge.version) ? bridge.version : 0 });
+        return socket.close(4001, 'VERSION_MISMATCH');
+      }
       caps = await available();
       const base = { runtime: bridge.runtime, platform: Platform.OS, capabilities: caps };
-      if (legacy) return send({ ...base, version: 1 });
       if (closed) return;
       announced = caps.includes('network') && liveInspector();
+      extensions = readiness();
       send({
         ...base,
         version: bridge.version,
         ...(announced && { networkInspector: {
-          policy: bridge.policy.networkInspector.name, fields: inspector.fields,
+          policy: bridge.policy.networkInspector.name, fields: inspector.fields, ...(extensions && { extensions }),
         } }),
         installationId: bridge.installationId,
         policy: bridge.policy,
@@ -364,14 +415,21 @@ function connect() {
     }
     if (!isUUID(request?.id)) return socket.close();
     const { id, ...body } = request;
-    const q = legacy ? body : request.command;
-    const ms = legacy ? 5000 : request.timeoutMs;
-    const reject = (code, outcome = 'rejected') => send({ id, ok: false, code, ...(!legacy && { outcome }) });
+    const q = request.command;
+    const ms = request.timeoutMs;
+    const reject = (code, outcome = 'rejected') => send({ id, ok: false, code, outcome });
     const details = q?.op === 'networkInspector';
     if (details && !announced) return reject('UNSUPPORTED');
-    if ((!legacy && !fields(body, ['command', 'timeoutMs'])) || !positive(ms) || ms > 120000 || !valid(q))
-      return reject(legacy ? 'UNSUPPORTED' : 'INVALID_REQUEST');
+    if (!fields(body, ['command', 'timeoutMs']) || !positive(ms) || ms > 120000 || !valid(q,id,ms))
+      return reject('INVALID_REQUEST');
     if (details ? !liveInspector() : !caps.includes(q.op)) return reject('UNSUPPORTED');
+    if (details) {
+      const requested = q.action === 'start' ? q.extensions : q.selection?.include;
+      if (requested?.some(k => (k === 'transport' || k === 'correlation') && !extensions?.[k]?.ready))
+        return reject('UNSUPPORTED');
+    }
+    if (q.ticket && (!announced || !extensions?.correlation?.ready || !liveInspector() ||
+        !caps.includes('react') || !caps.includes('inspect'))) return reject('UNSUPPORTED');
     if (busy) return reject('BUSY');
     busy = true;
     try {
@@ -379,7 +437,7 @@ function connect() {
       // await a producer's thenable or leave a mutable DTO between checks.
       const result = details ? hooks().dispatch(q, { id, timeoutMs: ms }) : await execute(q, id, ms);
       if (details && !inspector.safe(q, result)) fail('BAD_RESPONSE');
-      if (!v3 || !closed) send({ id, ok: true, result }, q.op);
+      if (!closed) send({ id, ok: true, result }, q.op);
     } catch (e) {
       if (details) {
         const code = inspectorErrors.find(c => c === e?.message) ?? 'PROBE_ERROR';
@@ -389,7 +447,7 @@ function connect() {
       if (q.op === 'profile' && e?.message === 'BAD_RESPONSE')
         return reject('BAD_RESPONSE', q.mode === 'read' ? 'rejected' : 'unknown');
       const code = failures.find((c) => c === e?.code || c === e?.message) ?? 'PROBE_ERROR';
-      if (!legacy && ['UNSUPPORTED', 'UNAVAILABLE'].includes(code)) {
+      if (['UNSUPPORTED', 'UNAVAILABLE'].includes(code)) {
         caps = caps.filter((op) => op !== q.op);
         reject(code);
         socket.close();
@@ -400,29 +458,25 @@ function connect() {
       busy = false;
     }
   };
-  socket.onclose = () => {
+  socket.onclose = event => {
     if (closed) return;
     closed = true;
     clearTimeout(retry);
-    setTimeout(connect, 1000);
-    if (!legacy) {
-      try {
-        hooks()?.disconnect?.();
-      } catch {}
-    }
+    if (!incompatible && event?.reason !== 'VERSION_MISMATCH') setTimeout(connect, 1000);
+    try { disconnect?.(); } catch {}
   };
 }
 
 if (
   bridge &&
   !globalThis.__rnboxRelayConnected &&
-  (legacy ||
-    ((bridge.version === 2 || (v3 && bridge.policy?.networkInspector && bridge.policy.capabilities?.includes('network'))) &&
-      bridge.platform === Platform.OS &&
-      isUUID(bridge.installationId) &&
-      bridge.policy &&
-      Array.isArray(bridge.policy.capabilities) &&
-      Array.isArray(bridge.capabilities))) &&
+  (!compatible || (
+    bridge.platform === Platform.OS &&
+    isUUID(bridge.installationId) &&
+    Array.isArray(bridge.policy?.capabilities) &&
+    (!bridge.policy.networkInspector || bridge.policy.capabilities.includes('network')) &&
+    Array.isArray(bridge.capabilities)
+  )) &&
   bridge.token &&
   bridge.serverToken &&
   bridge.port

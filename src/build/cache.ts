@@ -21,14 +21,14 @@ const metadata = product.extend({
 }).refine(({ inputs, appId }) => {
   const host = inputs.host ?? 'managed'; // Pre-selection cache entries.
   return (host === 'managed' || host === 'injected') && appId === hostAppId[host];
-}, 'Идентификатор приложения не соответствует режиму хоста');
+}, 'The application ID does not match the host mode');
 type Entry = z.infer<typeof metadata>;
 
 function directory(path: string) {
   mkdirSync(path, { mode: 0o700, recursive: true });
   const stat = lstatSync(path);
   if (!stat.isDirectory() || stat.uid !== process.getuid!() || (stat.mode & 0o077)) {
-    throw new Error('Кеш требует приватный каталог 0700 — ' + path);
+    throw new Error('Cache requires a private directory with mode 0700 — ' + path);
   }
   return realpathSync.native(path);
 }
@@ -39,8 +39,8 @@ export function cacheRoot(home = process.env.RNBOX_HOME || join(homedir(), '.rnb
     let parent = resolve(home, 'builds');
     while (!existsSync(parent)) parent = dirname(parent);
     if (inside(project.root, realpathSync.native(parent))) {
-      throw nativeProblem(project.platform, 'BUILD_FAILED', 'Кеш сборки находится в приложении',
-        'Укажите отдельный RNBOX_HOME вне приложения.');
+      throw nativeProblem(project.platform, 'BUILD_FAILED', 'The build cache is inside the app',
+        'Set RNBOX_HOME to a separate directory outside the app.');
     }
   }
   const root = directory(resolve(home, 'builds'));
@@ -67,7 +67,7 @@ export function hold(root: string, key: string, device: string) {
   const devices = directory(join('/tmp', 'rnbox-devices-' + process.getuid!()));
   directory(join(devices, 'locks'));
   const releaseDevice = lock(devices, 'device-' + device);
-  if (!releaseDevice) throw new Error('На этом устройстве уже запущен RNBox');
+  if (!releaseDevice) throw new Error('RNBox is already running on this device');
   try {
     const release = holdBuild(root, key);
     return () => { release(); releaseDevice(); };
@@ -79,12 +79,12 @@ export function hold(root: string, key: string, device: string) {
 
 export function holdBuild(root: string, key: string) {
   const release = lock(root, 'live-' + key, true);
-  if (!release) throw new Error('Сборка занята');
+  if (!release) throw new Error('Build busy');
   return release;
 }
 
 export function mismatch(root: string, key: string, inputs: Inputs) {
-  const error = 'Нативный состав проекта несовместим с запущенным хостом';
+  const error = 'The native modules in this project are incompatible with the running host';
   try {
     const previous = read(join(root, key), key).inputs;
     return error + ' — ' + differences(previous, inputs).join(', ');
@@ -93,10 +93,10 @@ export function mismatch(root: string, key: string, inputs: Inputs) {
 
 function read(dir: string, key: string) {
   if (!lstatSync(dir).isDirectory() || !lstatSync(join(dir, 'manifest.json')).isFile()) {
-    throw new Error('Недопустимая структура кеша');
+    throw new Error('Invalid cache layout');
   }
   const entry = metadata.parse(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')));
-  if (key !== buildKey(entry.inputs)) throw new Error('Не совпадает ключ сборки');
+  if (key !== buildKey(entry.inputs)) throw new Error('Build key mismatch');
   return entry;
 }
 
@@ -112,14 +112,14 @@ function artifactPath(dir: string, entry: Artifact, platform: string) {
   const stat = lstatSync(artifact);
   const ios = platform === 'ios';
   if (ios ? !stat.isDirectory() || !artifact.endsWith('.app') : !stat.isFile() || !artifact.endsWith('.apk')) {
-    throw new Error('Неверный тип артефакта');
+    throw new Error('Invalid artifact type');
   }
   return artifact;
 }
 
 function verify(dir: string, entry: Entry) {
   const actual = tree(artifactPath(dir, entry, entry.inputs.platform!));
-  if (entry.sha256 !== actual.sha256 || entry.bytes !== actual.bytes) throw new Error('Не совпадает хеш артефакта');
+  if (entry.sha256 !== actual.sha256 || entry.bytes !== actual.bytes) throw new Error('Artifact hash mismatch');
 }
 
 export function differences(previous: Inputs, next: Inputs) {
@@ -140,7 +140,7 @@ function miss(root: string, inputs: Inputs) {
       }
     } catch { /* incomplete or concurrently pruned entry */ }
   }
-  return last ? 'Изменились входы — ' + differences(last, inputs).join(', ') : 'Нет сборки для этой платформы';
+  return last ? 'Inputs changed — ' + differences(last, inputs).join(', ') : 'No build for this platform';
 }
 
 export interface BuildReport {
@@ -173,11 +173,11 @@ export async function cached<T>(root: string, inputs: Inputs, produce: Produce,
         const candidate = read(dir, key);
         verify(dir, candidate);
         entry = candidate;
-      } catch { reason = 'Повреждён манифест или артефакт'; }
+      } catch { reason = 'Corrupt manifest or artifact'; }
     } else reason = miss(root, inputs);
     if (!entry) {
       const unlock = lock(root, 'live-' + key);
-      if (!unlock) throw new Error(reason + '. Сборка используется, остановите хост');
+      if (!unlock) throw new Error(reason + '. The build is in use. Stop the host');
       try {
         await rm(work, { recursive: true, force: true });
         const out = directory(join(work, 'out'));
@@ -185,7 +185,7 @@ export async function cached<T>(root: string, inputs: Inputs, produce: Produce,
         signal?.throwIfAborted();
         const candidate = product.parse(result);
         if (!lstatSync(out).isDirectory() || readdirSync(out).length !== 1) {
-          throw new Error('Каталог результата должен содержать один артефакт');
+          throw new Error('The output directory must contain exactly one artifact');
         }
         const artifact = artifactPath(out, candidate, inputs.platform!);
         entry = metadata.parse({ ...candidate, inputs, ...tree(artifact) });
@@ -201,7 +201,7 @@ export async function cached<T>(root: string, inputs: Inputs, produce: Produce,
     utimesSync(join(dir, 'manifest.json'), now, now);
     return await use({
       key, platform: inputs.platform!, artifact: join(dir, entry.relativePath), appId: entry.appId, bytes: entry.bytes,
-      cache: reason ? 'miss' : 'hit', reason: reason || 'Хеш и входы совпадают', modules: JSON.parse(inputs.modules!),
+      cache: reason ? 'miss' : 'hit', reason: reason || 'Hash and inputs match', modules: JSON.parse(inputs.modules!),
     });
   } finally { release(); }
 }

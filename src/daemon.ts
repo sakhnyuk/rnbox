@@ -62,9 +62,9 @@ async function bind(path: string, managed: Managed | undefined, release: (() => 
 
   async function handle(line: string, channel: Channel): Promise<Result | Delivery> {
     try {
-      if (stopping) throw new Error('Сервер останавливается');
+      if (stopping) throw new Error('Server is shutting down');
       const parsed = commandSchema.safeParse(JSON.parse(line));
-      if (!parsed.success) throw new Error('Некорректная команда');
+      if (!parsed.success) throw new Error('Invalid command');
       const command = parsed.data;
       if (command.op === 'stop') {
         await stop();
@@ -80,7 +80,7 @@ async function bind(path: string, managed: Managed | undefined, release: (() => 
           ...(run?.hostMode && { hostMode: run.hostMode }),
           window: run?.window.status() ?? { owner: null, pinned: false, active: null, queued: 0, uncertain: false } };
       }
-      if (!run) throw new Error('Ожидается подключение хоста');
+      if (!run) throw new Error('Waiting for a host connection');
       const reply = await run.execute(command, channel);
       if (reply.ok && reply.op === 'screenshot') {
         if (transport.current !== run) throw new Error('Host disconnected');
@@ -91,7 +91,7 @@ async function bind(path: string, managed: Managed | undefined, release: (() => 
       }
       return reply;
     } catch (error) {
-      return { ok: false, reason: error instanceof SyntaxError ? 'Некорректный JSON команды' :
+      return { ok: false, reason: error instanceof SyntaxError ? 'Invalid command JSON' :
         error instanceof Error ? error.message : String(error) };
     }
   }

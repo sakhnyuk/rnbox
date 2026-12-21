@@ -30,11 +30,12 @@ export async function inspectNetwork(request: Request, app: Target, signal: Abor
 }
 
 const hints: Record<string, string> = {
-  CONTEXT_REQUIRED: 'Для деталей требуется заранее привязанный RNBOX_CONTEXT.',
-  CONTEXT_LOST: 'Восстановите RNBOX_CONTEXT в исходном проекте и проверьте rnbox status.',
-  STALE_REF: 'Получите актуальную ссылку через rnbox network list.',
-  STALE_CURSOR: 'Получите новый курсор через rnbox network list.',
-  UNSUPPORTED: 'Проверьте network и networkInspector в rnbox status --json для текущего контекста.',
+  CONTEXT_REQUIRED: 'Bind RNBOX_CONTEXT before requesting details.',
+  CONTEXT_LOST: 'Restore RNBOX_CONTEXT in the original project and check rnbox status.',
+  STALE_REF: 'Get a current reference with rnbox network list.',
+  STALE_CURSOR: 'Get a new cursor with rnbox network list.',
+  VERSION_MISMATCH: 'Check the CLI, SDK and bridge versions. Agree on a manual update and a Debug rebuild.',
+  UNSUPPORTED: 'Check network and networkInspector in rnbox status --json for the current context.',
 };
 
 export async function networkCommand(request: Request, json: boolean) {
@@ -79,7 +80,7 @@ export async function networkCommand(request: Request, json: boolean) {
     if (broken) return 1;
     const error = e instanceof AppError && /^[A-Z0-9_]{1,64}$/.test(e.code) ? e : new AppError('HOST_ERROR');
     const { code, reason, outcome } = error;
-    const hint = outcome === 'unknown' ? 'Не повторяйте действие автоматически. Проверьте состояние записи.'
+    const hint = outcome === 'unknown' ? 'Do not retry automatically. Check the recording state.'
       : hints[code] ?? error.hint;
     if (json) await write(JSON.stringify({ ok: false, code, outcome, reason, hint })).catch(disconnect);
     else console.error(reason, hint);

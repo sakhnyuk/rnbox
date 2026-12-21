@@ -19,19 +19,19 @@ function render(status: Status | undefined, selected: SessionInfo | undefined, n
   const width = Math.max(1, (output.columns || 80) - 1);
   const height = Math.max(1, output.rows || 24);
   const lines: string[] = [];
-  if (!status) lines.push('RNBox   Нет связи с сервером');
+  if (!status) lines.push('RNBox   Disconnected from server');
   else {
     const { sessions, window, host } = status;
     const owner = sessions.find(s => same(s, window.owner));
-    const platform = host ? host.platform ?? 'android' : 'хост отключён';
+    const platform = host ? host.platform ?? 'android' : 'host disconnected';
     const shared = host?.sharedResources.slice(0, 8).map(v => label(v, 24)).join(', ');
     const incomplete = host && (!host.resources || Object.values(host.resources).includes('unknown'));
     lines.push(
-      `RNBox   ${platform}   ${status.mode}   Сервер PID ${status.pid}   Сессии ${sessions.length}`,
-      'Общие ресурсы   ' + (shared || '—') + (incomplete ? '   Данные неполны' : '') +
-        (selected?.requireIsolated?.length ? '   Требуется изоляция ' + label(selected.requireIsolated.join(', ')) : ''),
-      `Окно   ${window.uncertain ? 'НЕИЗВЕСТНО' : owner ? label(owner.name, 18) : '—'}` +
-        `   ${window.pinned ? 'PIN' : 'без pin'}   ${window.active ?? 'ожидание'}   В очереди ${window.queued}`,
+      `RNBox   ${platform}   ${status.mode}   Server PID ${status.pid}   Sessions ${sessions.length}`,
+      'Shared resources   ' + (shared || '—') + (incomplete ? '   Incomplete data' : '') +
+        (selected?.requireIsolated?.length ? '   Isolation required ' + label(selected.requireIsolated.join(', ')) : ''),
+      `Window   ${window.uncertain ? 'UNKNOWN' : owner ? label(owner.name, 18) : '—'}` +
+        `   ${window.pinned ? 'PIN' : 'unpinned'}   ${window.active ?? 'waiting'}   Queued ${window.queued}`,
       '',
     );
     const index = selected ? sessions.indexOf(selected) : -1;
@@ -39,19 +39,19 @@ function render(status: Status | undefined, selected: SessionInfo | undefined, n
     const start = Math.max(0, Math.min(index - Math.floor(count / 2), sessions.length - count));
     for (const [i, s] of sessions.slice(start, start + count).entries()) {
       const route = s.route ? label(s.route.name, 22) + ' @' + s.route.revision : '—';
-      const mode = window.uncertain ? '?' : s.shown ? (window.pinned ? 'PIN' : 'окно') : 'скрыта';
+      const mode = window.uncertain ? '?' : s.shown ? (window.pinned ? 'PIN' : 'window') : 'hidden';
       const line = `${i + start + 1}  ${label(s.name, 18)}  g${s.generation}  ${mode}  ` +
         `Metro ${s.metroAlive ? '✓' : '×'}  ${route}  ·  ${label(s.project.split('/').at(-1) ?? '')}`;
       lines.push((s === selected ? '› ' : '  ') + line);
     }
-    if (!sessions.length) lines.push('Нет сессий');
-    lines.push('', selected ? 'Проект   ' + label(selected.project, width) : 'Выберите сессию стрелками',
-      selected ? `Metro PID ${selected.metroPid}   Ревизия ${selected.revision}   Маршрут ` +
-        (selected.route ? label(selected.route.name) + ' @' + selected.route.revision : 'неизвестен') : '');
+    if (!sessions.length) lines.push('No sessions');
+    lines.push('', selected ? 'Project   ' + label(selected.project, width) : 'Select a session with the arrow keys',
+      selected ? `Metro PID ${selected.metroPid}   Revision ${selected.revision}   Route ` +
+        (selected.route ? label(selected.route.name) + ' @' + selected.route.revision : 'unknown') : '');
   }
   lines.push('', notice, width >= 79 ?
-    '↑↓ выбор  Enter показать  p pin/unpin  h скрыть  i маршрут  r обновить  q выход' :
-    'q выход · ↑↓ · Enter · p pin · h скрыть · i маршрут · r обновить');
+    '↑↓ select  Enter show  p pin/unpin  h hide  i route  r refresh  q quit' :
+    'q quit · ↑↓ · Enter · p pin · h hide · i route · r refresh');
   const frame = lines.map(line => line.length > width ? line.slice(0, width - 1) + '…' : line);
   if (frame.length > height) frame.splice(Math.max(0, height - 2), frame.length - height);
   return '\x1b[H\x1b[2J' + frame.map(line => line.startsWith('› ') ? '\x1b[7m' + line + '\x1b[0m' : line).join('\r\n');
@@ -59,11 +59,11 @@ function render(status: Status | undefined, selected: SessionInfo | undefined, n
 
 export async function panel(client: PanelClient, { input, output }: Terminal = { input: process.stdin, output: process.stdout }) {
   if (!input.isTTY || !output.isTTY) {
-    throw new VisualError('TTY_REQUIRED', 'Нужен интерактивный терминал. Для JSON используйте rnbox session list --json');
+    throw new VisualError('TTY_REQUIRED', 'Interactive terminal required. For JSON, use rnbox session list --json');
   }
   const controller = new AbortController();
   let status: Status | undefined, selected: SessionInfo | undefined;
-  let notice = 'Подключение…';
+  let notice = 'Connecting…';
   let busy = false, stopped = false, initial = true, confirmInspect = false;
   let lastFrame = '';
   const paint = () => {
@@ -78,11 +78,11 @@ export async function panel(client: PanelClient, { input, output }: Terminal = {
     busy = true;
     try {
       if (action) {
-        notice = 'Выполняется ' + action.op;
+        notice = 'Running ' + action.op;
         paint();
         const reply = await client.request(action, controller.signal);
         if (stopped) return;
-        notice = reply.ok ? 'Готово' : 'error' in reply ? label(reply.error.code) : 'Команда отклонена';
+        notice = reply.ok ? 'Done' : 'error' in reply ? label(reply.error.code) : 'Command rejected';
       }
       const next = await client.request({ op: 'list' }, controller.signal);
       if (!next.ok || next.op !== 'list') throw new Error();
@@ -91,7 +91,7 @@ export async function panel(client: PanelClient, { input, output }: Terminal = {
       status = next;
       const current = initial ? next.sessions[0] : next.sessions.find(s => same(s, selected));
       if (selected && !current) {
-        notice = 'Адрес сессии изменился. Выберите её заново';
+        notice = 'The session address changed. Select it again';
         confirmInspect = false;
       }
       initial = false;
@@ -99,7 +99,7 @@ export async function panel(client: PanelClient, { input, output }: Terminal = {
     } catch {
       status = selected = undefined;
       confirmInspect = false;
-      notice = action ? 'Связь потеряна. Проверьте исход команды' : 'Сервер недоступен';
+      notice = action ? 'Connection lost. Check the command outcome' : 'Server unavailable';
     } finally {
       busy = false;
       paint();
@@ -144,7 +144,7 @@ export async function panel(client: PanelClient, { input, output }: Terminal = {
       case 'i':
         if (!confirmed) {
           confirmInspect = true;
-          notice = 'inspect может изменить ревизию и сбросить ссылки. Ещё раз i для подтверждения';
+          notice = 'inspect can change the revision and invalidate references. Press i again to confirm';
           return paint();
         }
         return void refresh({ op: 'inspect', target, ...(status.host?.capabilities.includes('react') && { react: true }) });

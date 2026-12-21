@@ -45,7 +45,11 @@ Read `rnbox skills network`. Use `--operations network` for capture alone or `--
 }
 ```
 
-For iOS Simulator use `http://127.0.0.1:4317` in a separate file. Debug and Metro expose the policy. Exclude secrets and personal data. Empty pointers disable body reading in that direction. Pass `--network-policy "$policy"` to both plan and apply. Reserve 4317 for the API. For v2 to v3 or a policy change, agree on removal first, then plan, apply, rebuild Debug, bind again and check networkInspector.
+For iOS Simulator use `http://127.0.0.1:4317` in a separate file. Debug and Metro expose the policy. Exclude secrets and personal data. Empty pointers disable body reading in that direction. Pass `--network-policy "$policy"` to both plan and apply. Reserve 4317 for the API. Details always require an explicit start.
+
+For Debug tracing add `"extensions": ["correlation", "transport"]` to the exact route with approval, or choose just one name. A route without this field grants neither. Transport works with network alone. Direct press evidence requires `--operations network,inspect,press,react`. No profile recording or test data grant is needed. Check doctor trace sites, plan extension counts and missing operations, the generated worker and the selected platform's native edits. Review the Debug Gradle block on Android or scene and factory changes on iOS. Refuse unsupported hooks and version drift. Keep the profile worker and RNBoxConnection out of Git.
+
+For any version or profile change agree on removal first. Stop and clear your capture, remove by target, then plan, apply, rebuild Debug, bind again and check live networkInspector fields and extensions. Use the CLI that owns the installation for removal. Never silently replace the installation or drop the binding to get past a version error.
 
 ## Apply and verify
 

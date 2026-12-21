@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createContext, runInContext } from 'node:vm';
-import { helloV3, inspectorRequest, validInspectorResponse } from '@rnbox/client/embedded';
+import { hello as helloSchema, inspectorRequest, validInspectorResponse } from '@rnbox/client/embedded';
 import { networkFixture } from './emb-contract-network-fixture.js';
 import { fixture } from './emb-setup-fixture.js';
 
@@ -33,7 +33,7 @@ async function model(t: TestContext, platform: 'ios' | 'android' = 'ios', mismat
     file(dir + name + '.cjs', readFileSync(name === 'devtools' ? 'experiments/embedded/devtools.js' :
       'src/devtools/' + name + '.cjs', 'utf8'));
   }
-  const scope = { policy, platform, files: names };
+  const scope = { version: 5, policy, platform, files: names };
   file(dir + 'worker.cjs', "module.exports = require('./metro.cjs').scoped(__filename," + JSON.stringify(scope) + ');');
   const worker = load(join(root, dir, 'worker.cjs'));
   const key = () => worker.getCacheKey({projectRoot: root});
@@ -46,7 +46,7 @@ async function model(t: TestContext, platform: 'ios' | 'android' = 'ios', mismat
   assert.equal(transform(platform, false), 'start();');
   assert.equal(transform(platform === 'ios' ? 'android' : 'ios', true), 'start();');
   const setup = transform(platform, true);
-  const bridge = { ...structuredClone(config.installation), ...config.connection, version: 3, runtime: hello.runtime, capabilities: [] };
+  const bridge = { ...structuredClone(config.installation), ...config.connection, version: 5, runtime: hello.runtime, capabilities: [] };
   if (mismatch) bridge.policy.networkInspector.name = 'different';
   const readers: Reader[] = [];
   class Blob {
@@ -125,7 +125,7 @@ async function model(t: TestContext, platform: 'ios' | 'android' = 'ios', mismat
     assert.equal(frames.length, before + 1);
     return JSON.parse(frames.at(-1)!);
   }
-  const handshake = async () => helloV3.parse(await raw({version: 3, serverToken: bridge.serverToken}));
+  const handshake = async () => helloSchema.parse(await raw({version: 5, serverToken: bridge.serverToken}));
   const announced = await handshake();
   assert.equal(!!announced.networkInspector, !mismatch);
   const { captureId, generation } = exchanges.start.request.command;
@@ -155,12 +155,15 @@ async function model(t: TestContext, platform: 'ios' | 'android' = 'ios', mismat
   const start = (input = {}, error?: string) => call('start', { capture: 'details', policy: 'relay', ...input }, error);
   const list = (input = {}, error?: string) => call('list', { mode: 'snapshot', after: 0, limit: 25, ...input }, error);
   const get = (rowId: number, selection = {}, error?: string) => call('get', {rowId, selection}, error);
-  return { handshake, start, send, url, list, get, call, raw, scopeId, readers, frames, timers, refresh, metro,
+  // Mutate copies in the producer realm so that a prototype mismatch does
+  // not hide a failure in the field-level projection checks.
+  const copy = runInContext('value => JSON.parse(JSON.stringify(value))', context);
+  return { copy, handshake, start, send, url, list, get, call, raw, scopeId, readers, frames, timers, refresh, metro,
     bridge, context, Blob, socket, XHR, tick(ms: number) { clock += ms; } };
 }
 
 for (const os of ['ios', 'android'] as const) {
-  test('scoped Metro → XHR → v3 probe checks every serialized frame on ' + os, async t => {
+  test('scoped Metro → XHR → probe checks every serialized frame on ' + os, async t => {
     const m = await model(t, os);
     const idle = m.send();
     idle.finish();
@@ -368,7 +371,7 @@ test('read pages preserve gaps, real upper bounds, and fixed snapshot position',
 test('UTF-8 and escaped output budgets apply before WebSocket.send and to the whole retained history', async t => {
   const m = await model(t);
   await m.start();
-  const value = 'я'.repeat(2048);
+  const value = 'é'.repeat(2048);
   const large = JSON.stringify({important:value});
   m.send(m.url, large).finish();
   assert.equal((await m.get(1)).row.request.truncated, true);
@@ -533,7 +536,7 @@ test('unlisted addresses and redirects remain denied even when no JSON pointers 
   const dispatch = handlers.dispatch;
   handlers.dispatch = (...args: unknown[]) => {
     const r = dispatch(...args);
-    r.sections.headers.response = [{name:'content-type',value:'text/plain'}];
+    r.sections.headers.response = m.copy([{name:'content-type',value:'text/plain'}]);
     return r;
   };
   await m.get(2, {include}, 'BAD_RESPONSE');
@@ -562,9 +565,9 @@ for (const side of ['request', 'response'] as const) {
     for (const [target, info] of [[side, {size:{bytes:42,method:'utf8'}}], [side, {truncated:false}],
       [side, {truncated:true}], [other, {}]] as const) {
       handlers.dispatch = (...args: unknown[]) => {
-        const result = structuredClone(dispatch(...args));
+        const result = m.copy(dispatch(...args));
         const item = result.action === 'get' ? result.row : result.rows[0];
-        item[target] = {state:'notRequested', ...info};
+        item[target] = m.copy({state:'notRequested', ...info});
         return result;
       };
       await m.get(1, {include:['headers']}, 'BAD_RESPONSE');
@@ -583,8 +586,8 @@ test('the probe rejects nonempty body and preview for a direction that is not re
   for (const side of ['request', 'response']) {
     for (const state of ['pending', 'missing', 'interrupted', 'unsupported', 'empty', 'invalid']) {
       handlers.dispatch = (...args: unknown[]) => {
-        const result = structuredClone(dispatch(...args));
-        result.row[side] = { state };
+        const result = m.copy(dispatch(...args));
+        result.row[side] = m.copy({ state });
         return result;
       };
       await m.get(1, { include: [side] }, 'BAD_RESPONSE');
@@ -609,9 +612,9 @@ test('unlisted requests cannot expose sizes, truncation flags or data states in 
     for (const extra of [{ size: { bytes: 442, method: 'utf8' } }, { truncated: true }, { truncated: false },
       { state: 'ready' }, { state: 'pending' }, { state: 'empty' }]) {
       handlers.dispatch = (...args: unknown[]) => {
-        const result = structuredClone(dispatch(...args));
+        const result = m.copy(dispatch(...args));
         const row = result.action === 'get' ? result.row : result.rows[0];
-        row[side] = { state: 'denied', ...extra };
+        row[side] = m.copy({ state: 'denied', ...extra });
         return result;
       };
       await m.get(1, {}, 'BAD_RESPONSE');
@@ -631,8 +634,8 @@ test('unlisted timing can only repeat the summary timestamps, including before l
   assert.deepEqual((await m.get(1, timing)).sections.timing, { sendMs: 1 });
   async function reject(value: object) {
     handlers.dispatch = (...args: unknown[]) => {
-      const result = structuredClone(dispatch(...args));
-      result.sections.timing = value;
+      const result = m.copy(dispatch(...args));
+      result.sections.timing = m.copy(value);
       return result;
     };
     await m.get(1, timing, 'BAD_RESPONSE');
@@ -657,14 +660,102 @@ test('routing and readiness must be present on the serialized row itself', async
   m.send().finish();
   const handlers = m.context.__RNBoxEmbeddedHandlers;
   const dispatch = handlers.dispatch;
+  for (const mutate of [
+    (row: object) => Object.setPrototypeOf(row, {}),
+    (row: object) => Object.defineProperty(row, Symbol(), { value: 'hidden' }),
+  ]) {
+    handlers.dispatch = (...args: unknown[]) => {
+      const result = m.copy(dispatch(...args));
+      mutate(result.row);
+      return result;
+    };
+    await m.get(1, {}, 'BAD_RESPONSE');
+  }
   for (const field of ['url', 'method', 'state']) {
     handlers.dispatch = (...args: unknown[]) => {
-      const result = structuredClone(dispatch(...args));
+      const result = m.copy(dispatch(...args));
       const target = field === 'state' ? result.row.response : result.row;
       Object.setPrototypeOf(target, { [field]: target[field] });
       delete target[field];
       return result;
     };
     await m.get(1, { include: ['response'] }, 'BAD_RESPONSE');
+  }
+});
+
+test('idle metadata does not traverse the detail policy, and start still checks live grants', async t => {
+  const m = await model(t);
+  const old = structuredClone(m.bridge.policy);
+  let checks = 0;
+  m.bridge.policy = new Proxy(m.bridge.policy, { ownKeys(target) { checks++; return Reflect.ownKeys(target); } });
+  m.send().finish();
+  assert.equal(checks, 0);
+  m.bridge.policy.networkInspector.routes[0]!.response.pointers = [];
+  await m.start({}, 'UNSUPPORTED');
+  assert(checks > 0);
+  m.bridge.policy = old;
+  await m.start({}, 'UNSUPPORTED');
+});
+
+test('a changed route revokes an active capture before the next response body read', async t => {
+  const m = await model(t);
+  await m.start();
+  const xhr = m.send();
+  m.bridge.policy.networkInspector.routes[0]!.response.pointers = [];
+  xhr.finish();
+  assert.equal(xhr.reads, 0);
+  await m.list({}, 'UNSUPPORTED');
+});
+
+test('live policy comparison tolerates reordered keys and rejects accessors without invoking them', async t => {
+  const m = await model(t);
+  const response = m.bridge.policy.networkInspector.routes[0]!.response;
+  m.bridge.policy.networkInspector.routes[0]!.response = { pointers: response.pointers, headers: response.headers };
+  await m.start();
+  const xhr = m.send();
+  let reads = 0;
+  Object.defineProperty(m.bridge.policy.networkInspector.routes[0]!.response, 'pointers', {
+    enumerable: true, get() { reads++; return response.pointers; },
+  });
+  xhr.finish();
+  assert.equal(xhr.reads, 0);
+  assert.equal(reads, 0);
+  await m.list({}, 'UNSUPPORTED');
+});
+
+test('an incompatible endpoint gets no capabilities, commands or reconnect loop', async () => {
+  for (const [native, peer] of [[4, 5], [5, 4], [undefined, 5]] as const) {
+    let socket!: Socket;
+    const frames: unknown[] = [];
+    class Socket {
+      static OPEN = 1;
+      readyState = 1;
+      constructor() { socket = this; }
+      onmessage!: (e: { data: string }) => Promise<void>;
+      onclose!: (e: { reason: string }) => void;
+      send(frame: string) { frames.push(JSON.parse(frame)); }
+      close(code: number, reason: string) {
+        assert.equal(code, 4001);
+        assert.equal(reason, 'VERSION_MISMATCH');
+        this.readyState = 3;
+        this.onclose({ reason });
+      }
+    }
+    const { config } = networkFixture('android');
+    const bridge = { ...config.installation, ...config.connection, version: native, capabilities: [],
+      runtime: randomUUID(), execute() { assert.fail('unexpected dispatch'); } };
+    const context = createContext({
+      WebSocket: Socket, clearTimeout() {}, setTimeout() { assert.fail('unexpected reconnect'); },
+      require: () => ({ NativeModules: { RNBoxDevToolsBridge: bridge }, Platform: { OS: 'android' } }),
+    });
+    runInContext(script, context);
+    await socket.onmessage({ data: JSON.stringify({ version: peer, serverToken: bridge.serverToken }) });
+    if (peer === 5) {
+      assert.deepEqual(frames, [{ version: native ?? 0 }]);
+      socket.onclose({ reason: 'VERSION_MISMATCH' });
+    } else {
+      assert.deepEqual(frames, []);
+      assert.equal(socket.readyState, 3);
+    }
   }
 });

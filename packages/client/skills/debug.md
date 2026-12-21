@@ -25,7 +25,7 @@ rnbox logs --json
 rnbox errors --json
 ```
 
-Compare new events with the baseline. Check coverage, time boundaries and dropped events. XHR includes fetch through XHR. Native clients and WebSockets may be absent. Read `rnbox skills network` for authorized request details. Use `rnbox skills performance` for React commits.
+Compare new events with the baseline. Check coverage, time boundaries and dropped events. XHR includes fetch through XHR. Native clients and WebSockets may be absent. Read `rnbox skills network` for authorized request details, direct press evidence and native timing gaps. Verify a UI change independently after a response. Use `rnbox skills performance` for React commits.
 
 After a change confirm Fast Refresh with a visible difference and fresh inspection. On reload, connection change or STALE_REF, check status and resolve new references. Repeat the same scenario and check new errors. Inspect unknown outcomes before retrying.
 

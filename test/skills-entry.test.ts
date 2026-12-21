@@ -96,7 +96,7 @@ for (const mode of ['embedded', 'hosted'] as const) {
     assert.equal((await cli(root, ['updates'])).result.bridge, 'unknown');
     const { result } = await cli(root, ['updates', '--connected']);
     assert.equal(result.bridge.mode, mode);
-    assert.equal(result.bridge.protocol, mode === 'embedded' ? 2 : 1);
+    assert.equal(result.bridge.protocol, mode === 'embedded' ? 5 : 1);
     assert.equal(result.bridge.state, 'compatible');
     process.env.RNBOX_UPDATE_CHANNEL = 'next';
     const before = readdirSync(cache);

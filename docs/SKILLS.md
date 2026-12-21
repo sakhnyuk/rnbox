@@ -20,7 +20,7 @@ The catalog works without a device. A topic prints Markdown or, with `--json`, r
 | sessions | rnbox | Run Hosted sessions |
 | visual | rnbox | Capture and compare PNGs |
 | debug | @rnbox/client | Trace views to JSX and read diagnostics |
-| network | @rnbox/client | Inspect XHR details |
+| network | @rnbox/client | Inspect XHR details, verify press evidence and read native timing when granted |
 | e2e | @rnbox/test | Assert joint conditions |
 | performance | @rnbox/performance | Compare React profiles |
 
@@ -64,4 +64,4 @@ rnbox skills meta plan --json
 rnbox skills meta apply --plan "$digest" --json
 ```
 
-Review action, owner and path before applying. Leave unchanged files alone. Preserve conflicting files and journals. Migration keeps the port, keys and permissions. For rollback use a fresh legacy plan as described in the [installation topic](../skills/install.md). The legacy template is byte-sensitive because old installations identify it by digest.
+Review action, owner and path before applying. Leave unchanged files alone. Preserve conflicting files and journals. Migration keeps the port, keys and permissions. For rollback use a fresh legacy plan as described in the [installation topic](../skills/install.md). Old installations identify the legacy guide by digest. When migrating an original v1 guide, RNBox verifies its exact template and profile and keeps a private copy for rollback until removal. Other installations use the English v1 template.

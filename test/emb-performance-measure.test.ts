@@ -8,7 +8,7 @@ import { measure, type ProfileClient, type Scenario } from '@rnbox/performance';
 import { hostedApp } from '../src/app/hosted.js';
 import { embeddedApp } from '../src/app/embedded.js';
 import { support } from '../src/app/client.js';
-import { exampleResults, fixtureV2, installationFixture } from './embedded-fixture.js';
+import { exampleResults, embeddedFixture, installationFixture } from './embedded-fixture.js';
 
 const act: Scenario = async ({ action }) => { await action(async () => {}); };
 
@@ -141,7 +141,7 @@ for (const mode of ['embedded','hosted'] as const) for (const platform of ['andr
     }
     async function open() {
       if (mode === 'embedded') {
-        const { item, listener, attach, ready } = await fixtureV2(t, installationFixture(platform));
+        const { item, listener, attach, ready } = await embeddedFixture(t, installationFixture(platform));
         const peer = await attach({ capabilities: ['profile'] });
         await ready();
         peer.socket.on('message', data => {

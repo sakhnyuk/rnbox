@@ -93,10 +93,10 @@ function entries(files: Files, component: string, namespace: string) {
 }
 
 export function android(files: Files, checks: Check[], component?: string): AndroidInput | undefined {
-  const build = checked(checks, 'gradle', 'Не подтверждён модуль :app с Debug и Release.',
-    'Проверьте namespace, applicationId, варианты, SDK 37, target 36 и NDK.', () => gradle(files));
-  checked(checks, 'hermes-fabric', 'Не подтверждены Hermes и Fabric.',
-    'Проверьте android/gradle.properties и зависимости приложения.', () => {
+  const build = checked(checks, 'gradle', 'Could not verify the :app module with Debug and Release.',
+    'Check namespace, applicationId, variants, SDK 37, target 36 and NDK.', () => gradle(files));
+  checked(checks, 'hermes-fabric', 'Could not verify Hermes and Fabric.',
+    'Check android/gradle.properties and app dependencies.', () => {
       const props = files.read('android/gradle.properties').split(/\r?\n/);
       for (const flag of ['newArchEnabled', 'hermesEnabled']) {
         const line = one(props.filter(line => line.trim().startsWith(flag)));
@@ -105,8 +105,8 @@ export function android(files: Files, checks: Check[], component?: string): Andr
       requireMatch(code(files.read(app + '/build.gradle')).includes('com.facebook.react:hermes-android'));
     });
   if (!build || !component) return;
-  const points = checked(checks, 'packageList', 'Не подтверждены точки входа Android.',
-    'Сверьте manifest, ReactActivity, ReactHost и единственный PackageList.', () => entries(files, component, build.namespace));
+  const points = checked(checks, 'packageList', 'Could not verify Android entry points.',
+    'Check the manifest, ReactActivity, ReactHost and single PackageList.', () => entries(files, component, build.namespace));
   if (points && checks.every(c => c.state === 'confirmed')) {
     return { platform: 'android', module: app, ...build, ...points, debugSources: debug + '/java', packageList: 'PackageList.apply' };
   }

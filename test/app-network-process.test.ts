@@ -12,6 +12,7 @@ import { bind } from '../src/app/index.js';
 import { key, readConnection } from '../src/app/registry.js';
 import { startListener } from '../src/embedded-cli/index.js';
 import { bin, child, cli, environment, hosted, install } from './emb-cli-fixture.js';
+import { traceFixture } from './emb-contract-trace-fixture.js';
 import { networkFixture } from './emb-contract-network-fixture.js';
 import { exampleResults } from './embedded-fixture.js';
 import { project } from './fixture.js';
@@ -20,13 +21,16 @@ const start = ['start', '--capture', 'details', '--policy', 'relay'];
 const clear = ['clear', '--details'];
 
 // Real processes and transports, synthetic responses at the authenticated probe boundary.
-async function setup(t: TestContext) {
+async function setup(t: TestContext, tracePlatform?: 'android' | 'ios') {
   const { root, home } = environment(t);
-  const { item, dir } = await install(t, root);
+  const { item, dir } = await install(t, root, tracePlatform);
   const targetId = item.installationId;
-  const { config, hello, exchanges, ready, counters } = networkFixture('android', root);
+  const plain = networkFixture(item.platform, root);
+  const { exchanges, ready, counters } = plain;
+  const trace = tracePlatform && traceFixture(tracePlatform, undefined, root);
+  const { config, hello } = trace || plain;
   const policy = config.installation.policy;
-  policy.capabilities.push('inspect', 'press');
+  if (!trace) policy.capabilities.push('inspect', 'press');
   const installation = { ...config.installation, installationId: targetId };
   writeFileSync(join(dir, 'installation.json'), JSON.stringify(installation));
   await startListener(installation);
@@ -36,10 +40,11 @@ async function setup(t: TestContext) {
   });
   t.after(() => socket.terminate());
   const [first] = await once(socket, 'message');
-  assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 3 });
+  assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: config.version });
   socket.send(JSON.stringify({ ...hello, installationId: targetId, capabilities: policy.capabilities }));
   const calls: InspectorCommand[] = [];
-  const state = { active: true, lost: 0, ignoreClear: false, visible: false, presses: 0, rejectNextPoll: false };
+  const state = { pending: false, hidden: false, inject: false, active: true, lost: 0, ignoreClear: false, visible: false, presses: 0, rejectNextPoll: false,
+    hold: undefined as PromiseWithResolvers<void> | undefined };
   const results = exampleResults();
   results.inspect.nodes[0]!.testID = 'save';
   delete results.inspect.nodes[0]!.value;
@@ -49,6 +54,12 @@ async function setup(t: TestContext) {
     if (frame.command.op === 'press') {
       state.visible = true;
       state.presses++;
+      if (trace && frame.command.ticket) {
+        const node = trace.correlation.nodes[0]!;
+        assert(node.kind === 'action');
+        node.actionId = frame.command.ticket.actionId;
+        return reply({ ...results.press, actionId: node.actionId });
+      }
       return reply(results.press);
     }
     if (frame.command.op === 'inspect') return reply(results.inspect);
@@ -57,6 +68,7 @@ async function setup(t: TestContext) {
     calls.push(command);
     const { captureId, generation, action } = command;
     const scope = { action, captureId, generation };
+    const row = state.hidden ? { ...ready, url: undefined, request: { state: 'denied' }, response: { state: 'denied' } } : ready;
     if (command.action === 'list') {
       const { mode, after } = command;
       if (mode === 'changes' && state.rejectNextPoll) {
@@ -65,9 +77,15 @@ async function setup(t: TestContext) {
       }
       const through = state.visible ? ready.seq : 0;
       const position = mode === 'snapshot' ? ready.startSeq : ready.seq;
-      const rows = state.visible && mode !== 'head' && after < position ? [ready] : [];
-      return reply({ ...scope, mode, through, next: through, hasMore: false, active: state.active,
-        rows, ...counters, lost: state.lost });
+      const rows = state.visible && mode !== 'head' && after < position ? [row] : [];
+      const page = { ...scope, mode, through, next: through, hasMore: false, active: state.active,
+        rows, ...counters, lost: state.lost };
+      if (state.hold) {
+        state.hold.resolve();
+        state.hold = undefined;
+        return setTimeout(() => reply(page), 550);
+      }
+      return reply(page);
     }
     if (command.action === 'get') {
       const selection = command.selection;
@@ -78,8 +96,12 @@ async function setup(t: TestContext) {
         const body = full.sections[section]!.body!.filter(field => field.pointer === select);
         return reply({ ...scope, row: ready, sections: { [section]: { body } } });
       }
-      if (selection.include) return reply({ ...scope, row: ready, sections:
-        Object.fromEntries(selection.include.map(k => [k, full.sections[k]])) });
+      if (selection.include) {
+        const sections = { ...full.sections, correlation: trace?.correlation,
+          transport: state.pending ? { state: 'pending', dropped: 0 } : trace?.transport };
+        return reply({ ...scope, row, sections: state.hidden && !state.inject ? {} :
+          Object.fromEntries(selection.include.map(k => [k, sections[k]])) });
+      }
       return reply({ ...exchanges.preview.response.result, ...scope });
     }
     if (action === 'clear' && state.ignoreClear) return;
@@ -214,7 +236,7 @@ for (const mode of ['SIGINT', 'closed pipe', 'loss']) {
         state.lost = 1;
         const failure = JSON.parse((await lines.next()).value!);
         assert.equal(failure.code, 'EVENTS_LOST');
-        assert.match(failure.hint, /неполная/);
+        assert.match(failure.hint, /incomplete/);
       }
       const end = await lines.next();
       assert(end.done, end.done ? undefined : JSON.parse(end.value).code ?? 'unexpected watch row');
@@ -253,7 +275,7 @@ test('private inputs are absent from filters and refusals, an unknown mutation i
   state.ignoreClear = true;
   const failure = await command([...clear, '--timeout-ms', '350'], 1);
   assert.equal(failure.outcome, 'unknown');
-  assert.match(failure.hint, /Не повторяйте/);
+  assert.match(failure.hint, /Do not retry/);
   assert.equal(calls.filter(c => c.action === 'clear').length, 1);
 });
 
@@ -286,14 +308,88 @@ test('the installed network recipe executes only reviewed commands and reads a c
   const row = await run('network wait --since "$cursor" --method PATCH --url /tasks/101 --timeout-ms 5000');
   variables.set('"$ref"', row.ref);
   assert.equal(row.status, 422);
-  const sent = await run('network get "$ref" --payload --select /important --timeout-ms 5000');
   const received = await run('network get "$ref" --response --select /error --timeout-ms 5000');
+  assert((await run('network stop')).stopped);
+  assert.equal(state.active, false);
+  const sent = await run('network get "$ref" --payload --select /important');
   assert.equal(sent.sections.request.body[0].value, 'false');
   assert.equal(received.sections.response.body[0].value, 'invalid');
   assert.equal((await run('network get "$ref" --initiator')).sections.initiator.source.line, 12);
   assert.equal((await run('network waterfall')).rows.length, 1);
-  assert((await run('network stop')).stopped);
   assert((await run('network clear --details')).cleared);
   assert.equal(state.presses, 1);
   assert.deepEqual(lines, []);
+});
+
+test('a press waits for the in-flight inspector read before inspect and dispatches once', async t => {
+  const { root, state, command } = await setup(t);
+  await command(start);
+  const hold = state.hold = Promise.withResolvers<void>();
+  const read = command(['list']);
+  await hold.promise;
+  const action = await cli(root, ['press', '--test-id', 'save']);
+  await read;
+  assert(action.ok);
+  assert.equal(state.presses, 1);
+  await command(clear);
+});
+
+for (const platform of ['android', 'ios'] as const) {
+  test(platform + ' CLI and SDK share action evidence, metrics and one request across processes', async t => {
+    const { root, state, calls, command } = await setup(t, platform);
+    const status = (await cli(root, ['status'])).result;
+    assert.equal(status.bridgeVersion, 5);
+    assert(status.networkInspector.extensions.correlation.ready);
+    const { cursor } = (await command([...start, '--extensions', 'correlation,transport'])).result;
+    const action = (await cli(root, ['press', '--test-id', 'save'])).result;
+    assert.equal(action.handlerDelivered, 'unknown');
+    assert(action.actionId);
+    const filter = ['--action', action.actionId, '--since', cursor];
+    const { ref } = (await command(['wait', ...filter, '--method', 'PATCH'])).result;
+    const args = ['get', ref, '--timing', '--correlation', '--transport'];
+    const details = (await command(args)).result;
+    const sdk = await child(root, ['--input-type=module', '-e', `
+      import { connect } from '${new URL('../src/index.js', import.meta.url).href}';
+      const app = await connect();
+      try {
+        console.log(JSON.stringify(await app.networkInspector.get(process.argv[1], {
+          include: ['timing', 'correlation', 'transport']
+        })));
+      } finally { await app.close(); }
+    `, ref]);
+    assert.equal(sdk.exit, 0);
+    assert.deepEqual(details, JSON.parse(sdk.out));
+    assert.equal(details.sections.correlation.nodes[0].actionId, action.actionId);
+    const source = platform === 'android' ? 'okhttp' : 'urlSession';
+    assert.equal(details.sections.transport.transactions[0].metrics[0].source, source);
+    const text = await child(root, [bin, 'network', ...args]);
+    for (const value of [source, 'proxy', 'synchronousHandler', 'temporal', 'contextLost', 'observedThroughMs'])
+      assert(text.out.includes(value));
+    const page = (await command(['list', ...filter])).result;
+    assert(!JSON.stringify(page).includes(action.actionId));
+    assert.equal(page.rows[0].ref, ref);
+    assert.deepEqual((await command(['list', '--action', randomUUID()])).result.rows, []);
+    assert.equal((await command(['waterfall', ...filter])).result.rows.length, 1);
+    assert(!('correlation' in (await command(['get', ref])).result.sections));
+    state.pending = true;
+    const pending = (await command(['get', ref, '--transport', '--timeout-ms', '350'])).result;
+    assert.equal(pending.sections.transport.state, 'pending');
+    state.pending = false;
+    await command(['stop']);
+    assert.equal((await command(['watch', ...filter])).result.row.ref, ref);
+    state.hidden = true;
+    assert.deepEqual((await command(['get', ref, '--transport'])).result.sections, {});
+    assert.deepEqual((await command(['list', ...filter])).result.rows, []);
+    state.inject = true;
+    assert.equal((await command(['get', ref, '--transport'], 1)).code, 'BAD_RESPONSE');
+    assert.equal(state.presses, 1);
+    assert.equal(calls.filter(c => c.action === 'start').length, 1);
+    await command(clear);
+  });
+}
+
+test('a plain details policy refuses an extension request without starting or downgrading', async t => {
+  const { calls, command } = await setup(t);
+  assert.equal((await command([...start, '--extensions', 'transport'], 1)).code, 'UNSUPPORTED');
+  assert.deepEqual(calls, []);
 });

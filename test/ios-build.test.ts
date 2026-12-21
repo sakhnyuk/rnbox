@@ -81,7 +81,7 @@ test('iOS fingerprint is independent of the device and project path, and tracks 
     ? Promise.resolve(reply('24C61')) : tools(file, args));
   assert.notDeepEqual(await iosAdapter.fingerprint(changed), inputs);
   changed.env.HERMES_ENGINE_TARBALL_PATH = '/override';
-  await assert.rejects(iosAdapter.fingerprint(changed), issue('project', 'PROJECT_INCOMPATIBLE', /параметры сборки/));
+  await assert.rejects(iosAdapter.fingerprint(changed), issue('project', 'PROJECT_INCOMPATIBLE', /build settings/));
 });
 
 test('iOS rejects manual pods and Xcode resources before cache lookup', async t => {
@@ -89,7 +89,7 @@ test('iOS rejects manual pods and Xcode resources before cache lookup', async t 
   writeFileSync(join(ctx.project.root, 'ios/Podfile'), podfile + "\npod 'Other'\n");
   await assert.rejects(iosAdapter.fingerprint(ctx), issue('project', 'PROJECT_INCOMPATIBLE', /Podfile/));
   const extra = context(t, tools, { resource: 'Font.ttf' });
-  await assert.rejects(iosAdapter.fingerprint(extra), issue('project', 'PROJECT_INCOMPATIBLE', /ресурсов/));
+  await assert.rejects(iosAdapter.fingerprint(extra), issue('project', 'PROJECT_INCOMPATIBLE', /resource/));
 });
 
 test('iOS binds private one-shot requests to the selected host without secrets in argv or env', async t => {
@@ -150,7 +150,7 @@ test('iOS evaluates both modes and preserves custom initialization and Objective
     assert.equal(selectHost('auto', result).selected, 'injected');
     assert.equal(selectHost('managed', result).selected, null);
     assert.equal((await iosAdapter.fingerprint({ ...ctx, host: 'injected' })).xcodeproj, '1.28.1');
-    await assert.rejects(iosAdapter.fingerprint(ctx), issue('project', 'PROJECT_INCOMPATIBLE', /ручное/));
+    await assert.rejects(iosAdapter.fingerprint(ctx), issue('project', 'PROJECT_INCOMPATIBLE', /manual/));
   }
 });
 
@@ -158,11 +158,11 @@ test('iOS rejects ambiguous entry points, custom providers, repeat scenes and ID
   for (const [config, reason] of [
     [{ extra: 'AppDelegate.mm' }, /Objective-C/],
     [{ extra: 'main.m' }, /Objective-C/],
-    [{ multiple: true }, /сцен/],
+    [{ multiple: true }, /scene/],
     [{ id: 'local.rnbox.injected' }, /bundle ID/],
     [{ changeApp: (s: string) => s.replace('@main', '@UIApplicationMain') }, /AppDelegate/],
     [{ changeScene: (s: string) => s.replace('RCTAppDependencyProvider()', 'AppProvider()') }, /provider/],
-    [{ changeScene: (s: string) => s.replace('RCTReactNativeFactory(delegate:', 'OtherFactory(delegate:') }, /фабрика/],
+    [{ changeScene: (s: string) => s.replace('RCTReactNativeFactory(delegate:', 'OtherFactory(delegate:') }, /factory/],
     [{ changeScene: (s: string) => s.replace('guard let', 'startReactNative()\n guard let') }, /SceneDelegate/],
     [{ changeScene: (s: string) => s.replace('Example', 'Other') }, /SceneDelegate/],
     [{ changeScene: (s: string) => s.replace('class SceneDelegate', 'final class SceneDelegate') }, /SceneDelegate/],
@@ -241,7 +241,7 @@ test('iOS injects only in the staged app after deployment Pods and validates sce
     const record = field as Record<string, unknown>;
     const original = record[key];
     record[key] = value;
-    await assert.rejects(build(), issue('build', 'BUILD_FAILED', /ключ сборки/));
+    await assert.rejects(build(), issue('build', 'BUILD_FAILED', /build key/));
     // Each real build gets a new staging directory. Drop the previous mock injection.
     rmSync(join(cwd, 'RNBoxInjected'), { recursive: true });
     assert.deepEqual(readdirSync(outDir), []);

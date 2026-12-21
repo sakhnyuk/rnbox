@@ -9,16 +9,16 @@ export { readInstalledPackages } from './installation.js';
 export type { InstalledPackage, InstalledPackages, SkillPackage } from './schema.js';
 
 const help = `rnbox skills [${ids.join('|')}] [--json] [--help]
-Без темы выводится локальный каталог. Укажите тему для чтения Markdown.
-Перед действиями проверьте возможности приложения через rnbox status --json.
-Для управления инструкцией проекта используйте rnbox skills meta --help.`;
+Omit the topic to list the local catalog. Specify a topic to read its Markdown.
+Check app capabilities with rnbox status --json before taking action.
+Use rnbox skills meta --help to manage the project guide.`;
 
 const failures: Record<Failure, [string, string]> = {
-  PACKAGE_MISSING: ['Пакет не установлен.', 'Установите пакет рядом с rnbox в доверенной установке.'],
-  PACKAGE_INVALID: ['Пакет повреждён.', 'Проверьте package.json и сборку пакета, затем повторите запрос.'],
-  PACKAGE_CONFLICT: ['Обнаружены разные экземпляры пакета или его зависимости.', 'Выровняйте версии и оставьте одну совместную установку.'],
-  SKILLS_INCOMPATIBLE: ['Не удалось прочитать описание тем.', 'Проверьте поддержку формата каталога версии 1 в этом пакете.'],
-  TOPIC_UNAVAILABLE: ['Текст темы недоступен.', 'Проверьте состав архива и восстановите Markdown из доверенной установки.'],
+  PACKAGE_MISSING: ['Package not installed.', 'Install the package alongside rnbox in the trusted installation.'],
+  PACKAGE_INVALID: ['Package is corrupt.', 'Check package.json and the package build, then retry the request.'],
+  PACKAGE_CONFLICT: ['Detected multiple copies of the package or its dependency.', 'Align versions and use a single shared installation.'],
+  SKILLS_INCOMPATIBLE: ['Could not read the topic catalog.', 'Check whether this package supports catalog format version 1.'],
+  TOPIC_UNAVAILABLE: ['Topic text unavailable.', 'Check the archive contents and restore the Markdown from a trusted installation.'],
 };
 
 function reader({ selected, roots }: ReturnType<typeof installation>) {
@@ -71,10 +71,10 @@ export async function runSkills(args: string[], options: Options, root?: string)
   const positional = args.filter(a => !['--json', '--help', '-h'].includes(a));
   if (positional.length > 1 || positional[0]?.startsWith('-') ||
       args.length !== positional.length + Number(json) + Number(args.includes('--help') || args.includes('-h'))) {
-    return error('SKILLS_USAGE', 'Неверные аргументы.', help, 2);
+    return error('SKILLS_USAGE', 'Invalid arguments.', help, 2);
   }
   const id = ids.find(topic => topic === positional[0]);
-  if (positional.length && !id) return error('UNKNOWN_TOPIC', 'Неизвестная тема.', 'Допустимые темы — ' + ids.join(', '), 2);
+  if (positional.length && !id) return error('UNKNOWN_TOPIC', 'Unknown topic.', 'Available topics — ' + ids.join(', '), 2);
   if (args.includes('--help') || args.includes('-h')) return output({ help }, help + '\n');
 
   const local = installation(root);

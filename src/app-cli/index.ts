@@ -93,7 +93,7 @@ export async function appCommand(args: string[]): Promise<number | undefined> {
     const error = e instanceof AppError && /^[A-Z0-9_]{1,64}$/.test(e.code) ? e : new AppError('HOST_ERROR');
     const { code, outcome, reason, targets } = error;
     const hint = e instanceof AmbiguousCommand
-      ? `Для чтения сессии используйте rnbox ${e.op} ${e.mode} read. Для приложения укажите rnbox ${e.op} ${e.mode} --target <id> из rnbox status.`
+      ? `Use rnbox ${e.op} ${e.mode} read to read the session. For the app, run rnbox ${e.op} ${e.mode} --target <id> with the ID from rnbox status.`
       : error.hint;
     const status = request?.op === 'status' ? { result: { connected: false, code, hint, targets } } : {};
     if (json) console.log(JSON.stringify({ ok: false, code, outcome, reason, hint, targets, ...status }));

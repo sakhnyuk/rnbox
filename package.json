@@ -40,8 +40,14 @@
     "experiments/embedded/{devtools,probe}.js",
     "experiments/embedded/android/RNBoxEmbedded.kt",
     "experiments/embedded/android/index.mjs",
+    "experiments/embedded/android/trace.mjs",
+    "experiments/embedded/android/RNBox{Call,Click,Jni}.gradle",
+    "experiments/embedded/android/RNBox{Network,Metrics,Press}.java",
+    "experiments/embedded/android/RNBoxPress.cpp",
+    "experiments/embedded/android/RNBoxTrace.kt",
     "experiments/embedded/ios/RNBoxEmbedded.h",
     "experiments/embedded/ios/index.mjs",
+    "experiments/embedded/ios/RNBox{Trace,Press,Transport}.inc",
     "experiments/embedded/ios/RNBoxEmbedded.mm",
     "host/android/gradlew",
     "host/android/gradlew.bat",
@@ -80,7 +86,7 @@
     "host/ios/RNBox.xcodeproj/project.pbxproj",
     "host/ios/RNBox.xcodeproj/xcshareddata/xcschemes/RNBox.xcscheme",
     "src/devtools/{babel,diagnostics,embedded,events,fiber,metro,recorder,runtime}.cjs",
-    "src/devtools/network-{body,history,inspector,policy,stack,wire}.cjs",
+    "src/devtools/network-{body,correlation,history,inspector,policy,stack,transforms,trace,trace-wire,wire}.cjs",
     "src/embedded-setup/{SKILL.md,legacy-skill-v1.txt}"
   ],
   "engines": {

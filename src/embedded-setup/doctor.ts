@@ -17,21 +17,21 @@ export interface AnalyzeOptions {
 
 function device(requested?: string, available?: string[]): Check {
   const name = 'device';
-  if (!available) return { name, state: 'unknown', reason: 'Нет списка доступных устройств.', hint: 'Проверьте устройство перед запуском.' };
+  if (!available) return { name, state: 'unknown', reason: 'Device list unavailable.', hint: 'Check the device before launch.' };
   if (requested !== undefined && !available.includes(requested)) {
-    return { name, state: 'limited', reason: 'Выбранное устройство недоступно.', hint: 'Проверьте явный идентификатор.' };
+    return { name, state: 'limited', reason: 'Selected device unavailable.', hint: 'Check the specified device ID.' };
   }
-  if (available.length === 0) return { name, state: 'limited', reason: 'Нет доступных устройств.', hint: 'Подготовьте устройство.' };
+  if (available.length === 0) return { name, state: 'limited', reason: 'No devices available.', hint: 'Prepare a device.' };
   if (requested === undefined && available.length !== 1) {
-    return { name, state: 'limited', reason: 'Несколько устройств.', hint: 'Укажите одно устройство явно.' };
+    return { name, state: 'limited', reason: 'Multiple devices available.', hint: 'Specify a single device explicitly.' };
   }
   return { name, state: 'confirmed', value: requested === undefined ? 'unique' : 'explicit' };
 }
 
 function tool(name: string, value: string | undefined, expected?: string): Check {
-  if (!value) return { name, state: 'unknown', reason: 'Версия не проверена.', hint: 'Проверьте ' + name + ' перед сборкой.' };
+  if (!value) return { name, state: 'unknown', reason: 'Version unverified.', hint: 'Check ' + name + ' before building.' };
   if (!/^\d+(?:\.\d+){0,3}$/.test(value) || (expected && value !== expected)) {
-    return { name, state: 'limited', reason: 'Не подтверждена версия инструмента.', hint: 'Сверьте ' + name + ' с профилем.' };
+    return { name, state: 'limited', reason: 'Could not verify the tool version.', hint: 'Compare ' + name + ' with the profile.' };
   }
   return { name, state: 'confirmed', value };
 }
@@ -68,7 +68,7 @@ export async function analyzeEmbedded(options: AnalyzeOptions, observations: Obs
   }
   const androidEnv = [tool('java', (tools?.java ?? javaVersion())?.split('.')[0], '21')];
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(homedir(), 'Library/Android/sdk');
-  checked(androidEnv, 'sdk', 'Не найдены SDK 37 или NDK.', 'Проверьте Android SDK и NDK.', () => {
+  checked(androidEnv, 'sdk', 'Missing SDK 37 or NDK.', 'Check the Android SDK and NDK.', () => {
     checkSdk(sdk);
     nativeTools(sdk);
   });
@@ -76,7 +76,7 @@ export async function analyzeEmbedded(options: AnalyzeOptions, observations: Obs
   const apple = platform('ios', ios, iosEnv);
   if (apple.input && apple.input.pods !== 'installed') {
     iosEnv.push({ name: 'pods-install', state: 'limited', reason: apple.input.pods === 'pending' ?
-      'Pods ещё не установлены.' : 'Manifest.lock расходится с Podfile.lock.', hint: 'Проверьте pod install --deployment в копии.' });
+      'Pods are not installed yet.' : 'Manifest.lock differs from Podfile.lock.', hint: 'Check pod install --deployment in the copy.' });
   }
   return { version: 1, checks, environment, ...(js && { js }), android: platform('android', android, androidEnv), ios: apple };
 }

@@ -57,7 +57,7 @@ function injectedFiles(project: Project, hostDir?: string) {
       const path = join(root, name);
       const stat = lstatSync(path, { throwIfNoEntry: false });
       if (!stat) continue;
-      if (!stat.isFile()) throw new Error('Недопустимый файл проекта');
+      if (!stat.isFile()) throw new Error('Invalid project file');
       copyFileSync(path, join(hostDir, name));
     }
   }
@@ -106,7 +106,7 @@ function scanAsync(task: Task, signal?: AbortSignal) {
     worker.once('error', reject);
     worker.once('exit', () => {
       signal?.removeEventListener('abort', abort);
-      reject(new Error('Проверка файлов прервана'));
+      reject(new Error('File verification interrupted'));
     });
   });
 }
@@ -127,7 +127,7 @@ export async function context(path: string, adapter: PlatformAdapter, signal?: A
     const candidates = adapter.analyze ? await adapter.analyze(ctx) : {
       managed: { ok: true as const },
       injected: { ok: false as const, issue: issueFor(platform, 'project', 'PROJECT_INCOMPATIBLE',
-        'Адаптер не поддерживает Injected', 'Используйте --host managed.') },
+        'This adapter does not support Injected', 'Use --host managed.') },
     };
     const host = selectHost(requested, candidates);
     if (!host.selected) {
@@ -170,13 +170,13 @@ export async function stage(ctx: BuildContext, inputs: Inputs) {
   const { hostDir, project, templateDir: template } = ctx;
   const work = realpathSync.native(ctx.workDir);
   if (hostDir !== join(work, 'host') || inside(project.root, work)) {
-    throw nativeProblem(project.platform, 'BUILD_FAILED', 'Каталог сборки пересекается с исходниками',
-      'Укажите отдельный RNBOX_HOME вне приложения.');
+    throw nativeProblem(project.platform, 'BUILD_FAILED', 'The build directory overlaps the source tree',
+      'Set RNBOX_HOME to a separate directory outside the app.');
   }
   const files = await scanAsync({ project, template, hostDir, injected: ctx.host === 'injected' }, ctx.signal);
   if (Object.entries(files).some(([name, value]) => inputs[name] !== value)) {
-    throw nativeProblem(project.platform, 'BUILD_FAILED', 'Входы изменились при копировании',
-      'Дождитесь окончания установки зависимостей и повторите сборку.');
+    throw nativeProblem(project.platform, 'BUILD_FAILED', 'Inputs changed during copy',
+      'Wait for dependency installation to finish and rebuild.');
   }
   if (project.expo) {
     writeFileSync(join(hostDir, 'app.json'), canonical({ expo: project.expo.config }), { flag: 'wx' });
@@ -185,15 +185,15 @@ export async function stage(ctx: BuildContext, inputs: Inputs) {
     }
     await ctx.run(process.execPath, [join(import.meta.dirname, 'expo/plugins.js'), project.platform],
       { cwd: hostDir, sensitive: true }).catch(() => {
-      throw nativeProblem(project.platform, 'BUILD_FAILED', 'Не подтверждены эффекты плагинов Expo Router и Dev Client',
-        'Проверьте config plugins и их версии в установленных зависимостях.');
+      throw nativeProblem(project.platform, 'BUILD_FAILED', 'Could not verify the effects of the Expo Router and Dev Client plugins',
+        'Check config plugins and their installed versions.');
     });
   }
   const staged = await (project.expo ? expoLinks(hostDir, project.platform, ctx.run, true)
     : autolink(hostDir, project.platform, ctx.run)).catch(() => undefined);
   if (!staged || staged.autolinking !== inputs.autolinking || canonical(staged.modules) !== inputs.modules ||
       digest(canonical(staged.native)) !== inputs.native) {
-    throw nativeProblem(project.platform, 'BUILD_FAILED', 'Autolinking в копии хоста отличается от проекта',
-      'Проверьте локальные зависимости и пути нативных пакетов.');
+    throw nativeProblem(project.platform, 'BUILD_FAILED', 'Autolinking in the host copy differs from the project',
+      'Check local dependencies and native package paths.');
   }
 }

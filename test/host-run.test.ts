@@ -29,7 +29,7 @@ test('dispatch uses remaining budget, resets retire pending calls, late replies 
   t.after(() => run.close());
   const first = run.execute({ op: 'create', name: 'one', project: root, timeoutMs: 1000 });
   now = 200;
-  await assert.rejects(run.execute({ op: 'create', name: 'one', project: root }), /занято/);
+  await assert.rejects(run.execute({ op: 'create', name: 'one', project: root }), /already in use/);
   assert.ok((await first).ok);
   assert.equal(frames[0]?.request.timeoutMs, 800);
   const inspect = run.execute({ op: 'inspect', target: 'one' });

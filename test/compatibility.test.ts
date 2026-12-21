@@ -67,7 +67,7 @@ test('no support claim on build, missing baseline, partial lifecycle, or skipped
     { baseline: { ...baseline, cases: [] } }, { build: undefined }, { host: undefined }]) {
     assert.equal(matrix({ ...run, ...change }).rows[0].status, 'unverified');
   }
-  assert.match(markdown(matrix({ ...run, probes: [] })), /не проверено/);
+  assert.match(markdown(matrix({ ...run, probes: [] })), /unverified/);
 });
 
 test('declared MMKV sharing, observed leakage and AsyncStorage adapter are independent fields', () => {

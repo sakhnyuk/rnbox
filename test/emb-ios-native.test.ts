@@ -21,7 +21,7 @@ async function input(t: TestContext) {
   });
   const adapter = plan.adapter!;
   assert.ok(adapter && adapter.native.platform === 'ios');
-  const installation = { version: 1, installationId: randomUUID(), projectRoot: project,
+  const installation = { version: 5, installationId: randomUUID(), projectRoot: project,
     platform: 'ios', policy: adapter.policy };
   const connection = { port: 18474, token: randomBytes(32).toString('hex'), serverToken: randomBytes(32).toString('hex') };
   return { f, args: { project, adapter, installation, connection }, scene: adapter.native.scene };
@@ -43,6 +43,9 @@ test('iOS plans only native Debug changes and keeps private values in a new head
     assert.match(changes[0]!.after, /sceneDidDisconnect[\s\S]+RNBoxEmbeddedDetach/);
     assert.match(changes[1]!.after, /EXCLUDED_SOURCE_FILE_NAMES = "\$\(inherited\) RNBoxEmbedded.mm"/);
     assert.match(changes[1]!.after, /SWIFT_OBJC_BRIDGING_HEADER = "RNBoxEmbedded\/RNBoxEmbedded.h"/);
+    const module = changes[3]!.after;
+    assert.deepEqual(module.match(/^#(?:if|endif).*$/gm), ['#if DEBUG', '#endif']);
+    assert.doesNotMatch(module, /RNBOX_(TRACE|PRESS|TRANSPORT)|traceOpen|traceConfirm|traceCommand/);
     assert.match(changes[4]!.after, /@"testData": @YES/);
     for (const c of changes) f.file(c.path, c.after);
     await assert.rejects(nativeChanges(args), { message: 'UNSUPPORTED_IOS_INPUT' });

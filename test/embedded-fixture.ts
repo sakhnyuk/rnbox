@@ -4,71 +4,33 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import type { TestContext } from 'node:test';
 import { WebSocket } from 'ws';
-import * as v2 from '@rnbox/client/embedded';
-import { listenEmbedded, operation, type Installation, type Hello } from '@rnbox/client';
-import { request } from '@rnbox/client/protocol';
-
-export async function embeddedFixture(t: TestContext) {
-  const server = createServer().listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert(address && typeof address === 'object');
-  const port = address.port;
-  await new Promise<void>(resolve => server.close(() => resolve()));
-  const token = randomBytes(32).toString('hex');
-  const serverToken = randomBytes(32).toString('hex');
-  const app = await listenEmbedded({port, token, serverToken});
-  t.after(() => app.close());
-
-  function connect(auth = token) {
-    return new WebSocket('ws://127.0.0.1:' + port + '/embedded', {
-      headers: {authorization: 'Bearer ' + auth, origin: 'rnbox://embedded'},
-    });
-  }
-
-  async function attach(capabilities: Hello['capabilities'] = ['inspect', 'press', 'fill', 'owners']) {
-    const socket = connect();
-    const [first] = await once(socket, 'message');
-    assert.deepEqual(JSON.parse(first.toString()), {serverToken});
-    const runtime = randomUUID();
-    socket.send(JSON.stringify({version: 1, runtime, platform: 'android', capabilities}));
-    return {
-      runtime, socket,
-      async next() {
-        const [message] = await once(socket, 'message');
-        return request.parse(JSON.parse(message.toString()));
-      },
-      reply(id: string, result: unknown) { socket.send(JSON.stringify({id, ok: true, result})); },
-    };
-  }
-  return {app, attach, connect};
-}
-
+import * as wire from '@rnbox/client/embedded';
+import { listenEmbedded, operation, type Installation } from '@rnbox/client';
 
 export function installationFixture(platform:Installation['platform']='android',projectRoot='/example'):Installation {
-  return {version:1,platform,projectRoot,installationId:randomUUID(),
+  return {version:5,platform,projectRoot,installationId:randomUUID(),
     policy:{testData:true,capabilities:[...operation.options]}};
 }
-export async function fixtureV2(t:TestContext,item=installationFixture()) {
+export async function embeddedFixture(t:TestContext,item=installationFixture()) {
   const server = createServer().listen(0,'127.0.0.1');
   await once(server,'listening');
   const addr = server.address();
   assert(addr && typeof addr !== 'string');
   await new Promise<void>(resolve=>server.close(()=>resolve()));
   const connection = {port:addr.port,token:randomBytes(32).toString('hex'),serverToken:randomBytes(32).toString('hex')};
-  const listener = await listenEmbedded({version:2,installation:item,connection});
+  const listener = await listenEmbedded({version:5,installation:item,connection});
   t.after(()=>listener.close());
-  async function attach(override:Partial<v2.HelloV2>={}) {
+  async function attach(override:Partial<wire.Hello>={}) {
     const socket = new WebSocket('ws://127.0.0.1:'+connection.port+'/embedded',{
       headers:{origin:'rnbox://embedded',authorization:'Bearer '+connection.token},
     });
     const [first] = await once(socket,'message');
-    assert.deepEqual(JSON.parse(first.toString()),{serverToken:connection.serverToken,version:2});
-    const hello = {version:2,platform:item.platform,installationId:item.installationId,policy:item.policy,
+    assert.deepEqual(JSON.parse(first.toString()),{serverToken:connection.serverToken,version:5});
+    const hello = {version:5,platform:item.platform,installationId:item.installationId,policy:item.policy,
       runtime:randomUUID(),capabilities:item.policy.capabilities,unavailable:[],...override};
     socket.send(JSON.stringify(hello));
     return {socket,hello,
-      async next() {const [frame] = await once(socket,'message'); return v2.request.parse(JSON.parse(frame.toString()));},
+      async next() {const [frame] = await once(socket,'message'); return wire.request.parse(JSON.parse(frame.toString()));},
       reply(id:string,result:unknown){socket.send(JSON.stringify({ok:true,id,result}));},
     };
   }
@@ -86,7 +48,7 @@ export async function fixtureV2(t:TestContext,item=installationFixture()) {
 }
 
 export const exampleAction = {method:'native',handlerDelivered:'unknown',nativeConfirmed:'yes',changeObserved:'unknown'} as const;
-export function exampleResults():v2.Reply {
+export function exampleResults():wire.Reply {
   const component = {name:'Editor',source:{file:'src/Editor.tsx',line:4,column:3}};
   const page = {historyId:randomUUID(),events:[],nextCursor:0,lost:0,hasMore:false};
   return {

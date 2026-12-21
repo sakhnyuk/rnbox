@@ -46,7 +46,7 @@ test('empty manifest, custom debug overlay, factory and source sets are refused 
     ['app/src/main/AndroidManifest.xml', '', /AndroidManifest/],
     ['app/src/debug/AndroidManifest.xml', '<manifest><application android:name=".Other"/></manifest>', /debug/],
     ['app/build.gradle', 'android { sourceSets { debug.java.srcDirs = ["secret"] } }', /source sets/],
-    ['app/src/main/java/org/example/MainApplication.kt', 'package org.example\nclass MainApplication', /фабрика/],
+    ['app/src/main/java/org/example/MainApplication.kt', 'package org.example\nclass MainApplication', /factory/],
     ['app/src/main/java/org/example/MainActivity.kt', 'package org.example\nclass MainActivity', /MainActivity/],
   ] as const) {
     const root = temp(t);

@@ -1,4 +1,4 @@
-import { capabilities, planRequest, type AdapterInput, type InstallPlan, type PlanRequest, type Report } from './contracts.js';
+import { capabilities, planRequest, traceGrants, type AdapterInput, type InstallPlan, type PlanRequest, type Report } from './contracts.js';
 
 export function planEmbedded(report: Report, request: PlanRequest): InstallPlan {
   const parsed = planRequest.safeParse(request);
@@ -29,25 +29,30 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
     ...(networkInspector && { networkInspector }) };
   plan.adapter = { native, js: report.js, build: 'Debug', policy, observers };
   plan.state = 'candidate';
-  function change(path: string, action: string, undo = 'Удалить только свой неизменённый блок.') {
+  function change(path: string, action: string, undo = 'Remove only the unchanged RNBox block.') {
     plan.changes.push({ path, action, undo });
   }
-  change(report.js.entry, 'Подключить мост только в Debug на ' + platform + '.');
-  if (observers.length) change(report.js.metro, 'Ограничить источники и трансформацию выбранной платформой в dev.');
+  change(report.js.entry, 'Enable the bridge only in Debug on ' + platform + '.');
+  if (observers.length) change(report.js.metro, 'Restrict development sources and transformation to the selected platform.');
+  const { correlation, transport } = traceGrants(policy);
   if (native.platform === 'android') {
-    change(native.application, 'Зарегистрировать Debug-модуль в PackageList.');
-    change(native.debugSources, 'Добавить исходники адаптера.', 'Сверить хеши и удалить только созданные файлы.');
+    if (transport.routes || (correlation.routes && !correlation.missing.length))
+      change(native.module + '/build.gradle', 'Enable the selected transforms only in Debug.');
+    change(native.application, 'Register the Debug module in PackageList.');
+    change(native.debugSources, 'Add the adapter sources.', 'Verify hashes and remove only the generated files.');
   } else {
-    change(native.scene, 'Связать Debug-модуль с окном и фабрикой сцены.');
-    change(native.project + '/project.pbxproj', 'Подключить адаптер в Debug.', 'Удалить только свои записи проекта.');
+    change(native.scene, 'Connect the Debug module to the window and scene factory.');
+    change(native.project + '/project.pbxproj', 'Enable the adapter in Debug.', 'Remove only the RNBox project entries.');
   }
   plan.verify = [
-    'Сверить приватную установку и платформу с hello после пересборки Debug.',
-    'Проверить каждую выбранную операцию и отказ при запросе отключённых возможностей.',
-    'Проверить отсутствие инструментов и подключения в полной Release-сборке.',
-    'После удаления остановить свой слушатель, отозвать доступ и проверить обычный запуск.',
+    'After rebuilding Debug, compare the private installation and platform with hello.',
+    'Test each selected operation and confirm that requests for disabled capabilities fail.',
+    'Verify that the full Release build contains no diagnostic tools and makes no connection.',
+    'After removal, stop your listener, revoke access and verify normal startup.',
   ];
   if (networkInspector) plan.verify.push(
-    'Сверить status.networkInspector и доступные поля. Сбор деталей XHR включается отдельной командой network start.');
+    'Check status.networkInspector and available fields. Use network start separately to capture XHR details.');
+  if (correlation.routes || transport.routes) plan.verify.push(
+    'Check each source in status.networkInspector.extensions before recording.');
   return plan;
 }

@@ -51,7 +51,9 @@ module.exports = function createHistory(bytes, cancel, fail) {
     const cost = size(row);
     used -= record.bytes;
     record.row = row;
-    record.bytes = cost + size(record.sections);
+    // Reserve the compact 28-entry commit window once. A read expands it
+    // into a bounded graph without mutating history or adding change rows.
+    record.bytes = cost + size(record.sections) + (record.window ? 2304 : 0);
     used += record.bytes + cost;
     changes.push({ row, bytes: cost });
     trim();
@@ -90,7 +92,7 @@ module.exports = function createHistory(bytes, cancel, fail) {
     }
     return { mode, active, rows, next, through, hasMore: next < through, lost, evicted, dropped };
   }
-  function get({ rowId, selection }) {
+  function get({ rowId, selection }, project) {
     let record;
     for (const item of records.values()) if (item.row.id === rowId) { record = item; break; }
     if (!record) fail(rowId <= id ? 'EVICTED' : 'NOT_FOUND');
@@ -110,7 +112,8 @@ module.exports = function createHistory(bytes, cancel, fail) {
       if (name === 'request' || name === 'response') {
         if (include) result[name] = { body: value.body };
         else if (value.preview) result[name] = { preview: value.preview };
-      } else result[name] = value;
+      } else if (name === 'correlation' && record.window) result[name] = project(record);
+      else result[name] = value;
     }
     if (include?.includes('request') && sections.query) result.query = sections.query;
     return { row, sections: result };

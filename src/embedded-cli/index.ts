@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process';
 import { z } from 'zod';
 import { AppError } from '@rnbox/client';
-import { start } from '@rnbox/client/embedded';
+import { EMBEDDED_VERSION, start } from '@rnbox/client/embedded';
 import { appHome } from '../app/registry.js';
 import { exclusive, lookup, stop, type ListenerTarget } from './control.js';
 
@@ -12,7 +12,7 @@ const ready = z.strictObject({ processId: z.uuid(), started: z.boolean() });
 export async function startListener(target: ListenerTarget): Promise<z.infer<typeof ready>> {
   const home = appHome();
   const { installationId, platform } = lookup(home, target);
-  const address = start.parse({ version: 1, installationId, platform });
+  const address = start.parse({ version: EMBEDDED_VERSION, installationId, platform });
   const child = fork(new URL('./listener.js', import.meta.url), [], {
     detached: true, stdio: 'ignore', execArgv: [], env: { RNBOX_HOME: home },
   });

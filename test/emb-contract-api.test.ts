@@ -7,7 +7,7 @@ import { hostedApp } from '../src/app/hosted.js';
 import { embeddedApp } from '../src/app/embedded.js';
 import { bindTarget, choose, targetId, type Target } from '../src/app/registry.js';
 import { temp } from './fixture.js';
-import { exampleAction, exampleResults, fixtureV2, installationFixture } from './embedded-fixture.js';
+import { exampleAction, exampleResults, embeddedFixture, installationFixture } from './embedded-fixture.js';
 
 test('selection pins complete addresses and never follows shown or a replacement', (t) => {
   const home = temp(t),
@@ -64,11 +64,12 @@ for (const platform of ['android', 'ios'] as const)
       let value = '';
       async function open() {
         if (mode === 'embedded') {
-          const { listener, item, attach, ready } = await fixtureV2(t, installationFixture(platform, root));
+          const { listener, item, attach, ready } = await embeddedFixture(t, installationFixture(platform, root));
           const peer = await attach();
           await ready();
           peer.socket.on('message', (data) => {
             const { command: q, id } = wire.request.parse(JSON.parse(data.toString()));
+            assert(q.op !== 'networkInspector');
             if (q.op === 'fill') {
               value = q.value;
               writes.push(value);

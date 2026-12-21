@@ -1,15 +1,10 @@
-import { networkPolicy, type NetworkPolicy } from '@rnbox/client';
+import { networkPolicy, operation, type Policy } from '@rnbox/client';
 import { z } from 'zod';
 import type { Platform } from '../protocol.js';
 
-export const capabilities = ['inspect', 'press', 'fill', 'owners', 'react', 'network', 'logs', 'errors', 'profile'] as const;
+export const capabilities = operation.options;
 export type Capability = typeof capabilities[number];
-export interface Policy {
-  capabilities: Capability[];
-  testData: boolean;
-  networkInspector?: NetworkPolicy;
-}
-
+export type { Policy };
 export const planRequest = z.strictObject({
   platform: z.enum(['android', 'ios']),
   operations: z.array(z.enum([...capabilities, 'wait'])).min(1).max(capabilities.length + 1)
@@ -106,4 +101,14 @@ export interface InstallPlan {
   changes: { path: string; action: string; undo: string }[];
   verify: string[];
   adapter?: AdapterInput;
+}
+
+export function traceGrants({ capabilities, networkInspector }: Policy) {
+  const count = (name: 'correlation' | 'transport') =>
+    networkInspector?.routes.filter(r => r.extensions?.includes(name)).length ?? 0;
+  const missing = (['inspect', 'press', 'react'] as const).filter(op => !capabilities.includes(op));
+  return {
+    correlation: { routes: count('correlation'), missing },
+    transport: { routes: count('transport') },
+  };
 }

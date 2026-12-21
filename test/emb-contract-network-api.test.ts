@@ -1,42 +1,40 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as wire from '@rnbox/client/embedded';
-import * as legacy from '@rnbox/client/protocol';
 import {
   networkPolicy, networkRoute, networkResponseRoute, networkStart, networkSelection, type AppClient, type ConnectedAppClient,
 } from '@rnbox/client';
 import { networkFixture, networkTarget, policyVectors, relayPolicy, routeVectors } from './emb-contract-network-fixture.js';
 
-test('inspector requires v3, an installed network profile and live readiness', () => {
+test('inspector requires an installed network profile and live readiness', () => {
   const { config, hello, exchanges } = networkFixture();
-  assert(wire.configV3.safeParse(config).success);
-  assert(wire.helloV3.safeParse(hello).success);
-  const v2 = { ...hello, version: 2, policy: { testData: false, capabilities: ['network'] } };
-  assert(!wire.hello.safeParse(v2).success);
-  const { networkInspector: _readiness, ...metadata } = v2;
+  assert(wire.config.safeParse(config).success);
+  assert(wire.hello.safeParse(hello).success);
+  const plain = { ...hello, policy: { testData: false, capabilities: ['network'] } };
+  assert(!wire.hello.safeParse(plain).success);
+  const { networkInspector: _readiness, ...metadata } = plain;
   assert(!wire.supportsInspector(wire.hello.parse(metadata)));
-  assert(!wire.helloV3.safeParse({ ...metadata, version: 3 }).success);
-  assert(wire.requestV3.safeParse({ ...exchanges.start.request, command: { op: 'network', mode: 'read' } }).success);
-  assert(!wire.requestV3.safeParse({ ...exchanges.start.request, command: { op: 'network', mode: 'details' } }).success);
-  assert(!wire.config.safeParse({ ...config, version: 2 }).success);
-  assert(!legacy.hello.safeParse(hello).success);
-  assert(!wire.request.safeParse(exchanges.start.request).success);
-  assert(!legacy.request.safeParse(exchanges.start.request).success);
+  for (const version of [1, 2, 3, 4, 6]) {
+    assert(!wire.config.safeParse({ ...config, version }).success);
+    assert(!wire.hello.safeParse({ ...metadata, version }).success);
+  }
+  assert(wire.request.safeParse({ ...exchanges.start.request, command: { op: 'network', mode: 'read' } }).success);
+  assert(!wire.request.safeParse({ ...exchanges.start.request, command: { op: 'network', mode: 'details' } }).success);
   const { networkInspector, ...without } = hello;
-  assert(wire.helloV3.safeParse(without).success);
+  assert(wire.hello.safeParse(without).success);
   assert(!wire.supportsInspector(without));
   assert(wire.supportsInspector(hello));
-  assert(!wire.helloV3.safeParse({ ...hello, capabilities: [] }).success);
-  assert(!wire.helloV3.safeParse({ ...hello, policy: { ...hello.policy, capabilities: [] } }).success);
-  assert(!wire.helloV3.safeParse({ ...hello, networkInspector: { ...networkInspector, policy: 'other' } }).success);
+  assert(!wire.hello.safeParse({ ...hello, capabilities: [] }).success);
+  assert(!wire.hello.safeParse({ ...hello, policy: { ...hello.policy, capabilities: [] } }).success);
+  assert(!wire.hello.safeParse({ ...hello, networkInspector: { ...networkInspector, policy: 'other' } }).success);
 });
 
 test('strict commands, correlated responses and fixed failures', () => {
   const { exchanges, refusal } = networkFixture();
   for (const { request, response } of Object.values(exchanges)) {
-    assert(wire.requestV3.safeParse(request).success);
+    assert(wire.request.safeParse(request).success);
     const { command } = request;
-    assert(!wire.requestV3.safeParse({ ...request, command: { ...command, raw: true } }).success);
+    assert(!wire.request.safeParse({ ...request, command: { ...command, raw: true } }).success);
     assert(wire.validInspectorResponse(request, response));
     assert(!wire.validInspectorResponse(request, { ...response, result: { ...response.result, raw: true } }));
     assert(!wire.validInspectorResponse(request, { ...response, result: { ...response.result, generation: 0 } }));
@@ -163,7 +161,7 @@ test('get checks row, selected pointer, strict sections and escaped frame budget
   assert(!networkSelection.safeParse({ section: 'request', select: '/important', include: ['headers'] }).success);
 });
 
-test('typed target exposes all methods while legacy AppClient stays structurally compatible', async () => {
+test('typed target exposes all methods while the narrow AppClient stays structurally compatible', async () => {
   const target: Pick<ConnectedAppClient, 'networkInspector' | 'close' | 'status'> = networkTarget();
   const old: Pick<AppClient, 'status' | 'close'> = { status: target.status, close: target.close };
   assert((await old.status()).networkInspector);

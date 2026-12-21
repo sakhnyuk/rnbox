@@ -48,6 +48,7 @@ function sample(observe = true) {
     }
   }
   const hooks = {
+    active: () => true,
     open() { calls.push('open'); },
     header() { calls.push('header'); },
     send(_xhr: XHR, id: number, method: string, ms: number, source: unknown, body: unknown) {
@@ -114,7 +115,7 @@ test('plain metadata keeps the header method and never includes details', () => 
   });
 });
 
-test('optional observer preserves application results and direct fetch source across legacy clear', () => {
+test('optional observer preserves application results and direct fetch source across metadata clear', () => {
   const { XHR, calls, rows, read, result, error, events } = sample();
   const a = new XHR(), b = new XHR();
   assert.throws(() => a.open('throw', 'PRIVATE'), e => e === error);
@@ -228,6 +229,7 @@ function reentrant() {
   const opened: string[] = [], captured: string[] = [];
   const events = createEvents({global: {XMLHttpRequest: XHR}, now: () => 15, fail: assert.fail});
   events.observeNetwork({
+    active: () => true,
     open(_xhr: XHR, method: string, url: string) {
       opened.push(url);
       permitted = method === 'PATCH' && url === allowed;

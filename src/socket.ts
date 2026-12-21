@@ -14,7 +14,7 @@ export function socketPath(home = process.env.RNBOX_HOME ?? join(homedir(), '.rn
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = lstatSync(dir);
   if (!stat.isDirectory() || stat.uid !== process.getuid!() || (stat.mode & 0o077)) {
-    throw new Error('Нужен приватный каталог с правами 0700: ' + dir);
+    throw new Error('Expected a private directory with mode 0700 — ' + dir);
   }
   return join(dir, 'server.sock');
 }

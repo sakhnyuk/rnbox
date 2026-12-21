@@ -1,6 +1,6 @@
 import { DiagnosticError, issueFor } from '../diagnostics.js';
 
-export function unsupported(reason: string, hint = 'Используйте стандартный проект React Native с одним target без ручной интеграции.') {
+export function unsupported(reason: string, hint = 'Use a standard React Native project with one target and no manual integration.') {
   return new DiagnosticError(issueFor('ios', 'project', 'PROJECT_INCOMPATIBLE', reason, hint));
 }
 
@@ -48,14 +48,14 @@ export function checkScene(text: string, component: string) {
     #endif`);
   if (!/^[\w.-]+$/.test(component) || !source.includes(compact('dependencyProvider=RCTAppDependencyProvider()')) ||
       !source.includes(compact('reactNativeFactory=RCTReactNativeFactory(delegate:self)'))) {
-    throw unsupported('Не подтверждены фабрика React Native и dependency provider.',
-      'Используйте RCTReactNativeFactory(delegate: self) и сгенерированный RCTAppDependencyProvider.');
+    throw unsupported('Could not verify the React Native factory and dependency provider.',
+      'Use RCTReactNativeFactory(delegate: self) and the generated RCTAppDependencyProvider.');
   }
   const body = source.replace(/^(?:import (?:React_RCTAppDelegate|ReactAppDependencyProvider|React|UIKit) )+/, '');
   const start = compact('reactNativeFactory?.startReactNative');
   if (body !== expected && body !== expected.replace(start, menu + ' ' + start)) {
-    throw unsupported('Не подтверждён жизненный цикл Swift SceneDelegate.',
-      'Проверьте окно, имя компонента, единственный startReactNative, bundleURL и отсутствие дополнительных обработчиков сцены.');
+    throw unsupported('Could not verify the Swift SceneDelegate lifecycle.',
+      'Check the window, component name, single startReactNative call and bundleURL. Remove extra scene handlers.');
   }
 }
 
@@ -68,8 +68,8 @@ export function checkEntry(text: string) {
   const launch = body.slice(prefix.length).trim();
   if (!body.startsWith(prefix) || !launch.endsWith('true } }') ||
       /@ main|\b(?:func|class|extension|scene|UIApplicationMain)\b|Factory|Provider|startReactNative|# if/.test(launch)) {
-    throw unsupported('Не подтверждена точка входа Swift AppDelegate.',
-      'Используйте один @main и штатное создание сцены. Инициализация приложения допустима в didFinishLaunchingWithOptions.');
+    throw unsupported('Could not verify the Swift AppDelegate entry point.',
+      'Use one @main and standard scene creation. App initialization is allowed in didFinishLaunchingWithOptions.');
   }
   return launch !== 'true } }' && launch !== 'return true } }';
 }

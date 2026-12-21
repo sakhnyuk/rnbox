@@ -1,15 +1,15 @@
 ---
 name: rnbox
-description: Проверка React Native приложения через RNBox, поиск JSX, диагностика и удаление Debug-инструментов.
+description: Inspect a React Native app with RNBox, locate JSX, diagnose issues and remove Debug tools.
 ---
 
-# RNBox · инструкция 1
+# RNBox · Guide 1
 
-Профиль Embedded для {{platform}} разрешает {{capabilities}}. Чтение обычного текста определяется testData={{testData}}. Защищённый ввод исключён. Фактические возможности смотри в status. Доверяй только известной копии исходников и тестовому приложению.
+The Embedded profile for {{platform}} allows {{capabilities}}. Access to ordinary text follows testData={{testData}}. Secure input is excluded. Check status for live capabilities. Use only a trusted checkout and test app.
 
-## Подготовка из нового процесса
+## Set up a new process
 
-В корне приложения выбери уже настроенный приватный RNBOX_HOME (по умолчанию ~/.rnbox). Не меняй его для переключения целей. Если путь к исходникам не передали, проверь локальную запись установки. Эта команда выводит только путь к checkout, адрес, фазу и порт установки.
+From the app root, use the configured private RNBOX_HOME (default ~/.rnbox). Keep the same home when switching targets. If the source path is missing, check the local installation record. This command prints only the checkout path, target, installation phase and port.
 
 ```sh
 node --input-type=module <<'JS'
@@ -26,7 +26,7 @@ console.log({ source: record.sourceRoot, target: record.installation.installatio
 JS
 ```
 
-Задай RNBOX_SOURCE и TARGET по проверенным значениям. Если установка прервана, открой docs/EMBEDDED-SETUP.md этого checkout. При отсутствии исходников или несовпадении адреса остановись. Для сборки самого RNBox нужны Node 26 и npm 11, в checkout выполни `npm ci && npm run build`, если сборки ещё нет.
+Set RNBOX_SOURCE and TARGET from the verified values. If installation was interrupted, read docs/EMBEDDED-SETUP.md in that checkout. Stop if the sources are missing or the target differs. RNBox requires Node 26 and npm 11. If needed, build it in the checkout with `npm ci && npm run build`.
 
 ```sh
 export RNBOX_SOURCE TARGET
@@ -34,7 +34,7 @@ rnbox() { node "$RNBOX_SOURCE/bin/rnbox" "$@"; }
 rnbox embedded doctor --json
 ```
 
-Сверь active с ожидаемым проектом, UUID и ОС. Привязку создавай только для новой задачи. В продолжающейся задаче используй прежний RNBOX_CONTEXT. При потере контекста сначала восстанови его или явно подтверди выбор. Команда ниже выполняется из корня приложения.
+Verify that active matches the expected project, UUID and OS. Create a binding only for a new task. Reuse the original RNBOX_CONTEXT for an ongoing task. If lost, restore the context or explicitly confirm the selection. Run this command from the app root.
 
 ```sh
 context=$(node --input-type=module -e '
@@ -44,17 +44,17 @@ context=$(node --input-type=module -e '
 ') && export RNBOX_CONTEXT="$context"
 ```
 
-При ошибке остановись. Передавай контекст только процессам этой задачи. Запусти штатный Metro и сервисы приложения, собери и установи Debug при первом подключении или изменении нативной части. На Android нужен reverse для Metro и порта слушателя из приватной записи, на iOS Simulator используется loopback. Запусти `rnbox embedded start --json`, открой приложение и дождись `rnbox embedded verify --target "$TARGET" --json` с ready=true. Если другая задача уже держит процесс, согласуй остановку с ней. Для готовой Hosted-сессии вместо установки используй существующую привязку задачи.
+Stop on error. Share the context only with processes for this task. Start the usual Metro and app services. Build and install Debug on first connection or after native changes. On Android, reverse the Metro and listener ports from the private record. The iOS Simulator uses loopback. Run `rnbox embedded start --json`, open the app and wait for `rnbox embedded verify --target "$TARGET" --json` to report ready=true. Coordinate with the owner before stopping another task’s process. For an existing Hosted session, use the task binding and skip installation.
 
-## Общий сценарий из корня или подпапки
+## Work from the app root or a subdirectory
 
 ```sh
 rnbox status --json
 ```
 
-Сверь targetId, runtime, connectionId, testData и capabilities. При нескольких целях или изменении адреса не отправляй действие. Только при capabilities.inspect=true выполни `rnbox inspect --json`. Для профиля network,errors переходи сразу к проверке этих источников. Для формы найди уникальный testID, вызови `rnbox press --test-id create`, затем `rnbox wait --test-id title`. Примеры имён относятся к Relay. Для JSX проверь `rnbox owners --test-id title --json`. Для ввода используй `printf %s "$SYNTHETIC_TITLE" | rnbox fill --test-id title --stdin`. Проверь эффект отдельным чтением. После reload получи новый снимок и ссылки. При неизвестном исходе записи не повторяй её автоматически.
+Check targetId, runtime, connectionId, testData and capabilities. Stop if multiple targets exist or the address changed. Run `rnbox inspect --json` only if capabilities.inspect=true. For a network,errors profile check those sources directly. In a form, find a unique testID, run `rnbox press --test-id create`, then `rnbox wait --test-id title`. These examples use Relay names. Locate JSX with `rnbox owners --test-id title --json`. Enter text with `printf %s "$SYNTHETIC_TITLE" | rnbox fill --test-id title --stdin`. Verify the effect with a separate read. Get a new snapshot and references after reload. Never automatically retry a write with an unknown outcome.
 
-TypeScript запускай из отдельного каталога со ссылками на собранные пакеты по docs/EMBEDDED-SETUP.md. Рабочий каталог процесса остаётся внутри проекта.
+Run TypeScript from a separate tools directory with links to the built packages as described in docs/EMBEDDED-SETUP.md. Keep the process working directory inside the project.
 
 ```ts
 import { connect } from 'rnbox';
@@ -68,8 +68,8 @@ try {
 }
 ```
 
-Проверяй только разрешённые источники через `rnbox react --test-id title`, `rnbox errors`, `rnbox logs`, `rnbox network`. Для ограниченного окна используй profile start, read и stop в одном контексте. Не останавливай чужую запись. Отмечай потери, недоступную атрибуцию и смену runtime. Не включай текст формы, сырые события и ключи в отчёт.
+Check only permitted sources with `rnbox react --test-id title`, `rnbox errors`, `rnbox logs` and `rnbox network`. For a bounded window, use profile start, read and stop in one context. Stop only your own recording. Report losses, unavailable attribution and runtime changes. Keep form text, raw events and keys out of reports.
 
-## Завершение
+## Finish
 
-Закрытие клиента оставляет приложение и слушатель запущенными. Для своего слушателя вызови `rnbox embedded stop --json`. По задаче удаления проверь UUID и вызови `rnbox embedded remove --target "$TARGET" --json`. При конфликте сохрани чужую правку, выясни причину и восстанови только изменённую вставку RNBox перед повтором. Убери свои пробросы, локальные Debug-продукты и процессы. Пересобери и открой обычное приложение. Эта инструкция удаляется вместе с установкой.
+Closing the client leaves the app and listener running. Stop your own listener with `rnbox embedded stop --json`. For removal, verify the UUID and run `rnbox embedded remove --target "$TARGET" --json`. On conflict, preserve unrelated changes, identify the cause and restore only the modified RNBox insertion before retrying. Remove your port forwards, local Debug artifacts and processes. Rebuild and open the regular app. Removal also deletes this guide.

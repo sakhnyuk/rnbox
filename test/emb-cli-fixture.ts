@@ -73,10 +73,11 @@ export async function install(t: TestContext, root: string, platform: 'ios' | 'a
     t.after(() => socket.terminate());
     const [first] = await once(socket, 'message');
     assert(JSON.parse(first.toString()).serverToken === connection.serverToken);
-    socket.send(JSON.stringify({ version: 2, installationId: item.installationId, platform, runtime,
+    socket.send(JSON.stringify({ version: 5, installationId: item.installationId, platform, runtime,
       policy: item.policy, capabilities, unavailable: [] }));
     socket.on('message', data => {
       const { id, command } = request.parse(JSON.parse(data.toString()));
+      assert(command.op !== 'networkInspector');
       calls.push(command);
       if (command.op === 'fill') results.inspect.nodes[0]!.value = command.value;
       if (command.op === 'profile') results.profile.active = command.mode !== 'stop';

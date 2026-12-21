@@ -43,7 +43,7 @@ export async function listenHost(heartbeatMs = 15000, managed?: Managed) {
       const adapter = await platformAdapter(run.hello.platform ?? 'android');
       const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]);
       const context = { env: process.env, run: runner(process.env, signal), signal };
-      return adapter.probeDevice?.(context, device) ?? { ok: false, name: 'device', reason: 'Проверка недоступна' };
+      return adapter.probeDevice?.(context, device) ?? { ok: false, name: 'device', reason: 'Check unavailable' };
     });
     retiring.add(done);
     void done.then(() => retiring.delete(done));
@@ -120,7 +120,7 @@ export async function listenHost(heartbeatMs = 15000, managed?: Managed) {
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
   const address = http.address();
-  if (!address || typeof address === 'string') throw new Error('Нет порта WebSocket');
+  if (!address || typeof address === 'string') throw new Error('Missing WebSocket port');
   return {
     connectUrl: `rnbox://connect?port=${address.port}&token=${token}`,
     history,

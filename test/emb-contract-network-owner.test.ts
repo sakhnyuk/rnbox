@@ -42,7 +42,7 @@ async function setup(t: TestContext, options: { metadata?: Promise<void>; query?
     });
     t.after(() => ws.terminate());
     const [first] = await once(ws, 'message');
-    assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 3 });
+    assert.deepEqual(JSON.parse(first.toString()), { serverToken, version: 5 });
     ws.send(JSON.stringify({ ...hello, installationId: targetId }));
     ws.on('message', async data => {
       const frame = JSON.parse(data.toString());
@@ -340,7 +340,7 @@ test('a narrower connect, policy drift and switching explicit targets cannot tra
 });
 
 for (const otherReader of [false, true]) {
-  test('temporary close drains a legacy command from ' + (otherReader ? 'another client' : 'its own client'), async t => {
+  test('temporary close drains a metadata command from ' + (otherReader ? 'another client' : 'its own client'), async t => {
     const gate = Promise.withResolvers<void>();
     const { target, calls, socket } = await setup(t, { metadata: gate.promise });
     const owner = await connect(target);
@@ -469,7 +469,7 @@ for (const side of ['request', 'response', 'query'] as const) {
   });
 }
 
-test('unknown legacy write is not replayed while temporary cleanup waits for its deadline', async t => {
+test('unknown metadata write is not replayed while temporary cleanup waits for its deadline', async t => {
   const gate = Promise.withResolvers<void>();
   const { target, calls, socket } = await setup(t, { metadata: gate.promise });
   const owner = await connect(target);

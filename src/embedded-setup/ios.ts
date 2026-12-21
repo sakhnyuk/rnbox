@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
 import { z } from 'zod';
 import { checkEntry, checkScene } from '../build/ios/scene.js';
 import { profile } from '../project.js';
 import type { Check, IOSInput } from './contracts.js';
-import { checked, type Files, one, requireMatch } from './project.js';
+import { checked, Files, one, requireMatch } from './project.js';
 
 function plist(input: string) {
   try { return JSON.parse(input); } catch {
@@ -96,16 +98,16 @@ function podsFor(files: Files, target: string): IOSInput['pods'] {
 }
 
 export function ios(files: Files, checks: Check[], component?: string): IOSInput | undefined {
-  const app = checked(checks, 'target', 'Не подтверждён один app target с Debug и Release.',
-    'Сверьте workspace, project.pbxproj, Sources, конфигурации и AppDelegate.', () => xcode(files));
+  const app = checked(checks, 'target', 'Could not verify a single app target with Debug and Release.',
+    'Check the workspace, project.pbxproj, Sources, configurations and AppDelegate.', () => xcode(files));
   if (!app) return;
-  const scheme = checked(checks, 'scheme', 'Не подтверждена общая схема запуска.',
-    'Проверьте LaunchAction и BlueprintIdentifier приложения.', () => schemeFor(files, app));
-  const pods = checked(checks, 'pods', 'Не подтверждены React, Hermes и Fabric в Pods.',
-    'Сверьте target Podfile и версии Podfile.lock.', () => podsFor(files, app.target));
+  const scheme = checked(checks, 'scheme', 'Could not verify a shared launch scheme.',
+    'Check the app LaunchAction and BlueprintIdentifier.', () => schemeFor(files, app));
+  const pods = checked(checks, 'pods', 'Could not verify React, Hermes and Fabric in Pods.',
+    'Check the Podfile target and Podfile.lock versions.', () => podsFor(files, app.target));
   if (!component) return;
-  const scene = checked(checks, 'scene', 'Не подтверждён запуск React Native в одной сцене.',
-    'Проверьте Info.plist, окно и фабрику SceneDelegate.', () => {
+  const scene = checked(checks, 'scene', 'Could not verify React Native startup in a single scene.',
+    'Check Info.plist, the window and the SceneDelegate factory.', () => {
       const info = plist(files.read(app.plist));
       const manifest = info.UIApplicationSceneManifest;
       const roles = manifest.UISceneConfigurations;
@@ -117,4 +119,26 @@ export function ios(files: Files, checks: Check[], component?: string): IOSInput
       return true;
     });
   if (scheme && scene && pods) return { platform: 'ios', ...app, scheme, pods, entry: 'SceneDelegate.startReactNative' };
+}
+
+// Only the trace factory relies on the prebuilt module provider and delegate order.
+// Keep this check scoped to tracing and never evaluate a Podfile.
+export function checkTraceInputs(project: string, transport: boolean) {
+  const files = new Files(project);
+  const lock = files.read('ios/Podfile.lock');
+  requireMatch(/^  - React-Core-prebuilt \(0\.88\.2\):$/m.test(lock) && files.read('ios/Pods/Manifest.lock') === lock);
+  function pin(path: string, expected: string) {
+    const file = files.path(path);
+    requireMatch(lstatSync(file).nlink === 1 && createHash('sha256').update(files.read(path)).digest('hex') === expected);
+  }
+  const rn = 'node_modules/react-native/Libraries/';
+  pin(rn + 'AppDelegate/RCTReactNativeFactory.mm', 'bcc4987e316b4b343d56527c813caaf53b947905057e441de33e04c07f9a99e3');
+  if (!transport) return;
+  pin(rn + 'AppDelegate/RCTAppSetupUtils.mm', '303bec79f385d1f1f09967a9057e752a5b1444eaaecb2011d7b1418ae4547dee');
+  pin(rn + 'Network/RCTNetworking.mm', 'a3f94df396bde10d3661b47b4bf4514c3fbaf942445bd50a03d9d1c304355006');
+  pin(rn + 'Network/RCTNetworkTask.mm', 'd3f751a626f63f01894cd93b6c11ecad27fcce7c61cf3b9a27b47047b90e4eff');
+  pin(rn + 'Network/RCTHTTPRequestHandler.mm', '41fa3b2bb2c67686572882ddb58cb633ad8976efc902469d76fe33b7e73dbdb5');
+  // The supported codegen provider contributes no extra request handlers.
+  pin('ios/build/generated/ios/ReactCodegen/RCTModulesConformingToProtocolsProvider.mm',
+    'f6cbca7d9e24ac11045fabdabfff5ce7f83d18ee4b777c8b21be499e471de0fa');
 }

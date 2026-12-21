@@ -1,8 +1,8 @@
 'use strict';
 
-// Hermes counterpart of the v3 inspector schemas. Check the producer's output
+// Hermes counterpart of the inspector schemas. Check the producer's output
 // against the installed rule and the requested selection before JSON.stringify.
-module.exports = function createNetworkWire(policy, profile) {
+module.exports = function createNetworkWire(policy, profile, trace) {
   const fields = ['request', 'response', 'headers', 'initiator', 'timing'];
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   // An inherited URL, method or state would authorize fields but disappear
@@ -20,7 +20,8 @@ module.exports = function createNetworkWire(policy, profile) {
     const only = (...extra) => object(q, ['op', 'captureId', 'generation', 'action', ...extra]);
     switch (q.action) {
       case 'start':
-        return only('capture', 'policy', 'durationMs') && q.capture === 'details' &&
+        return only('capture', 'policy', 'durationMs', ...(trace ? ['extensions'] : [])) &&
+          (q.extensions === undefined || (trace && trace.extensions(q.extensions))) && q.capture === 'details' &&
           typeof q.policy === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(q.policy) &&
           (q.durationMs === undefined || (positive(q.durationMs) && q.durationMs <= 300000));
       case 'list':
@@ -31,7 +32,7 @@ module.exports = function createNetworkWire(policy, profile) {
         const s = q.selection;
         if (!only('rowId', 'selection') || !positive(q.rowId)) return false;
         if (object(s, ['section', 'select']) && ['request', 'response'].includes(s.section)) return !!policy.pointer(s.select);
-        return object(s, ['include']) && (s.include === undefined || (list(s.include, 5, k => fields.includes(k)) &&
+        return object(s, ['include']) && (s.include === undefined || (list(s.include, trace ? 7 : 5, k => fields.includes(k) || (trace && trace.names.includes(k))) &&
           s.include.length > 0 && new Set(s.include).size === s.include.length));
       }
       case 'stop': return only();
@@ -86,6 +87,7 @@ module.exports = function createNetworkWire(policy, profile) {
     for (const side of ['request', 'response']) {
       if (row[side].state === 'denied' && (s.headers?.[side]?.length || s[side])) return false;
     }
+    if (trace && !trace.sections(s, rule, row)) return false;
     if ('query' in s && !pairs(s.query, rule.query, true)) return false;
     if ('headers' in s && (!object(s.headers, ['request', 'response']) ||
         !pairs(s.headers.request, rule.request.headers) || !pairs(s.headers.response, rule.response.headers))) return false;
@@ -122,6 +124,8 @@ module.exports = function createNetworkWire(policy, profile) {
       if (--budget < 0 || depth > 10) return false;
       if (value === null || typeof value !== 'object') return ['boolean', 'number', 'string'].includes(typeof value) || value === null;
       const array = Array.isArray(value);
+      if (Object.getOwnPropertySymbols(value).length ||
+          Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
       if ('toJSON' in value || (array && value.length > 64)) return false;
       const keys = Object.getOwnPropertyNames(value);
       if (array && keys.length !== value.length + 1) return false;

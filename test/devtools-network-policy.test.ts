@@ -11,7 +11,7 @@ const origin = 'http://127.0.0.1:4317';
 
 test('policy runs as a standalone Metro factory and counts serialized UTF-8, including unpaired surrogates', () => {
   const local = runInNewContext('(' + factory + ')()');
-  for (const s of ['', 'x', 'яø', '☀', '📦\ud800', '\udc00\ud800', '\ud800😀', '"\r\n\\']) {
+  for (const s of ['', 'x', 'éø', '☀', '📦\ud800', '\udc00\ud800', '\ud800😀', '"\r\n\\']) {
     for (const value of [s, JSON.stringify({ s })]) {
       assert.equal(local.bytes(value), Buffer.byteLength(value));
       assert.equal(bytes(value), Buffer.byteLength(value));
@@ -25,7 +25,7 @@ test('match uses the full allowed origin and segments without URL normalization 
   assert.deepEqual(match(url, origin, ['tasks', '101'], []), []);
   assert.deepEqual(match(origin + '/', origin, [], []), []);
   assert.equal(match(url, origin, ['tasks', '10'], []), undefined);
-  assert.deepEqual(route(origin + '/tasks/PRIVATE?q=one+two&q=%D1%82&x=PRIVATE&q='), [['q', 'one two'], ['q', 'т'], ['q', '']]);
+  assert.deepEqual(route(origin + '/tasks/PRIVATE?q=one+two&q=%C3%A9&x=PRIVATE&q='), [['q', 'one two'], ['q', 'é'], ['q', '']]);
   for (const invalid of [
     null, { toString() { assert.fail(); } }, undefined, '', '//127.0.0.1:4317/tasks/101', '/tasks/101',
     'http://PRIVATE@127.0.0.1:4317/tasks/101', 'http://127.0.0.1:4317@evil.test/tasks/101',
@@ -73,7 +73,7 @@ test('an unescaped query separator must never fold secret parameters into an all
 });
 
 test('long JSON strings preserve UTF-8 and structural budgets around escaped delimiters', () => {
-  for (const pad of ['x'.repeat(32768), 'я'.repeat(4096), '📦'.repeat(1024),
+  for (const pad of ['x'.repeat(32768), 'é'.repeat(4096), '📦'.repeat(1024),
     ('"}],{[' + '\\' + '"').repeat(2048), '\\'.repeat(6000)]) {
     const input = JSON.stringify({ pad, id: 101 });
     assert.equal(bytes(input), Buffer.byteLength(input));
@@ -83,5 +83,5 @@ test('long JSON strings preserve UTF-8 and structural budgets around escaped del
     assert.equal(project(input.slice(0, -1), ['/id']), undefined);
   }
   const limit = 'x'.repeat(65535);
-  assert.equal(bytes(limit + 'я'), 65537);
+  assert.equal(bytes(limit + 'é'), 65537);
 });

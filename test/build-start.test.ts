@@ -59,7 +59,7 @@ test('managed start pins the selected host across reconnects and daemon protects
     assert.ok(status.ok && status.op === 'list' && status.host?.hostRunId === 'connected');
   }
   const second = new Client(temp(t));
-  await assert.rejects(second.start({ root, platform: 'android', device, key: report.key }), /устройстве/);
+  await assert.rejects(second.start({ root, platform: 'android', device, key: report.key }), /on this device/);
   await client.request({ op: 'stop' });
   assert.equal((await cacheEntries(root, true))[0]?.status, 'removed');
 
@@ -98,7 +98,7 @@ test('device ownership survives TMPDIR changes and a failed socket bind releases
   const old = process.env.TMPDIR;
   try {
     process.env.TMPDIR = temp(t);
-    await assert.rejects(first.start(managed), /устройстве/);
+    await assert.rejects(first.start(managed), /on this device/);
   } finally {
     if (old === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = old;

@@ -118,8 +118,12 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
       try { previous?.disconnect(); } catch {}
     }
     function notify(name, ...args) {
-      try { if (detailsReady()) details[name](...args); }
-      catch { revoke(); }
+      // Metadata has its own lifetime. While capture is off there is no
+      // detail to collect or to authorize, even if a stopped history exists.
+      // Starts, reads, readiness checks and active callbacks still revalidate.
+      try {
+        if (details?.active() && detailsReady()) details[name](...args);
+      } catch { revoke(); }
     }
     function observedOpen(...args) {
       if (!this || (typeof this !== 'object' && typeof this !== 'function')) return Reflect.apply(open, this, args);

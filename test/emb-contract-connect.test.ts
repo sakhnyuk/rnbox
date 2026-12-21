@@ -18,7 +18,7 @@ import { embeddedSocket, installations, projectRoot } from '../src/app/registry.
 import { Client } from '../src/client.js';
 import { hostCommandSchema } from '../src/protocol.js';
 import { project, temp } from './fixture.js';
-import { exampleResults, fixtureV2, installationFixture, profileWindow } from './embedded-fixture.js';
+import { exampleResults, embeddedFixture, installationFixture, profileWindow } from './embedded-fixture.js';
 
 function environment(t: TestContext) {
   const home = temp(t);
@@ -57,7 +57,7 @@ async function proxy(t: TestContext, home: string, item: Installation, listener:
         const peer = await listener.status(ms);
         if (q.op === 'status') {
           socket.end(
-            JSON.stringify({ id: q.id, ok: true, result: { version: 1, processId, installationId, platform, peer } }) +
+            JSON.stringify({ id: q.id, ok: true, result: { version: 5, processId, installationId, platform, peer } }) +
               '\n',
           );
           return;
@@ -83,7 +83,7 @@ async function proxy(t: TestContext, home: string, item: Installation, listener:
 async function embedded(t: TestContext, home: string, root: string) {
   const item = installationFixture('ios', root);
   register(home, item);
-  const fixture = await fixtureV2(t, item);
+  const fixture = await embeddedFixture(t, item);
   const drop = await proxy(t, home, item, fixture.listener);
   const writes: string[] = [];
   const results = exampleResults();
@@ -351,7 +351,7 @@ test('probe, WS and IPC deliver the full profile and preserve STALE_CURSOR', asy
   const item = installationFixture('android', root);
   item.policy = { testData: false, capabilities: ['profile', 'logs', 'errors'] };
   register(home, item);
-  const { connection, listener, ready } = await fixtureV2(t, item);
+  const { connection, listener, ready } = await embeddedFixture(t, item);
   await proxy(t, home, item, listener);
   const runtime = randomUUID();
   const full = profileWindow();
@@ -367,7 +367,7 @@ test('probe, WS and IPC deliver the full profile and preserve STALE_CURSOR', asy
       };
     }
   }
-  const bridge = { ...item, ...connection, version: 2, runtime, capabilities: [] };
+  const bridge = { ...item, ...connection, version: 5, runtime, capabilities: [] };
   const handlers = {
     ready: () => true,
     disconnect: () => {},

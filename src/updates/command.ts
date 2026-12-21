@@ -2,17 +2,17 @@ import type { GetUpdateInput, UpdateReport } from './evaluate.js';
 import { checkUpdates } from './service.js';
 
 const help = `rnbox updates [--connected] [--json] [--help]
-Проверить версии пакетов без установки. Для проверки протокола текущей цели добавьте --connected.
-Источник задаёт RNBOX_UPDATE_SOURCE. Запретить обращения можно через RNBOX_NO_UPDATE_CHECK=1.`;
+Check package versions without installing anything. Add --connected to check the current target protocol.
+Set RNBOX_UPDATE_SOURCE to select a source. Set RNBOX_NO_UPDATE_CHECK=1 to disable requests.`;
 
 function describe(report: UpdateReport) {
-  const lines = [`Метаданные релизов — ${report.state}`];
+  const lines = [`Release metadata — ${report.state}`];
   const b = report.bridge;
-  lines.push(b === 'unknown' ? 'Протокол не подтверждён.' :
-    `${b.mode} — протокол ${b.protocol}, поддерживается ${b.supported} (${b.state})`);
+  lines.push(b === 'unknown' ? 'Protocol unverified.' :
+    `${b.mode} — protocol ${b.protocol}, supported ${b.supported} (${b.state})`);
   for (const issue of report.issues) lines.push(`${issue.package} — ${issue.code}`);
   for (const i of report.items)
-    lines.push(`${i.package} ${i.current} → ${i.target} — ${i.level} (${i.reason}${i.operation ? ', ' + i.operation : ''}), пересборка ${i.rebuild}`);
+    lines.push(`${i.package} ${i.current} → ${i.target} — ${i.level} (${i.reason}${i.operation ? ', ' + i.operation : ''}), rebuild ${i.rebuild}`);
   return lines.join('\n');
 }
 
@@ -31,5 +31,5 @@ export async function updatesCommand(args: string[], getInput: GetUpdateInput): 
     const result = usage ? { help } : await checkUpdates(await getInput({ connected }));
     console.log(json ? JSON.stringify({ ok: true, op: 'updates', result }) : 'help' in result ? help : describe(result));
     return 0;
-  } catch { return fail(1, 'UPDATES_UNAVAILABLE', 'Не удалось проверить установленные пакеты.'); }
+  } catch { return fail(1, 'UPDATES_UNAVAILABLE', 'Could not check the installed packages.'); }
 }

@@ -6,7 +6,7 @@ import { matrix, markdown } from './hosts/report.mjs';
 
 const options = { platform: 'android', profile: 'relay-module', requested: 'auto' };
 const issue = { platform: 'android', stage: 'project', source: 'android', code: 'PROJECT_INCOMPATIBLE',
-  retryable: false, reason: 'Ручной пакет', hint: 'Используйте --host injected' };
+  retryable: false, reason: 'Manually registered package', hint: 'Use --host injected' };
 function example(requested = 'auto') {
   const host = selectHost(requested, { managed: { ok: false, issue }, injected: { ok: true } });
   const common = { ok: true, platform: 'android', host, adapterVersion: 'android-1' };
@@ -133,7 +133,7 @@ test('invalid project or lock is not proof of an expected adapter rejection', ()
 });
 
 test('both modes unavailable fail the matrix and auto reports the injected blocker', () => {
-  const blocker = { ...issue, reason: 'Конфликт исходников', hint: 'Устраните конфликт' };
+  const blocker = { ...issue, reason: 'Source conflict', hint: 'Resolve the conflict' };
   for (const requested of ['injected', 'auto']) {
     const { doctor } = example(requested);
     doctor.ok = false;

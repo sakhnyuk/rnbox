@@ -19,16 +19,16 @@ function version(command: string, flag: string) {
     if (line) return line;
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      throw new Error(command + ' не найден');
+      throw new Error(command + ' not found');
     }
   }
-  throw new Error(`Не удалось получить версию через ${command} ${flag}`);
+  throw new Error(`Could not get the version with ${command} ${flag}`);
 }
 
 export function checkSdk(root: string) {
   for (const file of ['platforms/android-37.0/android.jar', 'build-tools/37.0.0/aapt2']) {
     const path = join(root, file);
-    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error('Не найден ' + path);
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error('Missing ' + path);
   }
   return root;
 }
@@ -64,12 +64,12 @@ export async function doctor(
   async function check(name: string, probe: () => string | Promise<string>, expected?: string) {
     try {
       const value = await probe();
-      if (expected && value !== expected) throw new Error(`Ожидалась версия ${expected}, найдена ${value}`);
+      if (expected && value !== expected) throw new Error(`Expected version ${expected}, found ${value}`);
       checks.push({ name, ok: true, value });
       return true;
     } catch (error) {
       const issue = expected ? issueFor('android', 'environment', 'VERSION_MISMATCH',
-        'Не подтверждена версия ' + name, 'Установите ' + name + ' ' + expected + '.') :
+        'Could not verify the version of ' + name, 'Install ' + name + ' ' + expected + '.') :
         problem(error, 'android', name === 'project' ? 'project' : name === 'device' ? 'device' : 'environment').issue;
       checks.push(failedCheck(name, issue));
       return false;
@@ -84,7 +84,7 @@ export async function doctor(
     checkExpo(project, 'android');
     expo = true;
     crypto = Object.hasOwn(pkg.dependencies ?? {}, 'expo-crypto');
-    return 'Expo SDK 58 (экспериментальный)';
+    return 'Expo SDK 58 (experimental)';
   })) {
     if (expo) {
       const versions = { ...expoPins, metro: expoMetro, ...(crypto ? { 'expo-crypto': cryptoVersion } : {}) };

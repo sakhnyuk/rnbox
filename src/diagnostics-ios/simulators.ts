@@ -3,15 +3,15 @@ import { DiagnosticError, issueFor } from '../build/diagnostics.js';
 import type { ProbeContext } from '../build/types.js';
 
 const errors = {
-  NO_RUNTIME: ['Не установлена среда iOS Simulator 16+.', 'Установите iOS Simulator 16 или новее в Xcode.'],
-  RUNTIME_UNAVAILABLE: ['Среда iOS Simulator недоступна.', 'Проверьте совместимость установленной среды с выбранным Xcode.'],
-  NO_DEVICES: ['Нет созданных симуляторов iOS 16+.', 'Создайте и запустите симулятор iOS в Xcode.'],
-  DEVICE_STOPPED: ['Симулятор iOS выключен.', 'Запустите выбранный симулятор iOS.'],
-  DEVICE_UNAVAILABLE: ['Симулятор iOS недоступен.', 'Проверьте состояние симулятора в Xcode и дождитесь полной загрузки.'],
-  DEVICE_AMBIGUOUS: ['Запущено несколько симуляторов iOS.', 'Выберите один из доступных UDID через --device.'],
-  DEVICE_NOT_FOUND: ['Симулятор iOS 16+ с указанным UDID не найден.', 'Проверьте UDID через xcrun simctl list devices.'],
-  DEVICE_INVALID: ['Требуется UDID симулятора iOS.', 'Укажите UUID устройства из xcrun simctl list devices.'],
-  SIMCTL_FAILED: ['Не удалось получить список симуляторов через simctl.', 'Проверьте активный Xcode и доступность CoreSimulator.'],
+  NO_RUNTIME: ['No iOS Simulator runtime for iOS 16 or later is installed.', 'Install iOS Simulator 16 or later in Xcode.'],
+  RUNTIME_UNAVAILABLE: ['iOS Simulator runtime unavailable.', 'Check runtime compatibility with the selected Xcode version.'],
+  NO_DEVICES: ['No simulators configured for iOS 16 or later.', 'Create and start an iOS simulator in Xcode.'],
+  DEVICE_STOPPED: ['The iOS simulator is shut down.', 'Start the selected iOS simulator.'],
+  DEVICE_UNAVAILABLE: ['iOS simulator unavailable.', 'Check the simulator in Xcode and wait for it to finish booting.'],
+  DEVICE_AMBIGUOUS: ['Multiple iOS simulators are running.', 'Use --device to select an available UDID.'],
+  DEVICE_NOT_FOUND: ['No simulator for iOS 16 or later matches the specified UDID.', 'Check the UDID with xcrun simctl list devices.'],
+  DEVICE_INVALID: ['An iOS simulator UDID is required.', 'Specify the device UUID from xcrun simctl list devices.'],
+  SIMCTL_FAILED: ['Could not list simulators with simctl.', 'Check the active Xcode version and CoreSimulator availability.'],
 } as const;
 
 export function deviceError(code: keyof typeof errors, candidates?: string[]) {

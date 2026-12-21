@@ -5,7 +5,7 @@ import { chmodSync, existsSync, linkSync, readFileSync, readdirSync, realpathSyn
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { hash, skill } from '../src/embedded-setup/changes.js';
+import { hash, skill, traceSites } from '../src/embedded-setup/changes.js';
 import { relayPolicy } from './emb-contract-network-fixture.js';
 import { fixture, openStepProject } from './emb-setup-fixture.js';
 import { temp } from './fixture.js';
@@ -21,14 +21,25 @@ function tree(root: string) {
   });
 }
 
-function setup(t: TestContext) {
+function setup(t: TestContext, trace = false) {
   const app = fixture(t);
   const root = realpathSync(app.root);
   const home = temp(t);
   chmodSync(home, 0o700);
+  // These fixtures have no RN distribution. Model only the source pin check in
+  // the child and exercise the real setup, generators, listener and filesystem.
+  let preload = '';
+  if (trace) {
+    for (const site of traceSites(root, 'android')) app.file('node_modules/' + site.path, 'fixture');
+    const transform = fileURLToPath(new URL('../../src/devtools/network-transforms.cjs', import.meta.url));
+    preload = `import {createRequire} from 'node:module';
+      const req = createRequire(${JSON.stringify(transform)});
+      req('./network-transforms.cjs');
+      req.cache[req.resolve('./network-transforms.cjs')].exports = ({src}) => src === 'fixture' ? 'ok' : src;`;
+  }
   const output: string[] = [];
   function run(args: string[], expected = 0, fault = '', context?: string) {
-    const inject = fault ? ['--import', 'data:text/javascript,' + encodeURIComponent(fault)] : [];
+    const inject = preload || fault ? ['--import', 'data:text/javascript,' + encodeURIComponent(preload + fault)] : [];
     const env: NodeJS.ProcessEnv = { ...process.env, RNBOX_HOME: home };
     if (context) env.RNBOX_CONTEXT = context;
     else delete env.RNBOX_CONTEXT;
@@ -139,10 +150,14 @@ test('Git protects credentials from normal staging and refuses tracked deletions
 });
 
 // Instrument only the child process. No fault switch in the shipping installer.
-function fault(when: string, effect = 'process.exit(23)') {
+function fault(when: string, effect = 'process.exit(23)', before = false) {
   return `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module';
     const rename = fs.renameSync; let fired = false;
-    fs.renameSync = (from, to) => { rename(from, to); if (!fired && (${when})) { fired = true; ${effect} } };
+    fs.renameSync = (from, to) => {
+      if (!${before}) rename(from, to);
+      if (!fired && (${when})) { fired = true; ${effect} }
+      if (${before}) rename(from, to);
+    };
     syncBuiltinESMExports();`;
 }
 test('rollback on a thrown error and recovery after interrupted writes, publication and de-registration', t => {
@@ -223,11 +238,11 @@ test('different private homes serialize writes to the same project', async t => 
   assert.deepEqual(tree(root), before);
 });
 
-for (const version of [2, 3]) test('v' + version + ' listener rejects revoked keys, verifies live access and closes during remove', async t => {
+for (const mode of ['metadata', 'details', 'transport']) test(mode + ' listener rejects revoked keys, verifies live access and closes during remove', async t => {
   const { createServer } = await import('node:net');
   const { once } = await import('node:events');
   const { WebSocket } = await import('ws');
-  const { run, remove, home, root, file, output } = setup(t);
+  const { run, remove, home, root, file, output } = setup(t, mode === 'transport');
   const probe = createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const addr = probe.address();
@@ -236,7 +251,8 @@ for (const version of [2, 3]) test('v' + version + ' listener rejects revoked ke
   await new Promise<void>(done => probe.close(() => done()));
   const flags = ['--platform', 'android', '--port', String(port), '--operations', 'network,errors'];
   const profile = relayPolicy('android');
-  if (version === 3) {
+  if (mode === 'transport') Object.assign(profile.routes[0]!, { extensions: ['transport'] });
+  if (mode !== 'metadata') {
     file('rules.json', JSON.stringify(profile));
     flags.push('--network-policy', '../rules.json');
   }
@@ -255,31 +271,39 @@ for (const version of [2, 3]) test('v' + version + ' listener rejects revoked ke
   run(['start', '--target', targetId]);
   try {
     await assert.rejects(once(open(previous.token), 'open'), /Unexpected server response: 401/);
-    const connect = async (inspector: boolean) => {
+    const connect = async (inspector: boolean, ready = true) => {
       const live = open(current.token);
       const [message] = await once(live, 'message');
       assert(JSON.parse(message.toString()).serverToken === current.serverToken);
-      assert.equal(JSON.parse(message.toString()).version, version);
-      const hello = { version, installationId: targetId, platform: 'android', runtime: randomUUID(),
-        policy: version === 3 ? { ...policy, networkInspector: profile } : policy, capabilities: policy.capabilities, unavailable: [],
-        ...(inspector && { networkInspector: { policy: profile.name, fields: ['request', 'response', 'headers', 'initiator', 'timing'] } }) };
+      assert.equal(JSON.parse(message.toString()).version, 5);
+      const hello = { version: 5, installationId: targetId, platform: 'android', runtime: randomUUID(),
+        policy: mode !== 'metadata' ? { ...policy, networkInspector: profile } : policy, capabilities: policy.capabilities, unavailable: [],
+        ...(inspector && { networkInspector: { policy: profile.name, fields: ['request', 'response', 'headers', 'initiator', 'timing'],
+          ...(mode === 'transport' && { extensions: { transport: ready
+            ? { ready, sources: ['okhttp'], measures: ['bodyRead'] } : { ready, reason: 'unsupported' } } }) } }) };
       await new Promise<void>((resolve, reject) =>
         live.send(JSON.stringify(hello), error => error ? reject(error) : resolve()));
       return live;
     };
     const verify = ['verify', '--target', targetId];
-    if (version === 3) {
+    if (mode !== 'metadata') {
       const metadata = await connect(false);
       const result = run(verify, 1);
       assert(!result.ready && result.status.capabilities.network);
-      assert.deepEqual(result.unavailable, ['networkInspector']);
+      assert.deepEqual(result.unavailable, mode === 'transport' ? ['networkInspector', 'networkInspector.transport'] : ['networkInspector']);
       metadata.close();
       await once(metadata, 'close');
     }
-    const live = await connect(version === 3);
+    if (mode === 'transport') {
+      const inactive = await connect(true, false);
+      assert.deepEqual(run(verify, 1).unavailable, ['networkInspector.transport']);
+      inactive.close();
+      await once(inactive, 'close');
+    }
+    const live = await connect(mode !== 'metadata');
     const checked = run(verify);
     const bindings: string[] = [];
-    if (version === 3) {
+    if (mode !== 'metadata') {
       assert.equal(checked.status.networkInspector.policy, profile.name);
       const unavailable = run(verify, 1, '', randomUUID());
       assert.equal(unavailable.ready, false);
@@ -314,7 +338,7 @@ for (const version of [2, 3]) test('v' + version + ' listener rejects revoked ke
 });
 
 for (const platform of ['android', 'ios'] as const) {
-  test(platform + ' explicit v2/v3 changes, exact digest, local input and safe recovery',
+  test(platform + ' metadata and inspector changes, exact digest, local input and safe recovery',
     { skip: platform === 'ios' && process.platform !== 'darwin' }, t => {
       const f = setup(t);
       const { run, root, read, file, home, output, remove } = f;
@@ -332,11 +356,11 @@ for (const platform of ['android', 'ios'] as const) {
       const before = tree(root);
       const preview = run(['plan', ...details]);
       const args = ['apply', ...details, '--plan', preview.digest];
-      const legacy = ['apply', ...flags, '--plan', run(['plan', ...flags]).digest];
+      const metadataOnly = ['apply', ...flags, '--plan', run(['plan', ...flags]).digest];
       assert.deepEqual(tree(root), before);
-      assert.notEqual(legacy.at(-1), preview.digest);
+      assert.notEqual(metadataOnly.at(-1), preview.digest);
       const worker = '.rnbox/embedded/worker.cjs';
-      const first = run(legacy);
+      const first = run(metadataOnly);
       assert(!first.networkInspector);
       assert(!read(worker).includes('network-'));
       assert.equal(run(args, 1).code, 'ALREADY_INSTALLED');
@@ -355,7 +379,7 @@ for (const platform of ['android', 'ios'] as const) {
       assert.deepEqual(current.networkInspector, preview.networkInspector);
       assert.deepEqual(run(['doctor']).active[0].networkInspector, preview.networkInspector);
       assert.deepEqual(run(args), { ...current, changed: false });
-      assert.equal(run(legacy, 1).code, 'ALREADY_INSTALLED');
+      assert.equal(run(metadataOnly, 1).code, 'ALREADY_INSTALLED');
       write(original.replace('/important', '/other'));
       assert.equal(run(args, 1).code, 'ALREADY_INSTALLED');
       assert.deepEqual(tree(root), installed);
@@ -374,7 +398,7 @@ for (const platform of ['android', 'ios'] as const) {
       run(remove(current.targetId), 23, fault("from.includes('/installations/')"));
       assert(run(remove(current.targetId)).removed);
       assert.deepEqual(tree(root), before);
-      const next = run(legacy);
+      const next = run(metadataOnly);
       assert(!next.networkInspector);
       assert(!existsSync(connection));
       assert(run(remove(next.targetId)).removed);
@@ -399,4 +423,68 @@ test('Git excludes the Debug profile worker and rejects a tracked destination be
   assert(!existsSync(join(root, worker)));
   assert.equal(run(args, 1).file, worker);
   assert(!existsSync(join(root, credentials)));
+});
+
+test('trace installation publication and withdrawal recover from both sides of rename and refuse foreign state', t => {
+  const { run, file, read, root, home, remove } = setup(t, true);
+  const rule = relayPolicy('android');
+  const profile = JSON.stringify({ ...rule, routes: rule.routes.map(r => ({ ...r, extensions: ['transport', 'correlation'] })) });
+  file('policy.json', profile);
+  const gradle = 'android/app/build.gradle';
+  const original = read(gradle);
+  const before = tree(root);
+  const flags = ['--operations', 'network,press,react', '--platform', 'android', '--port', '18762', '--network-policy', '../policy.json'];
+  const preview = run(['plan', ...flags]);
+  const args = ['apply', ...flags, '--plan', preview.digest];
+  assert(preview.files.some((f: { path: string }) => f.path === gradle));
+  assert.deepEqual(tree(root), before);
+  assert(!existsSync(join(home, 'embedded')));
+  file('policy.json', profile + '\n');
+  assert.equal(run(args, 1).code, 'PLAN_CHANGED');
+  file('policy.json', profile);
+  const work = join(home, 'embedded/setup');
+  const published = join(home, 'embedded/installations');
+  const journal = () => join(work, readdirSync(work).find(name => name.endsWith('.json'))!);
+  run(args, 23, fault("to.endsWith('/android/app/build.gradle')"));
+  const staged = JSON.parse(readFileSync(journal(), 'utf8'));
+  const credentials = join(work, staged.installation.installationId, 'connection.json');
+  const saved = readFileSync(credentials);
+  writeFileSync(credentials, '{}');
+  const partial = tree(root);
+  assert.equal(run(args, 1).code, 'SETUP_CONFLICT');
+  assert.deepEqual(tree(root), partial);
+  writeFileSync(credentials, saved);
+  const publish = "to.includes('/installations/')";
+  const withdraw = "from.includes('/installations/')";
+  run(args, 23, fault(publish, undefined, true));
+  assert.deepEqual(readdirSync(published), []);
+  run(args, 23, fault(publish));
+  const { targetId, changed } = run(args);
+  assert(!changed);
+  assert.deepEqual(readdirSync(published), [targetId]);
+  const generated = read(gradle);
+  file(gradle, generated.replace('RNBoxTrace begin', 'RNBoxTrace edited'));
+  assert.equal(run(remove(targetId), 1).file, gradle);
+  file(gradle, generated + '// local\n');
+  run(remove(targetId), 23, fault(withdraw, undefined, true));
+  assert.deepEqual(readdirSync(published), [targetId]);
+  run(remove(targetId), 23, fault(withdraw));
+  assert.deepEqual(readdirSync(published), []);
+  const state = readFileSync(journal(), 'utf8');
+  const installed = tree(root);
+  const invalid = JSON.parse(state);
+  invalid.files.push(invalid.files[0]);
+  writeFileSync(journal(), JSON.stringify(invalid));
+  run(remove(targetId), 1);
+  assert.deepEqual(tree(root), installed);
+  const foreign = JSON.parse(state);
+  foreign.files.find((f: { path: string }) => f.path.endsWith('RNBoxTrace.kt')).path = 'Example.js';
+  writeFileSync(journal(), JSON.stringify(foreign));
+  run(remove(targetId), 1);
+  assert.deepEqual(tree(root), installed);
+  writeFileSync(journal(), state);
+  assert(run(remove(targetId)).removed);
+  assert.equal(read(gradle), original + '// local\n');
+  file(gradle, original);
+  assert.deepEqual(tree(root), before);
 });

@@ -28,12 +28,12 @@ export function select(raw, name, target) {
   const packages = new Set(['react-native']);
   if (data.versions.react) packages.add('react');
   if (new Set(ids).size !== ids.length || data.versions['react-native'] !== '0.88.2') {
-    throw new Error('Некорректный профиль RN 0.88.2');
+    throw new Error('Invalid RN 0.88.2 profile');
   }
   for (const key of ids) {
     const item = data.scenarios[key];
     if (!item || !data.versions[item.package] || item.requires.some(dep => !ids.includes(dep))) {
-      throw new Error('Неполный сценарий ' + key);
+      throw new Error('Incomplete scenario ' + key);
     }
     packages.add(item.package);
   }
@@ -47,14 +47,14 @@ export function select(raw, name, target) {
 export function projects(paths, spec) {
   const roots = paths.map(path => realpathSync(path));
   if (roots.length < 2 || new Set(roots).size !== roots.length) {
-    throw new Error('Нужны как минимум два разных каталога для независимых Metro');
+    throw new Error('Independent Metro servers require at least two distinct directories');
   }
   for (const root of roots) {
     const manifest = json(join(root, 'package.json'));
-    if (manifest.name !== 'native-playground') throw new Error('Ожидался проект Playground');
+    if (manifest.name !== 'native-playground') throw new Error('Expected a Playground project');
     for (const [name, version] of Object.entries(spec.versions)) {
       const installed = json(join(root, 'node_modules', name, 'package.json'));
-      if (installed.name !== name || installed.version !== version) throw new Error('Не совпадает ' + name);
+      if (installed.name !== name || installed.version !== version) throw new Error('Mismatch for ' + name);
     }
   }
   return roots;
@@ -75,13 +75,13 @@ export function ordinary(raw, spec) {
   const report = baseline.parse(raw);
   if (spec.platform !== report.platform || spec.profile !== report.profile ||
       !isDeepStrictEqual(report.versions, spec.versions)) {
-    throw new Error('Другая платформа, профиль или версии обычной сборки');
+    throw new Error('The platform, profile or versions differ from the standard build');
   }
   const seen = new Set();
   for (const item of report.cases) {
     if (seen.has(item.id) || !spec.cases.some(c => c.id === item.id) ||
         (item.status === 'passed' && item.input !== item.observed)) {
-      throw new Error('Проверьте результат обычной сборки для ' + item.id);
+      throw new Error('Check the standard build result for ' + item.id);
     }
     seen.add(item.id);
   }
@@ -101,9 +101,9 @@ export function builds(first, second, spec) {
       ok: z.literal(false), platform: z.literal(spec.platform), stage: id,
       code: z.string().regex(/^[A-Z_]+$/),
     }).parse(first.ok === false ? first : second);
-    if (first.ok === false && second) throw new Error('Сбой первой сборки не допускает повторной');
+    if (first.ok === false && second) throw new Error('A failed first build cannot be repeated');
     if (first.ok !== false && (build.parse(first).platform !== spec.platform || first.cache !== 'miss')) {
-      throw new Error('Не подтверждена первая сборка');
+      throw new Error('Could not verify the first build');
     }
     return { clean: first.ok ? 'miss' : 'failed', cache: first.ok ? 'failed' : 'unverified', issue };
   }
@@ -112,7 +112,7 @@ export function builds(first, second, spec) {
   if (cold.platform !== spec.platform || warm.platform !== cold.platform || warm.key !== cold.key ||
       cold.cache !== 'miss' || warm.cache !== 'hit' || cold.bytes !== warm.bytes ||
       !isDeepStrictEqual(cold.modules, warm.modules) || !isDeepStrictEqual(cold.native, warm.native)) {
-    throw new Error('Не подтверждена чистая и повторная сборка одного хоста');
+    throw new Error('Could not verify a clean build and a repeat build of the same host');
   }
   // RN itself is not an autolinked dependency. Bottom Sheet and FlashList
   // are JS-only in this Playground contract.
@@ -123,7 +123,7 @@ export function builds(first, second, spec) {
       Object.entries(cold.modules).some(([p, v]) => cold.native[p]?.version !== v ||
         (spec.versions[p] && v !== spec.versions[p]) ||
         cold.native[p].requires.some(dep => !Object.hasOwn(cold.modules, dep)))) {
-    throw new Error('Нативный состав не совпадает с профилем или отсутствует зависимость');
+    throw new Error('The native modules do not match the profile or a dependency is missing');
   }
   return { key: cold.key, bytes: cold.bytes, native: cold.native, clean: cold.cache, cache: warm.cache };
 }

@@ -15,7 +15,7 @@ async function verifyApp(ctx: BuildContext, app: string, name: string, appId: st
   const info = JSON.parse(stdout);
   if (info.CFBundleIdentifier !== appId || info.CFBundleExecutable !== name ||
       info.RNBoxBuildKey !== ctx.key || info.DTPlatformName !== 'iphonesimulator') {
-    throw new Error('RNBox.app — неверный идентификатор, платформа или ключ сборки');
+    throw new Error('RNBox.app has an invalid identifier, platform or build key');
   }
   if (ctx.host === 'injected') {
     const scenes = info.UIApplicationSceneManifest?.UISceneConfigurations?.UIWindowSceneSessionRoleApplication;
@@ -27,11 +27,11 @@ async function verifyApp(ctx: BuildContext, app: string, name: string, appId: st
   if (ctx.project.expo && (info.MinimumOSVersion !== expoIOS.deploymentTarget ||
       !info.NSUserActivityTypes?.includes(appId + '.expo.index_route') ||
       info.CFBundleURLTypes?.some((entry: any) => entry.CFBundleURLSchemes?.some((scheme: string) => scheme.startsWith('exp+'))))) {
-    throw new Error('Не подтверждены настройки Expo Router и launcher');
+    throw new Error('Could not verify Expo Router and launcher settings');
   }
   await access(binary, constants.X_OK);
   const result = await ctx.run('xcrun', ['vtool', '-show-build', binary]);
-  if (!/\bplatform\s+IOSSIMULATOR\b/.test(result.stdout)) throw new Error('RNBox требует iOS Simulator');
+  if (!/\bplatform\s+IOSSIMULATOR\b/.test(result.stdout)) throw new Error('RNBox requires iOS Simulator');
   await ctx.run('xcrun', ['lipo', binary, '-verify_arch', 'arm64']);
   for (const name of ['React', 'ReactNativeDependencies', 'hermesvm']) {
     await access(join(app, 'Frameworks', name + '.framework', name), constants.R_OK);
@@ -43,19 +43,19 @@ async function verifyApp(ctx: BuildContext, app: string, name: string, appId: st
 }
 
 const failures = {
-  setup: ['Не удалось подготовить копию проекта RNBox.', 'Проверьте место на диске и доступ к шаблону iOS.'],
-  pods: ['CocoaPods не установил зависимости хоста.', 'Проверьте pod --version и доступ к источникам Pods.'],
-  lock: ['Состав Podfile.lock не соответствует профилю RNBox.', 'Сверьте версии React Native, Hermes и нативных модулей.'],
-  inject: ['Не удалось подключить RNBox в Debug.', 'Проверьте xcodeproj, исходники app target, bridging header и настройки сцены.'],
-  xcode: ['Сборка RNBox через xcodebuild завершилась ошибкой.', 'Проверьте Debug arm64, SDK iOS Simulator и свободное место.'],
-  verify: ['Не удалось проверить RNBox.app и ключ сборки.', 'Проверьте платформу Simulator, архитектуру arm64 и состав приложения.'],
+  setup: ['Could not prepare a copy of the RNBox project.', 'Check disk space and access to the iOS template.'],
+  pods: ['CocoaPods failed to install host dependencies.', 'Check pod --version and access to pod sources.'],
+  lock: ['Podfile.lock does not match the RNBox profile.', 'Check the versions of React Native, Hermes and native modules.'],
+  inject: ['Could not integrate RNBox into Debug.', 'Check xcodeproj, app target sources, the bridging header and scene settings.'],
+  xcode: ['xcodebuild failed to build RNBox.', 'Check Debug arm64, the iOS Simulator SDK and free space.'],
+  verify: ['Could not verify RNBox.app and its build key.', 'Check the Simulator platform, arm64 architecture and app contents.'],
 } as const;
 
 export async function build(ctx: BuildContext): Promise<Artifact> {
   let stage: keyof typeof failures = 'setup';
   try {
     ctx.signal?.throwIfAborted();
-    if (!/^[a-f0-9]{64}$/.test(ctx.key)) throw new Error('Неверный ключ сборки iOS');
+    if (!/^[a-f0-9]{64}$/.test(ctx.key)) throw new Error('Invalid iOS build key');
     const cwd = join(ctx.hostDir, 'ios');
     const injected = ctx.host === 'injected';
     const appId = hostAppId[ctx.host ?? 'managed'];
@@ -95,8 +95,8 @@ export async function build(ctx: BuildContext): Promise<Artifact> {
     if (ctx.project.expo) {
       const screens = await readFile(join(cwd, 'Pods/Target Support Files/RNScreens/RNScreens.debug.xcconfig'), 'utf8');
       if (!screens.includes('-DRNS_GAMMA_ENABLED=' + expoIOS.RNS_GAMMA_ENABLED)) {
-        throw new DiagnosticError(issueFor('ios', 'build', 'BUILD_FAILED', 'Не подтверждён флаг Router для RNScreens.',
-          'Проверьте плагин expo-router и RNS_GAMMA_ENABLED в настройках CocoaPods.'));
+        throw new DiagnosticError(issueFor('ios', 'build', 'BUILD_FAILED', 'Could not verify the RNScreens Router flag.',
+          'Check the expo-router plugin and RNS_GAMMA_ENABLED in CocoaPods settings.'));
       }
     }
     await verifyCodegen(cwd, ctx.project);

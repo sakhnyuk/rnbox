@@ -1,8 +1,9 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { networkLimits, networkPolicy, type NetworkPolicy } from '@rnbox/client';
+import { networkPolicy, networkLimits, traceLimits, type NetworkPolicy } from '@rnbox/client';
+import { EMBEDDED_VERSION } from '@rnbox/client/embedded';
 import { hash, SetupError } from './changes.js';
-import type { InstallPlan, Policy } from './contracts.js';
+import { traceGrants, type InstallPlan, type Policy } from './contracts.js';
 
 const maxBytes = 256 * 1024;
 
@@ -43,18 +44,21 @@ export function readNetwork(file: string) {
     } finally { closeSync(fd); }
   } catch {
     throw new SetupError('INVALID_NETWORK_POLICY',
-      'Проверьте локальный JSON-файл UTF-8 до 256 КиБ, один профиль до 32 КиБ и разрешения маршрутов.');
+      'Check route permissions and the local UTF-8 JSON file. The file limit is 256 KiB with one profile of up to 32 KiB.');
   }
 }
 
-function scope(profile: NetworkPolicy) {
+function scope(profile: NetworkPolicy, capabilities: Policy['capabilities']) {
+  const policy = { capabilities, testData: false, networkInspector: profile };
+  const grants = traceGrants(policy);
   const { routes } = profile;
   const counts = (side: 'request' | 'response') => ({
     headers: routes.reduce((sum, r) => sum + r[side].headers.length, 0),
     pointers: routes.reduce((sum, r) => sum + r[side].pointers.length, 0),
   });
   return {
-    bridgeVersion: 3, build: 'Debug', source: 'xhr', capture: 'explicit-start',
+    ...((grants.correlation.routes || grants.transport.routes) && { extensions: grants, traceLimits }),
+    bridgeVersion: EMBEDDED_VERSION, build: 'Debug', source: 'xhr', capture: 'explicit-start',
     fingerprint: hash(JSON.stringify(profile)),
     origins: new Set(routes.map(r => r.origin)).size, routes: routes.length,
     methods: [...new Set(routes.flatMap(r => r.methods))],
@@ -69,7 +73,7 @@ function permissions({ capabilities, testData }: Policy) {
 }
 
 export function publicPolicy(policy: Policy) {
-  return { policy: permissions(policy), ...(policy.networkInspector && { networkInspector: scope(policy.networkInspector) }) };
+  return { policy: permissions(policy), ...(policy.networkInspector && { networkInspector: scope(policy.networkInspector, policy.capabilities) }) };
 }
 
 export function publicPlan(plan: InstallPlan) {
@@ -77,7 +81,7 @@ export function publicPlan(plan: InstallPlan) {
   if (!networkInspector) return plan;
   const { adapter } = plan;
   return {
-    ...plan, request: { platform, operations, testData }, networkInspector: scope(networkInspector),
+    ...plan, request: { platform, operations, testData }, networkInspector: scope(networkInspector, plan.reasons.map(r => r.capability)),
     adapter: adapter && { ...adapter, policy: permissions(adapter.policy) },
   };
 }

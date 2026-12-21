@@ -13,12 +13,12 @@ const sidecar = z.strictObject({
   bytes: z.int().positive().max(MAX_PNG_BYTES), sha256: hash, captureSha256: hash,
 });
 const sha256 = (input: Buffer | string) => createHash('sha256').update(input).digest('hex');
-const invalid = () => new VisualError('INVALID_METADATA', 'Метаданные отсутствуют, повреждены или не соответствуют PNG');
-const ioError = () => new VisualError('ARTIFACT_IO', 'Не удалось прочитать или записать файлы снимка');
+const invalid = () => new VisualError('INVALID_METADATA', 'Metadata is missing, corrupt or inconsistent with the PNG');
+const ioError = () => new VisualError('ARTIFACT_IO', 'Could not read or write screenshot files');
 
 export function filePath(input: string) {
   if (typeof input !== 'string' || !input.trim() || input.includes('\0')) {
-    throw new VisualError('INVALID_OPTIONS', 'Укажите путь к файлу');
+    throw new VisualError('INVALID_OPTIONS', 'Specify a file path');
   }
   return resolve(input);
 }
@@ -44,7 +44,7 @@ export async function writePair(out: string, png: Buffer, report: object): Promi
   } catch (error) {
     await Promise.allSettled([...created].map(([name, handle]) => removeOwned(handle, name)));
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      throw new VisualError('OUTPUT_EXISTS', 'Файл PNG или JSON уже существует. Выберите новый путь');
+      throw new VisualError('OUTPUT_EXISTS', 'A PNG or JSON file already exists. Choose a new path');
     }
     throw ioError();
   } finally {
@@ -58,7 +58,7 @@ async function readLimited(path: string, limit: number) {
     const stat = await file.stat();
     if (!stat.isFile() || stat.size > limit) {
       if (limit === maxJsonBytes) throw invalid();
-      throw new VisualError('INVALID_PNG', 'Ожидается обычный файл PNG в пределах лимита');
+      throw new VisualError('INVALID_PNG', 'Expected a regular PNG file within the size limit');
     }
     const bytes = Buffer.allocUnsafe(stat.size + 1);
     let used = 0;
@@ -85,7 +85,7 @@ export async function saveScreenshot(input: { png: Buffer; metadata: CaptureMeta
   const parsed = captureMetadataSchema.safeParse(input.metadata);
   if (!parsed.success) throw invalid();
   if (!Buffer.isBuffer(input.png) || input.png.length > MAX_PNG_BYTES) {
-    throw new VisualError('INVALID_PNG', 'Ожидается PNG в пределах лимита');
+    throw new VisualError('INVALID_PNG', 'Expected a PNG within the size limit');
   }
   // Retain the exact validated bytes across asynchronous file operations.
   const png = Buffer.from(input.png);

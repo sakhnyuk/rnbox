@@ -111,6 +111,10 @@ function transform(args, scope) {
   const fiber = allowed('owners') || allowed('react') || allowed('profile');
   const filename = args.filename;
   let src = args.src;
+  if (scope?.files.includes('network-transforms')) {
+    src = require('./network-transforms.cjs')(args,scope);
+    args = { ...args,src };
+  }
   if (fiber && filename.endsWith('/react-native/Libraries/Core/setUpReactDevTools.js')) {
     // Run immediately after RN installs its hook, prior to renderer injection.
     const marker = 'initialize(hookSettings, shouldStartProfilingNow, initialProfilingSettings);';
@@ -129,6 +133,9 @@ function transform(args, scope) {
     const bind = scope ? factory('devtools') : null;
     const network = scope?.policy.networkInspector && allowed('network')
       ? ['policy', 'body', 'history', 'inspector', 'wire', 'stack'].map(name => factory('network-' + name)) : [];
+    if (network.length && scope.files.includes('network-trace')) {
+      network.push(factory('network-trace'),factory('network-trace-wire'),factory('network-correlation') || 'null');
+    }
     const setup = '(' + install + ')(globalThis,' + factory('fiber') + ',' + factory('recorder') +
       ',' + factory('events') + ',' + options + (network.length && network.every(Boolean) ? ',' + network.join(',') : '') + ');\n';
     const connect = "\nglobalThis.__RNBoxDevTools?.connect(require('../Libraries/BatchedBridge/NativeModules').default.RNBoxDevToolsBridge," + bind + ");\n";

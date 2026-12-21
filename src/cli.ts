@@ -12,7 +12,8 @@ async function input({ connected }: { connected: boolean }): Promise<UpdateInput
         const { mode, connected, bridgeVersion } = await app.status({ timeoutMs: 2000 });
         // Both adapters require an exact protocol match before reporting connected.
         if (connected) {
-          const protocol = mode === 'embedded' ? bridgeVersion ?? 2 : 1;
+          const protocol = mode === 'embedded' ? bridgeVersion : 1;
+          if (protocol === undefined) return { installed };
           return { installed, bridge: { mode, protocol } };
         }
       } finally { await app.close(); }
@@ -39,7 +40,7 @@ export async function main(args: string[]): Promise<number> {
     });
   } catch {
     // A damaged installation can prevent even the command's error handler from loading.
-    const error = { code: 'PACKAGE_INVALID', hint: 'Проверьте сборку и зависимости доверенной установки RNBox.' };
+    const error = { code: 'PACKAGE_INVALID', hint: 'Check the build and dependencies of the trusted RNBox installation.' };
     if (args.includes('--json')) console.log(JSON.stringify({ ok: false, op: meta ? 'skills meta' : args[0], error }));
     else console.error(error.hint);
     return 1;

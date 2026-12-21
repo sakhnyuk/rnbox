@@ -38,7 +38,7 @@ for (const mode of ['embedded', 'hosted']) {
     await compare(['status'], app.status());
     await compare(['inspect'], app.inspect());
     await compare([...selector, 'press'], app.press(id));
-    const text = '  Кириллица 🌲\n\r\n';
+    const text = '  Unicode 🌲\n\r\n';
     await compare(['fill', ...selector, '--stdin'], app.fill(id, text), text);
     await compare(['wait', ...selector, '--value', text], app.wait({ ...id, value: text }));
     await compare(['owners', ...selector], app.owners(id));

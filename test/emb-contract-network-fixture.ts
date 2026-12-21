@@ -4,10 +4,10 @@ import {
   networkLimits,
 } from '@rnbox/client';
 import type {
-  ConfigV3, HelloV3, InspectorCommand, InspectorRequest, InspectorResponse, InspectorResult,
+  Config, Hello, InspectorCommand, InspectorRequest, InspectorResponse, InspectorResult,
 } from '@rnbox/client/embedded';
 
-type Platform = HelloV3['platform'];
+type Platform = Hello['platform'];
 export function relayPolicy(platform: Platform = 'ios'): NetworkPolicy {
   const origin = platform === 'ios' ? 'http://127.0.0.1:4317' : 'http://10.0.2.2:4317';
   return {
@@ -67,16 +67,16 @@ export function policyVectors(platform: Platform = 'ios') {
 type Row = Extract<InspectorResult, { action: 'get' }>['row'];
 export function networkFixture(platform: Platform = 'ios', projectRoot = '/example') {
   const profile = relayPolicy(platform);
-  const config: ConfigV3 = {
-    version: 3,
+  const config: Config & { installation: { policy: { networkInspector: NetworkPolicy } } } = {
+    version: 5,
     installation: {
-      version: 1, projectRoot, installationId: randomUUID(), platform,
+      version: 5, projectRoot, installationId: randomUUID(), platform,
       policy: { testData: false, capabilities: ['network'], networkInspector: profile },
     },
     connection: { port: 4318, token: randomBytes(32).toString('hex'), serverToken: randomBytes(32).toString('hex') },
   };
-  const hello: HelloV3 = {
-    version: 3, platform, installationId: config.installation.installationId, runtime: randomUUID(),
+  const hello: Hello & { policy: typeof config.installation.policy } = {
+    version: 5, platform, installationId: config.installation.installationId, runtime: randomUUID(),
     policy: config.installation.policy, capabilities: ['network'], unavailable: [],
     networkInspector: { policy: profile.name, fields: ['request', 'response', 'headers', 'initiator', 'timing'] },
   };
@@ -172,7 +172,7 @@ export function networkTarget(overrides: Partial<NetworkInspector> = {}):
           return { ...row, sections: { [options.section]: { body } } };
         }
         const sections = options.include
-          ? Object.fromEntries(options.include.map(key => [key, result.sections[key]]))
+          ? Object.fromEntries(options.include.map(key => [key, key in result.sections ? Reflect.get(result.sections, key) : undefined]))
           : preview.sections;
         return { ...row, sections };
       },

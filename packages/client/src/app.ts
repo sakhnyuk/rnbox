@@ -1,3 +1,4 @@
+import { networkPolicy } from './network-policy.js';
 import type { NetworkInspector, NetworkStatus } from './network.js';
 import { z } from 'zod';
 import { evidence, owner, results, source } from './devtools.js';
@@ -18,11 +19,14 @@ export const capabilities = z
   .array(operation)
   .max(operation.options.length)
   .refine((a) => new Set(a).size === a.length);
-export const policy = z.strictObject({ capabilities, testData: z.boolean() });
+export const EMBEDDED_VERSION = 5;
+export const policy = z.strictObject({
+  capabilities, testData: z.boolean(), networkInspector: networkPolicy.optional(),
+}).refine(p => !p.networkInspector || p.capabilities.includes('network'));
 export type Policy = z.infer<typeof policy>;
 export const platform = z.enum(['android', 'ios']);
 export const installation = z.strictObject({
-  version: z.literal(1),
+  version: z.literal(EMBEDDED_VERSION),
   projectRoot: z.string().startsWith('/'),
   installationId: z.uuid(),
   platform,
@@ -46,7 +50,7 @@ export const action = z.strictObject({
   changeObserved: evidence,
   nativeConfirmed: evidence,
 });
-export type AppAction = z.infer<typeof action>;
+export type AppAction = z.infer<typeof action> & { actionId?: string };
 export const ownerChain = owner.extend({
   commitSeq: z.int().nonnegative().optional(),
   omitted: z.int().nonnegative().optional(),
@@ -127,8 +131,8 @@ export type ProfileMode = 'start' | 'read' | 'stop';
 export type NetworkMode = 'read' | 'clear';
 export type Timeout = { timeoutMs?: number };
 export type AppStatus = {
-  /** Negotiated Embedded protocol for opt-in installations, independent of capture permissions. */
-  bridgeVersion?: 3;
+  /** Embedded protocol, independent of capture permissions. */
+  bridgeVersion?: typeof EMBEDDED_VERSION;
   networkInspector?: NetworkStatus;
   connected: boolean;
   mode: 'embedded' | 'hosted';
@@ -181,22 +185,22 @@ export class AppError extends Error {
     readonly targets?: string[],
   ) {
     super(code);
-    this.reason = outcome === 'unknown' ? 'Нет подтверждения результата команды.' : code;
+    this.reason = outcome === 'unknown' ? 'Command outcome unconfirmed.' : code;
     const hints: Record<string,string> = {
-      VERSION_MISMATCH: 'Обновите клиент и Debug-мост до согласованной версии и перезапустите слушатель.',
-      EVENTS_LOST: 'Запись неполная. Проверьте счётчики потерь и получите новый курсор.',
-      AMBIGUOUS_TARGET: 'Укажите targetId или session.',
-      UNSUPPORTED: 'Проверьте доступные операции в status.',
-      NO_TARGET: 'Подключите приложение в текущем проекте.',
-      NO_LISTENER: 'Запустите rnbox embedded start для этой установки.',
-      DISCONNECTED: 'Проверьте подключение Debug-приложения.',
-      CONTEXT_REQUIRED: 'Восстановите RNBOX_CONTEXT или выберите цель явно.',
-      CONTEXT_LOST: 'Проверьте проект и RNBOX_CONTEXT или выберите цель явно.',
-      STALE_TARGET: 'Подтвердите новый адрес приложения.',
-      STALE_REF: 'Получите новую ссылку через inspect.',
+      VERSION_MISMATCH: 'Update the client and Debug bridge to matching versions and restart the listener.',
+      EVENTS_LOST: 'The recording is incomplete. Check the loss counters and get a new cursor.',
+      AMBIGUOUS_TARGET: 'Specify targetId or session.',
+      UNSUPPORTED: 'Check available operations in status.',
+      NO_TARGET: 'Connect the app in the current project.',
+      NO_LISTENER: 'Run rnbox embedded start for this installation.',
+      DISCONNECTED: 'Check the Debug app connection.',
+      CONTEXT_REQUIRED: 'Restore RNBOX_CONTEXT or select the target explicitly.',
+      CONTEXT_LOST: 'Check the project and RNBOX_CONTEXT or select the target explicitly.',
+      STALE_TARGET: 'Confirm the new app address.',
+      STALE_REF: 'Get a fresh reference with inspect.',
     };
-    this.hint = outcome === 'unknown' ? 'Проверьте состояние приложения перед повтором.' :
-      hints[code] ?? 'Проверьте контекст и адрес приложения в status.';
+    this.hint = outcome === 'unknown' ? 'Check the app state before retrying.' :
+      hints[code] ?? 'Check the context and app address in status.';
   }
 }
 export function selectNode(tree: AppSnapshot, testID: string) {

@@ -33,7 +33,7 @@ function checkPodfile(text: string) {
       /:hermes_enabled|:fabric_enabled|:new_arch_enabled|:production|\$MMKVLogLevel\s*=|\bENV\[[^\]]+\]\s*=/.test(code) ||
       imports.some(line => !/react-native\/scripts\/react_native_pods(?:\.rb)?['"]\s*$/.test(line)) ||
       framework.some(line => !/^use_frameworks!\s+:linkage\s*=>\s*linkage\.to_sym\s*$/.test(line))) {
-    throw unsupported('Поддерживается стандартный Podfile React Native с одним target без ручных подключений');
+    throw unsupported('Expected a standard React Native Podfile with a single target and no manual dependencies');
   }
 }
 
@@ -47,34 +47,34 @@ function environment({ project, env }: Context) {
   for (const { npm, pod } of podProfile(project)) {
     for (const flag of overrides[npm] ?? []) {
       if (env[flag] !== undefined) {
-        throw unsupported('Переопределены параметры сборки ' + pod.name + '.', 'Уберите ' + flag + ' из окружения RNBox.');
+        throw unsupported('Detected build settings overrides for ' + pod.name + '.', 'Remove ' + flag + ' from the RNBox environment.');
       }
     }
   }
   for (const name of Object.keys(env)) {
     if (env[name] !== undefined &&
       /^(RCT_|HERMES_|REACT_NATIVE_|USE_FRAMEWORKS$|USE_HERMES$|USE_THIRD_PARTY_JSC$|DISABLE_CODEGEN$|ENTERPRISE_REPOSITORY$|XCODE_XCCONFIG_FILE$|TOOLCHAINS$|SDKROOT$|OTHER_(C|CPLUSPLUS|LD|SWIFT)FLAGS$)/.test(name)) {
-      throw unsupported('Переопределены параметры сборки iOS.',
-        'Уберите переопределения RCT_*, HERMES_*, USE_FRAMEWORKS, SDKROOT и флагов Xcode из окружения RNBox.');
+      throw unsupported('Detected iOS build settings overrides.',
+        'Remove RCT_*, HERMES_*, USE_FRAMEWORKS, SDKROOT and Xcode flag overrides from the RNBox environment.');
     }
   }
   if (project.expo && Object.keys(env).some(name =>
     /^(RNS_|EX_DEV_CLIENT_|EXPO_USE_|EXPO_PRECOMPILED_|EXPO_MODULES_|EXPO_AUTOLINKING_|EXPO_CUSTOM_BUILD_ROOT$|PROJECT_ROOT$)/.test(name))) {
-    throw unsupported('Переопределены параметры сборки Expo или Screens.',
-      'Уберите настройки Expo autolinking, precompiled modules, EX_DEV_CLIENT_*, EXPO_CUSTOM_BUILD_ROOT, PROJECT_ROOT и RNS_* из окружения RNBox.');
+    throw unsupported('Detected overrides for Expo or Screens build settings.',
+      'Remove Expo autolinking, precompiled modules, EX_DEV_CLIENT_*, EXPO_CUSTOM_BUILD_ROOT, PROJECT_ROOT and RNS_* settings from the RNBox environment.');
   }
 }
 
 function failure(ctx: Context, error: unknown): HostSupport {
   ctx.signal?.throwIfAborted();
   return { ok: false, issue: error instanceof DiagnosticError ? error.issue : issueFor('ios', 'project', 'PROJECT_INVALID',
-    'Не удалось прочитать проект iOS.', 'Проверьте ios/Podfile, project.pbxproj, исходники делегатов и Info.plist.') };
+    'Could not read the iOS project.', 'Check ios/Podfile, project.pbxproj, delegate sources and Info.plist.') };
 }
 
 async function injected(ctx: Context, name: string): Promise<HostSupport> {
   const dir = join(ctx.project.root, 'ios');
   if (existsSync(join(dir, 'RNBoxInjected'))) {
-    return failure(ctx, unsupported('Каталог ios/RNBoxInjected уже занят.', 'Перенесите существующий каталог перед сборкой.'));
+    return failure(ctx, unsupported('The ios/RNBoxInjected directory is already in use.', 'Move the existing directory before building.'));
   }
   try {
     const lock = await readFile(join(dir, 'Podfile.lock'), 'utf8');
@@ -84,8 +84,8 @@ async function injected(ctx: Context, name: string): Promise<HostSupport> {
     if (!scheme.includes('"' + name + '.app"') || /<(PreActions|PostActions)\b/.test(scheme)) throw new Error();
     return { ok: true };
   } catch {
-    return failure(ctx, unsupported('Injected требует совместимый Podfile.lock и общую схему приложения.',
-      'Сверьте pod install с версиями проекта и включите Shared для схемы app target без дополнительных действий.'));
+    return failure(ctx, unsupported('Injected requires a compatible Podfile.lock and a shared app scheme.',
+      'Check pod install against the project versions and enable Shared for the app target scheme without extra actions.'));
   }
 }
 
@@ -93,21 +93,21 @@ export async function analyze(ctx: Context): Promise<HostAnalysis> {
   try {
     environment(ctx);
     if (ctx.project.expo) {
-      return { managed: { ok: true }, injected: failure(ctx, unsupported('Expo Injected на iOS пока не поддерживается.',
-        'Используйте --host managed с поддерживаемым профилем Expo Router.')) };
+      return { managed: { ok: true }, injected: failure(ctx, unsupported('Expo Injected on iOS is currently unsupported.',
+        'Use --host managed with a supported Expo Router profile.')) };
     }
     const dir = join(ctx.project.root, 'ios');
     const projects = (await readdir(dir)).filter(name => name.endsWith('.xcodeproj'));
-    if (projects.length !== 1) throw unsupported('В ios/ требуется один проект Xcode');
+    if (projects.length !== 1) throw unsupported('Expected one Xcode project in ios/');
     const podfile = await readFile(join(dir, 'Podfile'), 'utf8');
     checkPodfile(podfile);
     const { name, manual } = await checkXcode(ctx, projects[0]!);
     if (/^\s*target\s+['"]([^'"]+)['"]/m.exec(podfile)?.[1] !== name) {
-      throw unsupported('Target Podfile не совпадает с приложением Xcode.');
+      throw unsupported('The Podfile target does not match the Xcode app.');
     }
     return {
-      managed: manual ? failure(ctx, unsupported('Managed не переносит ручное подключение исходников, ресурсов или инициализацию приложения.',
-        'Проверьте поддержку --host injected для исходного приложения.')) : { ok: true },
+      managed: manual ? failure(ctx, unsupported('Managed cannot preserve manual source or resource integration or custom app initialization.',
+        'Check whether --host injected supports the original app.')) : { ok: true },
       injected: await injected(ctx, name),
     };
   } catch (error) {

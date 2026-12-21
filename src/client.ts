@@ -45,7 +45,7 @@ export class Client {
   constructor(private readonly home?: string, private readonly visual = loadVisual) {}
 
   async doctor(options: Partial<ProjectOptions> = {}) {
-    if (!options.platform && options.host !== undefined) throw new Error('Для выбора хоста укажите платформу');
+    if (!options.platform && options.host !== undefined) throw new Error('Specify a platform to select a host');
     if (!options.platform) return (await import('./doctor.js')).doctor(options);
     const adapter = await (await import('./build/platform.js')).platformAdapter(options.platform);
     return (await import('./build/service.js')).platformDoctor(options.project ?? '.', adapter, options.device, options.host);
@@ -55,7 +55,7 @@ export class Client {
     const adapter = await (await import('./build/platform.js')).platformAdapter(options.platform);
     const result = await (await import('./build/service.js')).buildProject(
       options.project ?? '.', adapter, false, options.device, this, this.home, options.host);
-    if (result.op !== 'build') throw new Error('Хост не собран');
+    if (result.op !== 'build') throw new Error('Host has not been built');
     return result;
   }
 
@@ -63,7 +63,7 @@ export class Client {
     const adapter = await (await import('./build/platform.js')).platformAdapter(options.platform);
     const result = await (await import('./build/service.js')).buildProject(
       options.project ?? '.', adapter, true, options.device, this, this.home, options.host);
-    if (result.op !== 'start') throw new Error('Хост не запущен');
+    if (result.op !== 'start') throw new Error('Host is not running');
     return result;
   }
 
@@ -91,10 +91,10 @@ export class Client {
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
-        void terminate().then(() => reject(new Error('Сервер не подтвердил запуск')));
+        void terminate().then(() => reject(new Error('Server startup unconfirmed')));
       }, 10_000);
       child.once('error', error => { clearTimeout(timer); reject(error); });
-      child.once('exit', code => { clearTimeout(timer); if (!timedOut) reject(new Error('Сервер завершился: ' + code)); });
+      child.once('exit', code => { clearTimeout(timer); if (!timedOut) reject(new Error('Server exited — ' + code)); });
       child.once('message', (message: Started | { ok: false; reason: string }) => {
         clearTimeout(timer);
         if (timedOut) return;
@@ -119,7 +119,7 @@ export class Client {
         const start = performance.now();
         const timer = command.timeoutMs ? AbortSignal.timeout(command.timeoutMs) : undefined;
         const checkSignal = timer ? (signal ? AbortSignal.any([signal, timer]) : timer) : signal;
-        const expired = { ok: false, code: 'TIMEOUT', reason: 'Истекло время проверки изоляции. Команда не отправлена.' } as const;
+        const expired = { ok: false, code: 'TIMEOUT', reason: 'Isolation check timed out. The command was not sent.' } as const;
         let status: Result;
         try {
           status = await exchange(path, { op: 'list' }, checkSignal) as Result;
@@ -135,14 +135,14 @@ export class Client {
         const host = status.op === 'list' ? status.host : null;
         if (!host?.resources) {
           const resources = unmetResources(resourceMap(host?.sharedResources ?? []), command.requireIsolated)!;
-          const reason = host ? 'Обновите сервер RNBox для проверки изоляции' : 'Нет хоста для проверки изоляции';
+          const reason = host ? 'Update the RNBox server to check isolation' : 'No host available to check isolation';
           return { ok: false, op: command.op, error: { code: 'UNSUPPORTED', outcome: 'rejected', reason, resources } };
         }
       }
       return await exchange(path, command, signal) as Result;
     } catch (error) {
       if (signal?.aborted || !isDiagnostic(command)) throw error;
-      return { ok: false, code: 'DAEMON_UNAVAILABLE', reason: 'Нет ответа локального сервера. Проверьте RNBOX_HOME и session list.' };
+      return { ok: false, code: 'DAEMON_UNAVAILABLE', reason: 'No response from the local server. Check RNBOX_HOME and session list.' };
     }
   }
 
@@ -187,9 +187,9 @@ export class Client {
   }
 
   async screenshot(target: Target, { out, signal, ...options }: ScreenshotOptions) {
-    if (!out?.trim()) throw new VisualError('INVALID_OPTIONS', 'Укажите путь PNG');
+    if (!out?.trim()) throw new VisualError('INVALID_OPTIONS', 'Specify a PNG path');
     const input = commandSchema.safeParse({ ...options, op: 'screenshot', target });
-    if (!input.success) throw new VisualError('INVALID_OPTIONS', 'Некорректные параметры screenshot');
+    if (!input.success) throw new VisualError('INVALID_OPTIONS', 'Invalid screenshot options');
     const response = await exchange(socketPath(this.home), input.data, signal);
     const failed = failureSchema.safeParse(response);
     if (failed.success) return failed.data;
@@ -197,7 +197,7 @@ export class Client {
       return { ok: false as const, reason: response.reason };
     }
     const parsed = delivery.safeParse(response);
-    if (!parsed.success) throw new VisualError('INVALID_METADATA', 'Некорректные данные снимка');
+    if (!parsed.success) throw new VisualError('INVALID_METADATA', 'Invalid screenshot data');
     const { metadata, png } = parsed.data;
     const { image } = metadata;
     const ref = options.ref;
@@ -206,9 +206,9 @@ export class Client {
         metadata.generation !== expected.generation)) ||
         (ref && (image.elementId !== ref.elementId || image.revision !== ref.revision)) ||
         (!!image.elementId !== !!(ref || options.testID))) {
-      throw new VisualError('INVALID_METADATA', 'Снимок не соответствует запросу');
+      throw new VisualError('INVALID_METADATA', 'Screenshot does not match the request');
     }
-    if (saving >= 2) throw new VisualError('ARTIFACT_IO', 'Дождитесь сохранения предыдущих снимков');
+    if (saving >= 2) throw new VisualError('ARTIFACT_IO', 'Wait for previous screenshots to finish saving');
     saving++;
     try {
       const visual = await this.visual();

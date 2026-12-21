@@ -2,12 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { EMBEDDED_VERSION } from '@rnbox/client/embedded';
 import { AppError } from '@rnbox/client';
 import { publicPolicy, readNetwork } from './network.js';
 import { connect } from '../app/index.js';
 import { forgetEmbeddedState, installations } from '../app/registry.js';
 import { withListenerStopped } from '../embedded-cli/index.js';
-import { type Observations, type PlanRequest } from './contracts.js';
+import { traceGrants, type Observations, type PlanRequest } from './contracts.js';
 import { analyzeEmbedded } from './doctor.js';
 import { planEmbedded } from './plan.js';
 import { check, exists, hash, inspectFile, journal, overlap, prepare, protectedFile, setupConfig, SetupError, skill, sourceRoot, subtract,
@@ -54,12 +55,23 @@ function inverse(store: Store, state: Journal, item: Entry) {
   return { next, value };
 }
 
-// Persist the expected result *before* each undo. On restart, a completed change
-// can then be recognized even if the user had edited the surrounding file.
 function revert(store: Store, state: Journal) {
-  releaseEmbeddedStage(store, state);
+  store.available(state.installation.installationId);
+  const stage = store.stage(state);
+  store.checkRecord(state, stage, false);
   const items = state.files.slice(0, state.pending).reverse();
-  for (const item of items) inverse(store, state, item);
+  let pending = false;
+  for (const item of items) {
+    if (item.path === skill) continue;
+    if (inverse(store, state, item)) pending = true;
+  }
+  // A partial stage is valid only before the first edit or after undo.
+  if (pending) store.checkRecord(state, stage, true);
+  releaseEmbeddedStage(store, state);
+  for (const item of items) if (item.path === skill) inverse(store, state, item);
+  if (state.phase === 'removing') forgetEmbeddedState(store.home, store.root, state.installation.installationId);
+
+  // Record each inverse before writing, including unrelated surrounding edits.
   for (const item of items) {
     const change = inverse(store, state, item);
     if (!change) continue;
@@ -81,7 +93,6 @@ function revert(store: Store, state: Journal) {
 function finishRemoval(store: Store, state: Journal) {
   // No new bind/start can succeed once lookup fails, even after a crash.
   check(!exists(store.record(state)));
-  forgetEmbeddedState(store.home, store.root, state.installation.installationId);
   revert(store, state);
 }
 
@@ -96,7 +107,7 @@ export function apply(root: string, options: Apply, observations: Observations) 
     const { request, port, device, digest } = options;
     if (prior) {
       if (prior.phase === 'removing')
-        throw new SetupError('REMOVAL_PENDING', 'Завершите embedded remove --target ' + prior.installation.installationId);
+        throw new SetupError('REMOVAL_PENDING', 'Finish embedded remove --target ' + prior.installation.installationId);
       if (prior.digest !== digest || prior.port !== port || prior.device !== device ||
           !isDeepStrictEqual(prior.request, request)) overlap();
       if (prior.phase === 'installed' || exists(store.record(prior))) {
@@ -105,29 +116,32 @@ export function apply(root: string, options: Apply, observations: Observations) 
       }
       revert(store, prior);
     }
-    if (exists(join(root, '.rnbox/embedded')) || installations(store.home).some(i => i.projectRoot === root)) overlap();
+    if (exists(join(root, '.rnbox/embedded'))) overlap();
+    store.available();
     const devices = device ? { [request.platform]: device } : {};
     const plan = planEmbedded(await analyzeEmbedded({ project: root, devices }, observations), request);
-    if (!plan.adapter) throw new SetupError('BLOCKED', 'Сверьте embedded doctor и повторите plan.');
+    if (!plan.adapter) throw new SetupError('BLOCKED', 'Check embedded doctor and rerun plan.');
     const secret = () => randomBytes(32).toString('hex');
-    const input = setupConfig.parse({ version: request.networkInspector ? 3 : 2,
-      installation: { version: 1, installationId: randomUUID(), projectRoot: root,
+    const input = setupConfig.parse({ version: EMBEDDED_VERSION,
+      installation: { version: EMBEDDED_VERSION, installationId: randomUUID(), projectRoot: root,
         platform: request.platform, policy: plan.adapter.policy },
       connection: { token: secret(), serverToken: secret(), port },
     });
     const { changes, files, directories, digest: actual } = await prepare(root, plan, port, device, input, standaloneState(store)?.identity);
-    if (actual !== digest) throw new SetupError('PLAN_CHANGED', 'Входы изменились. Сверьте новый plan до применения.');
+    if (actual !== digest) throw new SetupError('PLAN_CHANGED', 'Inputs changed. Review the new plan before applying it.');
     for (const item of files) {
       matches(root, item, item.before);
       if (protectedFile(item.path, input.installation.policy)) protect(root, item.path, false);
     }
     if (options.networkFile && readNetwork(options.networkFile).networkSource !== request.networkSource)
-      throw new SetupError('PLAN_CHANGED', 'Профиль изменился. Сверьте новый plan до применения.');
+      throw new SetupError('PLAN_CHANGED', 'The profile changed. Review the new plan before applying it.');
     const credentials = JSON.stringify(input.connection);
     const state = journal.parse({ version: 1, phase: 'applying', sourceRoot, installation: input.installation,
       request, port, device, files, digest, directories: [], pending: 0, restored: {}, connectionHash: hash(credentials) });
     const stage = store.stage(state);
-    check(!exists(stage) && !exists(store.record(state)));
+    store.available(state.installation.installationId);
+    check(!exists(stage) && !exists(stage + '.dir') && !exists(stage + '.skill') && !exists(stage + '.skill-stage') &&
+      !exists(store.record(state)));
     store.save(state);
     try {
       mkdirSync(stage, { mode: 0o700 });
@@ -150,8 +164,7 @@ export function apply(root: string, options: Apply, observations: Observations) 
         matches(root, item, item.after);
       }
       for (const item of files) matches(root, item, item.after);
-      check(!exists(store.record(state)));
-      renameSync(stage, store.record(state));
+      store.publish(state);
       installed(store, state);
       return summary(state, true);
     } catch (error) {
@@ -201,8 +214,14 @@ export function verify(root: string, target: string) {
         throw new AppError('STALE_TARGET');
       const policy = state.installation.policy;
       const unavailable: string[] = policy.capabilities.filter(op => !status.capabilities[op]);
-      if ('networkInspector' in policy && status.networkInspector?.policy !== policy.networkInspector.name)
+      if (policy.networkInspector && status.networkInspector?.policy !== policy.networkInspector.name)
         unavailable.push('networkInspector');
+      if (policy.networkInspector) {
+        const grants = traceGrants(policy);
+        for (const name of ['correlation', 'transport'] as const) {
+          if (grants[name].routes && !status.networkInspector?.extensions?.[name]?.ready) unavailable.push('networkInspector.' + name);
+        }
+      }
       return { filesVerified: true, status, unavailable, ready: !unavailable.length && policy.testData === status.testData };
     } finally { await app.close(); }
   });
