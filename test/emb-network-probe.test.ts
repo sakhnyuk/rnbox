@@ -707,6 +707,22 @@ test('a changed route revokes an active capture before the next response body re
   await m.list({}, 'UNSUPPORTED');
 });
 
+test('live policy comparison tolerates reordered keys and rejects accessors without invoking them', async t => {
+  const m = await model(t);
+  const response = m.bridge.policy.networkInspector.routes[0]!.response;
+  m.bridge.policy.networkInspector.routes[0]!.response = { pointers: response.pointers, headers: response.headers };
+  await m.start();
+  const xhr = m.send();
+  let reads = 0;
+  Object.defineProperty(m.bridge.policy.networkInspector.routes[0]!.response, 'pointers', {
+    enumerable: true, get() { reads++; return response.pointers; },
+  });
+  xhr.finish();
+  assert.equal(xhr.reads, 0);
+  assert.equal(reads, 0);
+  await m.list({}, 'UNSUPPORTED');
+});
+
 test('an incompatible endpoint gets no capabilities, commands or reconnect loop', async () => {
   for (const [native, peer] of [[4, 5], [5, 4], [undefined, 5]] as const) {
     let socket!: Socket;

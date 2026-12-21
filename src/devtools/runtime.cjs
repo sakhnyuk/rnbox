@@ -158,13 +158,25 @@ module.exports = function install(global, createInspector, createRecorder, creat
     if (q.op === 'network') return events.network(q);
     return events.command(q);
   }
-  // Native dictionaries may enumerate keys in a different order than Metro.
-  function same(expected, actual) {
-    if (!expected || typeof expected !== 'object') return expected === actual;
-    if (!actual || typeof actual !== 'object' || Array.isArray(expected) !== Array.isArray(actual)) return false;
-    const keys = Object.keys(expected);
-    return keys.length === Object.keys(actual).length && keys.every(key =>
-      same(expected[key], Object.getOwnPropertyDescriptor(actual, key)?.value));
+  // Only the Metro policy is fixed. Native dictionaries may reorder their
+  // keys, replace a nested grant or revoke it in place between callbacks.
+  function policyCheck(expected) {
+    const array = Array.isArray(expected), keys = Object.keys(expected);
+    const values = keys.map(key => {
+      const v = expected[key];
+      return v && typeof v === 'object' ? policyCheck(v) : v;
+    });
+    return actual => {
+      if (!actual || typeof actual !== 'object' || Array.isArray(actual) !== array ||
+          Object.keys(actual).length !== keys.length) return false;
+      for (let i = 0; i < keys.length; i++) {
+        const field = Object.getOwnPropertyDescriptor(actual, keys[i]);
+        if (!field?.enumerable || !('value' in field)) return false;
+        const check = values[i];
+        if (typeof check === 'function' ? !check(field.value) : check !== field.value) return false;
+      }
+      return true;
+    };
   }
   function connect(bridge, bind) {
     if (scope) {
@@ -175,7 +187,8 @@ module.exports = function install(global, createInspector, createRecorder, creat
       connected = true;
       let network, wire;
       if (allowed('network')) {
-        if (profile && createPolicy && same(scope.policy, bridge.policy)) {
+        const matchesPolicy = profile && createPolicy && policyCheck(scope.policy);
+        if (matchesPolicy && matchesPolicy(bridge.policy)) {
           try {
             const policy = createPolicy();
             const validator = createValidator?.(scope.platform,bridge.traceMeasures?.slice?.());
@@ -185,7 +198,7 @@ module.exports = function install(global, createInspector, createRecorder, creat
             const serviceOrigin = /^https?:\/\/[^/]+/.exec(global.__RNBoxNetworkMap?.url)?.[0];
             network = createNetwork({ global, now, profile, policy, body: createBody(global, policy),
               createHistory, initiator: createStack(global, wire.location), serviceOrigin,
-              trace, matches: () => bridge.version === scope.version && same(scope.policy, bridge.policy) });
+              trace, matches: () => bridge.version === scope.version && matchesPolicy(bridge.policy) });
           } catch {}
         }
         try { events.observeNetwork(network); } catch {}
