@@ -296,6 +296,15 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceCommand:(NSString *)text) {
   @try { return [self.trace command:text] ?: @"false"; }
   @catch (NSException *) { [self.trace invalidate]; return @"false"; }
 }
+#if RNBOX_TRANSPORT
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceConfirm:(NSString *)captureId generation:(double)generation
+    epoch:(NSString *)epoch attempt:(double)attempt rid:(double)rid) {
+  @try {
+    return @([self.trace confirm:@{@"captureId":captureId, @"generation":@(generation), @"epoch":epoch,
+                                   @"attempt":@(attempt), @"rid":@(rid)}]);
+  } @catch (NSException *) { [self.trace invalidate]; return @NO; }
+}
+#endif
 #endif
 - (NSDictionary *)constantsToExport {
   NSMutableDictionary *constants = [RNBoxConnection() mutableCopy];

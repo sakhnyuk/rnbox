@@ -94,6 +94,11 @@ export function traceChanges(project, policy, namespace, bridge, write) {
                 }`);
   }
   if (network) bridge = replace(bridge, '    override fun initialize() {', `    @ReactMethod
+    fun traceConfirm(captureId: String, generation: Double, epoch: String, attempt: Double, rid: Double) {
+        trace.confirm(captureId, generation, epoch, attempt, rid)
+    }
+
+    @ReactMethod
     fun traceForward(permit: String, method: String, url: String, id: Double,
         headers: ReadableArray?, data: ReadableMap?, responseType: String,
         incremental: Boolean, timeout: Double, credentials: Boolean) {

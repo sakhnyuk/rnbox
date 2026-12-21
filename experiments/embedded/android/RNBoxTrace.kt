@@ -275,7 +275,7 @@ internal class RNBoxTrace(private val context: ReactApplicationContext) {
                 require(transport && q.keys == keys + "op" && matches(q))
                 network.drain()
             }
-            "open", "confirm", "revoke" -> {
+            "open", "revoke" -> {
                 require(transport && q.keys == setOf("op", "value"))
                 @Suppress("UNCHECKED_CAST")
                 val value = q.getValue("value") as Fields
@@ -285,10 +285,6 @@ internal class RNBoxTrace(private val context: ReactApplicationContext) {
                     "open" -> {
                         require(value.keys == fields + setOf("routeIndex", "remainingMs"))
                         network.open(this, value, minOf(expires, now + value.budget()))
-                    }
-                    "confirm" -> {
-                        require(value.keys == fields + "rid")
-                        network.confirm(value)
                     }
                     else -> {
                         require(value.keys == fields)
@@ -302,6 +298,15 @@ internal class RNBoxTrace(private val context: ReactApplicationContext) {
     } catch (_: Exception) { "false" } catch (_: LinkageError) { "false" }
 
     // NETWORK begin
+    @Synchronized fun confirm(captureId: String, generation: Double, epoch: String, attempt: Double, rid: Double) {
+        val current = key ?: return
+        if (!context.isOnNativeModulesQueueThread || !transport || !live(epoch) ||
+            current["captureId"] != captureId || (current["generation"] as Long).toDouble() != generation ||
+            attempt !in 1.0..9007199254740991.0 || attempt.toLong().toDouble() != attempt ||
+            rid !in 0.0..9007199254740991.0 || rid.toLong().toDouble() != rid) return
+        network.confirm(attempt.toLong(), rid.toLong())
+    }
+
     fun forward(permit: String, method: String, url: String, id: Double, headers: ReadableArray?,
                 data: ReadableMap?, responseType: String, incremental: Boolean, timeout: Double, credentials: Boolean) {
         val value = try { parse(permit) } catch (_: Exception) { null }

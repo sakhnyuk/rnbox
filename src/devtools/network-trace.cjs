@@ -5,6 +5,9 @@
 module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   const control = bridge.traceCommand;
   const forward = bridge.traceForward;
+  const android = env?.platform === 'android';
+  const confirm = bridge.traceConfirm;
+  const canConfirm = () => typeof confirm === 'function' && bridge.traceConfirm === confirm;
   let session;
   function send(command) {
     try {
@@ -15,7 +18,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   }
   function active(s) {
     return s && session === s && now() < s.lease && now() < s.until &&
-      bridge.traceCommand === control && bridge.traceABI === 1;
+      bridge.traceCommand === control && bridge.traceABI === 1 && (!s.transport || canConfirm());
   }
   function close() {
     const s = session;
@@ -99,7 +102,12 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     if (op !== 'confirm' || p.confirmed || now() >= p.deadline ||
         !Number.isSafeInteger(rid) || rid < 0) return false;
     p.confirmed = true;
-    return send({ op, value: { ...s.key, attempt, rid } }) === true && !!active(s) && now() < p.deadline;
+    // Android queues confirmation behind forward. iOS accepts it on the
+    // calling thread. Only a matching terminal result proves attribution.
+    try {
+      const accepted = Reflect.apply(confirm, bridge, [s.key.captureId, s.key.generation, s.key.epoch, attempt, rid]);
+      return (android || accepted === true) && !!active(s) && now() < p.deadline;
+    } catch { return false; }
   }
   function drain() {
     const s = session;
@@ -127,8 +135,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   const epoch = () => active(session) ? session.key.epoch : undefined;
   if (!env) return { activate, close, renew, signal, drain, transfer, epoch };
 
-  const { global, profile, platform, validator, correlation, verified } = env;
-  const android = platform === 'android';
+  const { global, profile, validator, correlation, verified } = env;
   const measures = bridge.traceMeasures?.slice?.();
   let live, timer;
   function readiness() {
@@ -141,7 +148,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       if (k === 'correlation' && correlation && bridge.tracePress === true) {
         result[k] = { ready:true, sources:['fabric','xhr','react'], measures:['press','handler','send','loadend','commit'] };
       }
-      if (k === 'transport' && (!android || (typeof forward === 'function' && bridge.traceForward === forward)) &&
+      if (k === 'transport' && canConfirm() && (!android || (typeof forward === 'function' && bridge.traceForward === forward)) &&
           Array.isArray(measures) && measures.length && measures.length <= 16 && measures.every(validator.supported) &&
           new Set(measures).size === measures.length && JSON.stringify(measures) === JSON.stringify(bridge.traceMeasures)) {
         result[k] = { ready:true, sources:[validator.source], measures:measures.slice() };

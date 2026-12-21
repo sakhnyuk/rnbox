@@ -50,7 +50,8 @@ try {
       public MessageQueueThread getNativeModulesMessageQueueThread(){return queue::add;}
       public NativeModule getNativeModule(Class<?> type){return module;}
       public JavaScriptContextHolder getJavaScriptContextHolder(){return new JavaScriptContextHolder();}
-      public boolean isOnNativeModulesQueueThread(){return true;}
+      public boolean nativeQueue = true;
+      public boolean isOnNativeModulesQueueThread(){return nativeQueue;}
       public boolean isOnJSQueueThread(){return true;}
       public boolean hasActiveReactInstance(){return true;}
       public boolean runOnJSQueueThread(Runnable r){r.run();return true;}
@@ -194,7 +195,10 @@ try {
         trace.forward(permit(i).toString(),"GET",url,9,module.headers,module.body,"text",false,735,true);
         assert module.calls == before+1 && module.callbacks == module.calls && module.factories == module.calls;
       }
-      void confirm(int i, long rid) {assert signal("confirm",fields().put("attempt",i).put("rid",rid)).equals("true");}
+      void confirm(int i, long rid) {
+        String capture = scope.getString("captureId"), epoch = scope.getString("epoch");
+        context.queue.add(() -> trace.confirm(capture,1,epoch,i,rid));
+      }
       void empty() {assert cmd("drain",fields()).equals("[]");}
       void routes() throws Exception {
         var rule = new HashMap<String,Object>();
@@ -292,8 +296,24 @@ try {
           assert signal("open",permit(i)).equals("false");
           if(i==5) confirm(i,9);
           if(i!=4) context.queue.add(()->send(n,n==6 ? url+"/../101" : url));
-          if(i==2) context.flush();
-          if(i==7) assert signal("revoke",fields().put("attempt",i)).equals("true");
+          if(i==2) {
+            context.flush();
+            String capture = scope.getString("captureId"), epoch = scope.getString("epoch");
+            assert signal("confirm",fields().put("attempt",i).put("rid",9)).equals("false");
+            trace.confirm("other",1,epoch,i,9);
+            trace.confirm(capture,2,epoch,i,9);
+            trace.confirm(capture,1,"other",i,9);
+            trace.confirm(capture,1,epoch,i+0.5,9);
+            trace.confirm(capture,1,epoch,i,9.5);
+            context.nativeQueue=false;
+            trace.confirm(capture,1,epoch,i,9);
+            context.nativeQueue=true;
+            empty();
+          }
+          if(i==7) {
+            confirm(i,9);
+            assert signal("revoke",fields().put("attempt",i)).equals("true");
+          }
           else if(i!=5) confirm(i,i==8?10:9);
           if(i==9) SystemClock.now = 2000;
           context.flush();

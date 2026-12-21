@@ -83,6 +83,9 @@ static NSDictionary *traceInput(NSString *text) {
 - (void)close;
 - (void)invalidate;
 - (NSString *)command:(NSString *)text;
+#if RNBOX_TRANSPORT
+- (BOOL)confirm:(NSDictionary *)value;
+#endif
 - (void)constants:(NSMutableDictionary *)constants;
 @end
 
@@ -265,6 +268,16 @@ static void detachTrace(RNBoxScene *scene) {
   return json(@{@"epoch":key[@"epoch"]});
 }
 
+#if RNBOX_TRANSPORT
+- (BOOL)confirm:(NSDictionary *)value {
+  @synchronized (self) {
+    if (NSThread.currentThread != thread || binding || ![self active] || !transport ||
+        !sameTrace(key, value) || !transportBound(self)) return NO;
+    return attemptCommand(self, @"confirm", value) != nil;
+  }
+}
+#endif
+
 - (NSString *)command:(NSString *)text {
   NSDictionary *input = traceInput(text);
   NSString *op = input[@"op"];
@@ -281,7 +294,8 @@ static void detachTrace(RNBoxScene *scene) {
       if (correlation && [op isEqual:@"arm"]) return armPress(self, v) ? @"true" : nil;
 #endif
 #if RNBOX_TRANSPORT
-      if (transport && transportBound(self)) return attemptCommand(self, op, v);
+      if (transport && ([op isEqual:@"open"] || [op isEqual:@"revoke"]) && transportBound(self))
+        return attemptCommand(self, op, v);
 #endif
       return nil;
     }

@@ -172,20 +172,13 @@ public final class RNBoxNetwork {
     return true;
   }
 
-  synchronized boolean confirm(Map<String, ?> fields) {
-    Permit p = pending.get(fields.get("attempt"));
-    if (p == null || p.rid >= 0 || !p.live()) return false;
-    p.rid = (Long) fields.get("rid");
-    if (!context.getNativeModulesMessageQueueThread().runOnQueue(() -> {
-      synchronized (this) {
-        if (!p.used || p.assigned != p.rid || p.metrics == null || !p.live()) p.discard();
-        p.sealed = true;
-      }
-    })) {
-      p.discard();
-      return false;
-    }
-    return true;
+  // The asynchronous React method itself is the queue fence after forward.
+  synchronized void confirm(long attempt, long rid) {
+    Permit p = pending.get(attempt);
+    if (p == null || p.sealed || !p.live()) return;
+    p.rid = rid;
+    if (!p.used || p.assigned != rid || p.metrics == null) p.discard();
+    p.sealed = true;
   }
 
   synchronized boolean revoke(Map<String, ?> fields) {

@@ -15,8 +15,15 @@ function stub(os: 'android' | 'ios') {
   const calls: any[] = [];
   let now = 100, deadline = 0, lease = 0;
   const reservation = { delay: 0, accepted: true };
+  const confirmation = { fail:false };
   let receive: ((payload: object, nonce: string) => void) | undefined;
   const bridge = {
+    traceConfirm(captureId: string, generation: number, epoch: string, attempt: number, rid: number) {
+      if (confirmation.fail) throw Error('confirmation failed');
+      const value = nativeConfirm.parse({ captureId, generation, epoch, attempt, rid });
+      calls.push({ op:'confirm', value, typed:true });
+      return true;
+    },
     traceABI: 1, tracePress: true, traceMeasures: os === 'android' ? ['waitForHeaders','bodyRead'] : ['waitForResponse','response'],
     traceForward(...args: unknown[]) { calls.push(args); },
     traceCommand(text: string) {
@@ -36,13 +43,13 @@ function stub(os: 'android' | 'ios') {
         return JSON.stringify(reservation.accepted);
       }
       if (q.op === 'open') nativeOpen.parse(q.value);
-      if (q.op === 'confirm') nativeConfirm.parse(q.value);
+      if (q.op === 'confirm') assert.fail('confirmation must not use JSON control');
       if (q.op === 'revoke') nativeRevoke.parse(q.value);
       if (q.op === 'drain') return JSON.stringify([f.complete]);
       return 'true';
     },
   };
-  return { f, api, calls, bridge, reservation, clock: () => now, tick(ms: number) { now += ms; },
+  return { f, api, calls, bridge, reservation, confirmation, clock: () => now, tick(ms: number) { now += ms; },
     get receive() { return receive; }, get lease() { return lease; } };
 }
 
@@ -60,6 +67,7 @@ for (const os of ['android','ios'] as const) test('private trace bridge, ' + os,
   assert.deepEqual(Reflect.ownKeys(payload), []);
   assert(a.signal('open', f.open));
   assert(a.signal('confirm', f.confirm));
+  assert.equal(s.calls.find(q => q.op === 'confirm').typed, true);
   assert.deepEqual(a.drain(), [f.complete]);
   const { rid, ...key } = f.confirm;
   assert(a.signal('revoke', key));
@@ -617,10 +625,11 @@ test('loss of the JS lease followed by a denied final URL leaves no transport ev
 });
 
 test('replaced observer or native method blocks fresh capture and metadata does not renew', () => {
-  for (const site of ['react','traceCommand','xhr']) {
+  for (const site of ['react','traceCommand','traceConfirm','xhr']) {
     const {f,s,command,global,handlers} = runtime('android',['correlation','transport']);
     if (site === 'react') global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot = () => {};
     if (site === 'traceCommand') s.bridge.traceCommand = () => 'false';
+    if (site === 'traceConfirm') s.bridge.traceConfirm = () => false;
     if (site === 'xhr') global.XMLHttpRequest.prototype.send = () => {};
     assert.throws(() => command(f.start.command),/UNSUPPORTED/);
     assert.equal(s.calls.length,0);
@@ -642,6 +651,17 @@ test('a thrown Android transfer cannot be retried', () => {
   assert(!a.transfer(s.f.open));
   assert.equal(sent,1);
   a.close();
+});
+
+for (const os of ['android','ios'] as const) test('failed confirmation preserves the app callback and denies transport, '+os, () => {
+  const {s,f,command,send,read} = runtime(os);
+  send();
+  command(f.start.command);
+  s.confirmation.fail = true;
+  const xhr = send();
+  xhr.finish(s.f.confirm.rid);
+  assert.equal(read().sections.transport.state, 'denied');
+  assert.equal(s.calls.filter(q => q.op === 'confirm').length,0);
 });
 
 // Drive only the probe's existing refresh and reconnect callbacks. Capture TTL
