@@ -102,6 +102,20 @@ export function traceScene(before, component) {
 
 const template = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 
+// Transport methods are nested inside the trace module. Skip the whole
+// feature block, preserving the enclosing Debug guard and its closing line.
+function withoutTrace(text) {
+  let depth = 0;
+  const source = text.split('\n').filter(line => {
+    if (!depth && !/^#if RNBOX_(?:TRACE|PRESS|TRANSPORT)$/.test(line)) return true;
+    if (/^\s*#if(?:n?def)?\b/.test(line)) depth++;
+    if (/^\s*#endif\b/.test(line)) depth--;
+    return false;
+  }).join('\n');
+  check(depth === 0);
+  return source;
+}
+
 function traceSources(policy) {
   const granted = name => policy.networkInspector.routes.some(rule => rule.extensions?.includes(name));
   const press = granted('correlation') && ['inspect','press','react'].every(c => policy.capabilities.includes(c));
@@ -171,7 +185,7 @@ export async function nativeChanges({ project, adapter, installation, connection
       edit(native.scene, sources ? before => traceScene(before, adapter.js.component) : sceneChange),
       edit(native.project + '/project.pbxproj', projectChange),
       ...['RNBoxEmbedded.h', 'RNBoxEmbedded.mm'].map((name, i) => ({ path: 'ios/RNBoxEmbedded/' + name,
-        before: null, after: sources?.[i] ?? template(name).replace(/^#if RNBOX_(?:TRACE|PRESS)\n[\s\S]*?^#endif\n/gm, '') })),
+        before: null, after: sources?.[i] ?? withoutTrace(template(name)) })),
       { path: 'ios/RNBoxEmbedded/RNBoxConnection.h', before: null, after: header({ ...installation, policy }, connection) },
     ];
   } catch {
