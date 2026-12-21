@@ -199,6 +199,10 @@ Start with the XHR duration. Select `transport` for a breakdown when the bound D
 
 Elapsed intervals can overlap. Inspect parallel connection attempts, reuse, cache status and transaction order before attributing a delay. A missing native association leaves the XHR duration useful on its own.
 
+Transport keeps up to 32 outstanding attempts per capture. At capacity, a new send can collect completed observations before requesting a slot. If all slots are still busy, the app request continues without native measurements. Count the XHR rows and the rows with transport transactions separately. A full XHR list can have gaps in native coverage.
+
+Recording changes the timing of the code you measure. Compare the same workload with recording off and, when possible, with a separate build without RNBox. Time synchronous `send()`, the interval through `loadend`, and the next UI update separately. With concurrent requests a slower `send()` can spread out request starts and make individual XHR durations look shorter.
+
 For URLSession, reuse comes from the individual transaction. For OkHttp, `reused` requires the same connection object in two consecutive, fully observed successful exchanges under one route rule, method, protocol and capture. The earlier measurement must have reached the native output before the next request starts. Interleaved requests and retries can leave reuse unknown even on a warm connection. Missing setup events alone never establish reuse.
 
 A redirect can remove permission to report the entire chain. The Android adapter conservatively withholds even an in-scope redirect. URLSession checks each reported transaction against the original route rule. A missing observation or an unknown exchange type cannot establish a retry. Confirm the number of accepted writes independently before repeating a mutation.

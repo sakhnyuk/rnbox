@@ -45,6 +45,8 @@ rnbox network clear --details --json
 
 ## Interpret the evidence
 
+For bursts, report how many XHR rows have transport transactions. The observer can track 32 outstanding native attempts at a time. A completed attempt can free a slot while the capture continues. If a slot is unavailable, the app request still runs. Keep missing phases out of latency percentiles and report the sample count.
+
 Filter list, wait, watch and waterfall with `--since`, `--method PATCH`, `--status 422`, `--status 4xx`, `--url /tasks/101` or `--failed`. Run `rnbox network watch --since "$cursor" --timeout-ms 10000 --json` in another process with the same binding to stream JSON lines. Check loss indicators before claiming completeness.
 
 Get returns a preview by default. Use one of `--payload` and `--response` with `--select` for a single allowed JSON Pointer. Use an explicit timeout for pending content. Distinguish empty, notRequested, denied, unsupported and tooLarge. Missing fields cannot establish the value sent.
