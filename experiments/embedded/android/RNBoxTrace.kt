@@ -272,8 +272,10 @@ internal class RNBoxTrace(private val context: ReactApplicationContext) {
             // PRESS end
             // NETWORK begin
             "drain" -> {
-                require(transport && q.keys == keys + "op" && matches(q))
-                network.drain()
+                require(transport && q.keys == keys + setOf("op", "limit") && matches(q))
+                val limit = q.getValue("limit") as Long
+                require(limit in 1..32L)
+                network.drain(limit.toInt())
             }
             "revoke" -> {
                 require(transport && q.keys == setOf("op", "value"))

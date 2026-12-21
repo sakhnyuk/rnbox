@@ -203,7 +203,7 @@ try {
         String capture = scope.getString("captureId"), epoch = scope.getString("epoch");
         context.queue.add(() -> trace.confirm(capture,1,epoch,i,rid));
       }
-      void empty() {assert cmd("drain",fields()).equals("[]");}
+      void empty() {assert cmd("drain",fields().put("limit",32)).equals("[]");}
       void routes() throws Exception {
         var rule = new HashMap<String,Object>();
         String host = "https://example.org";
@@ -329,14 +329,14 @@ try {
           context.flush();
           if(i==9) break;
           if(i<=3) {
-            JSONArray a = new JSONArray(cmd("drain",fields()));
+            JSONArray a = new JSONArray(cmd("drain",fields().put("limit",32)));
             assert a.length()==1 : i+" "+a;
             System.out.println(a.getJSONObject(0));
           }
           empty();
         }
         assert cmd("renew",fields().put("remainingMs",3000)).equals("false");
-        assert cmd("drain",fields()).equals("false");
+        assert cmd("drain",fields().put("limit",32)).equals("false");
         scope.remove("epoch");
         activate();
         context.module.fail=true;
@@ -383,7 +383,7 @@ try {
         context.flush();
       }
       void drain(String... expected) {
-        var rows = new JSONArray(cmd("drain",fields()));
+        var rows = new JSONArray(cmd("drain",fields().put("limit",32)));
         assert rows.length()==expected.length : rows;
         for(int i=0;i<rows.length();i++){
           var row = rows.getJSONObject(i);
@@ -465,7 +465,13 @@ try {
         }
         int first=open(), next=open();
         finish(next); finish(first);
-        drain("unknown","unknown");
+        for (int limit : new int[]{0,33}) assert cmd("drain",fields().put("limit",limit)).equals("false");
+        var partial = new JSONArray(cmd("drain",fields().put("limit",1)));
+        assert partial.length()==1 && partial.getJSONObject(0).getInt("attempt")==first;
+        var section = partial.getJSONObject(0).getJSONObject("section");
+        assert section.getJSONArray("transactions").getJSONObject(0).getString("reuse").equals("unknown");
+        System.out.println(partial.getJSONObject(0));
+        drain("unknown");
         sample("unknown");
         finish(open());
         finish(open());

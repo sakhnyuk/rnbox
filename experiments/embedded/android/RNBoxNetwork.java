@@ -207,12 +207,12 @@ public final class RNBoxNetwork {
     }
   }
 
-  synchronized String drain() throws Exception {
+  synchronized String drain(int limit) throws Exception {
     sweep();
     JSONArray output = new JSONArray();
     RNBoxMetrics.Witness candidate = null;
     Iterator<Permit> it = pending.values().iterator();
-    while (it.hasNext()) {
+    while (it.hasNext() && output.length() < limit) {
       Permit p = it.next();
       if (!p.sealed || p.metrics == null || !p.live()) continue;
       JSONObject section = p.metrics.result();

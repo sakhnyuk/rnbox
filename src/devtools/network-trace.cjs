@@ -114,11 +114,11 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       return (android || accepted === true) && !!active(s) && now() < p.deadline;
     } catch { return false; }
   }
-  function drain() {
+  function drain(limit = 32) {
     const s = session;
     if (!active(s) || !s.transport || !s.permits.size) return [];
-    const result = send({ op: 'drain', ...s.key });
-    return active(s) && Array.isArray(result) && result.length <= 32 ? result : [];
+    const result = send({ op: 'drain', ...s.key, limit });
+    return active(s) && Array.isArray(result) && result.length <= limit ? result : [];
   }
   function transfer(open) {
     const s = session;
@@ -230,7 +230,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     prior.pending.clear();
     prior.evidence.clear();
   }
-  function poll() {
+  function poll(limit = 32) {
     if (!live) return;
     if (!current()) return stop();
     let waiting = false;
@@ -238,10 +238,12 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       if (now() >= p.until || p.invalid) finalize(p,denied());
       else if (p.ended && !p.result) waiting = true;
     }
+    live.collectible = false;
     if (!waiting) return;
-    live.completedSincePoll = false;
-    const values = drain();
+    const values = drain(limit);
     if (!current()) return stop();
+    // A full batch may have left other completed attempts on the native side.
+    live.collectible = values.length === limit;
     for (const v of values) {
       if (!allowed(session,v)) continue;
       const p = live.pending.get(v.attempt);
@@ -287,10 +289,11 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     if (!rule?.extensions || row.request.state === 'denied' || !current()) return;
     const selected = k => live.extensions.includes(k) && rule.extensions.includes(k);
     // A burst can fill the window between timer ticks. Reclaim only
-    // completed attempts, once per new completion if native is still busy.
-    if (selected('transport') && live.pending.size >= 32 && live.completedSincePoll) {
+    // a quarter of the window per send. An empty drain waits for another
+    // completion or timer tick before retrying.
+    if (selected('transport') && live.pending.size >= 32 && live.collectible) {
       const prior = live;
-      poll();
+      poll(8);
       if (live !== prior || !current()) return;
     }
     if (selected('correlation')) {
@@ -377,7 +380,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
     }
     if (end.response.state === 'pending') return;
     p.ended = true;
-    if (!p.result) live.completedSincePoll = true;
+    if (!p.result) live.collectible = true;
     if (p.result) {
       record.sections.transport = p.result;
       const e = live.evidence.get(key);

@@ -132,7 +132,7 @@ static NSString *attemptCommand(RNBoxTrace *s, NSString *op, NSDictionary *v) {
   return @"true";
 }
 
-static NSString *drainAttempts(RNBoxTrace *s) {
+static NSString *drainAttempts(RNBoxTrace *s, NSUInteger limit) {
   expireAttempts(s);
   NSMutableData *out = [NSMutableData dataWithBytes:"[" length:1];
   for (RNBoxPair *pair in [s->pairs copy]) {
@@ -150,8 +150,10 @@ static NSString *drainAttempts(RNBoxTrace *s) {
       [out appendBytes:",\"section\":" length:11];
       [out appendData:pair->section];
       [out appendBytes:"}" length:1];
+      limit--;
     }
     forgetAttempt(s, n);
+    if (!limit) break;
   }
   [out appendBytes:"]" length:1];
   if (![s active] || out.length > 262144) return nil;

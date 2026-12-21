@@ -289,13 +289,13 @@ function runtime(os: 'ios' | 'android', extensions: ('correlation' | 'transport'
   const get = (name:string) => load('../../src/devtools/' + name + '.cjs');
   const bridge = Object.assign(s.bridge, {version:5, policy:f.hello.policy, platform:os, runtime:f.hello.runtime});
   const original = bridge.traceCommand;
-  const drain = { results: () => [{ ...s.f.complete,...f.scope }] };
+  const drain = { results: (_limit:number) => [{ ...s.f.complete,...f.scope }] };
   bridge.traceCommand = text => {
     const q = JSON.parse(text);
     if (q.op === 'activate') s.api.bindTrace = global.__RNBoxDevTools.bindTrace;
     if (q.op === 'drain') {
       s.calls.push(q);
-      return JSON.stringify(drain.results());
+      return JSON.stringify(drain.results(q.limit));
     }
     return original(text);
   };
@@ -349,9 +349,9 @@ for (const os of ['android','ios'] as const) test('a full window drains complete
   send(); // The first captured request uses the fixture RID.
   command(f.start.command);
   let first = 0, finished = 0;
-  drain.results = () => {
+  drain.results = limit => {
     const rows = [];
-    while (first < finished) {
+    while (first < finished && rows.length < limit) {
       rows.push({ ...s.f.complete,...f.scope, attempt:first + 1, rid:s.f.confirm.rid + first });
       first++;
     }
@@ -362,7 +362,7 @@ for (const os of ['android','ios'] as const) test('a full window drains complete
     xhr.finish(s.f.confirm.rid + n);
     finished++;
   }
-  assert.equal(s.calls.filter(q => q.op === 'drain').length,1);
+  assert.deepEqual(s.calls.filter(q => q.op === 'drain').map(q => q.limit),[8,8,8]);
   assert.equal(s.calls.filter(q => q.op === 'open').length,54);
   for (let n = 1; n <= 54; n++) assert.deepEqual(read(n).sections.transport,f.transport);
   assert.equal(s.calls.filter(q => q.op === 'revoke').length,0);

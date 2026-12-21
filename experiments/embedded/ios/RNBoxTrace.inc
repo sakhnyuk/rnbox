@@ -305,10 +305,10 @@ static void detachTrace(RNBoxScene *scene) {
       lease = MIN(until, now + MIN(2000., [input[@"remainingMs"] doubleValue]));
       return @"true";
     }
-    if (input.count != 4) return nil;
-    if ([op isEqual:@"close"]) { [self close]; return @"true"; }
+    if (input.count == 4 && [op isEqual:@"close"]) { [self close]; return @"true"; }
 #if RNBOX_TRANSPORT
-    if (transport && transportBound(self) && [op isEqual:@"drain"]) return drainAttempts(self);
+    if (transport && transportBound(self) && [op isEqual:@"drain"] && input.count == 5 &&
+        traceNumber(input[@"limit"], 1, 32)) return drainAttempts(self, [input[@"limit"] unsignedIntegerValue]);
 #endif
     return nil;
   }

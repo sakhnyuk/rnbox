@@ -183,7 +183,7 @@ static void fastVectors() {
   };
   auto cancel = [http](Sample *task) { [http cancelRequest:(NSURLSessionDataTask *)task]; };
   auto drain = [s] {
-    NSData *bytes = [drainAttempts(s) dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *bytes = [drainAttempts(s,32) dataUsingEncoding:NSUTF8StringEncoding];
     assert(bytes && bytes.length <= 262144);
     return (NSArray *)[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil];
   };
@@ -371,7 +371,13 @@ static void fastVectors() {
   a = send(33); metrics(a,33); finish(a);
   assert(s->pairs.count == 32 && s->queued <= 262144 && !drain().count);
   for (int i = 32; i >= 1; --i) assert(confirm(i,i));
-  assert(drain().count == 32 && !s->attempts.count);
+  NSData *part = [drainAttempts(s,8) dataUsingEncoding:NSUTF8StringEncoding];
+  NSArray *firstBatch = [NSJSONSerialization JSONObjectWithData:part options:0 error:nil];
+  assert(firstBatch.count == 8 && s->attempts.count == 24);
+  NSArray *rest = drain();
+  assert(rest.count == 24 && !s->attempts.count);
+  NSArray *all = [firstBatch arrayByAddingObjectsFromArray:rest];
+  assert([NSSet setWithArray:[all valueForKey:@"attempt"]].count == 32);
   empty();
   assert(sends == completions + 1); // The orphan was deliberately collected without completion.
 }
@@ -429,7 +435,7 @@ int main() {
     }
     nowMs += 25;
     expireAttempts(s);
-    assert(!s->attempts.count && [drainAttempts(s) isEqual:@"[]"]);
+    assert(!s->attempts.count && [drainAttempts(s,32) isEqual:@"[]"]);
     nowMs = 3000;
     assert(![s active]);
 
