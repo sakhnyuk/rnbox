@@ -36,7 +36,7 @@ test('Android scopes native registration and JNI to Debug correlation', async t 
   assert.ok(changes.some(c => c.path === 'android/app/src/debug/rnbox/RNBoxPress.cpp'));
   const bridge = changes.find(c => c.path.endsWith('RNBoxEmbedded.kt'))!.after;
   assert.match(bridge, /isBlockingSynchronousMethod = true/);
-  assert.doesNotMatch(bridge, /traceForward|traceConfirm/);
+  assert.doesNotMatch(bridge, /traceForward|traceOpen|traceConfirm/);
   assert.deepEqual(changes.filter(c => c.after.includes(input.connection.token)).map(c => c.path),
     ['android/app/src/debug/java/org/example/RNBoxConnection.kt']);
 });
@@ -47,6 +47,7 @@ test('Android transport alone preserves all nine send arguments and omits JNI', 
   assert.ok(changes.every(c => !c.path.includes('RNBoxPress')));
   const bridge = changes.find(c => c.path.endsWith('RNBoxEmbedded.kt'))!.after;
   assert.match(bridge, /fun traceForward\(permit: String,/);
+  assert.match(bridge, /isBlockingSynchronousMethod = true\)\s+fun traceOpen\(captureId: String,/);
   assert.match(bridge, /@ReactMethod\s+fun traceConfirm\(captureId: String,/);
   assert.match(bridge, /trace.forward\(permit, method, url, id, headers, data, responseType, incremental, timeout, credentials\)/);
   assert.match(changes.find(c => c.path.endsWith('build.gradle'))!.after, /'okhttp', '4.9.2', 'jar'/);

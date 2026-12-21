@@ -93,7 +93,12 @@ export function traceChanges(project, policy, namespace, bridge, write) {
                     else -> action()
                 }`);
   }
-  if (network) bridge = replace(bridge, '    override fun initialize() {', `    @ReactMethod
+  if (network) bridge = replace(bridge, '    override fun initialize() {', `    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun traceOpen(captureId: String, generation: Double, epoch: String, attempt: Double,
+        routeIndex: Double, remainingMs: Double): Boolean =
+        trace.open(captureId, generation, epoch, attempt, routeIndex, remainingMs)
+
+    @ReactMethod
     fun traceConfirm(captureId: String, generation: Double, epoch: String, attempt: Double, rid: Double) {
         trace.confirm(captureId, generation, epoch, attempt, rid)
     }

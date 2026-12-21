@@ -297,11 +297,19 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceCommand:(NSString *)text) {
   @catch (NSException *) { [self.trace invalidate]; return @"false"; }
 }
 #if RNBOX_TRANSPORT
+RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceOpen:(NSString *)captureId generation:(double)generation
+    epoch:(NSString *)epoch attempt:(double)attempt routeIndex:(double)routeIndex remainingMs:(double)remainingMs) {
+  @try {
+    return @([self.trace attempt:@"open" fields:@{@"captureId":captureId, @"generation":@(generation), @"epoch":epoch,
+             @"attempt":@(attempt), @"routeIndex":@(routeIndex), @"remainingMs":@(remainingMs)}]);
+  } @catch (NSException *) { [self.trace invalidate]; return @NO; }
+}
+
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(traceConfirm:(NSString *)captureId generation:(double)generation
     epoch:(NSString *)epoch attempt:(double)attempt rid:(double)rid) {
   @try {
-    return @([self.trace confirm:@{@"captureId":captureId, @"generation":@(generation), @"epoch":epoch,
-                                   @"attempt":@(attempt), @"rid":@(rid)}]);
+    return @([self.trace attempt:@"confirm" fields:@{@"captureId":captureId, @"generation":@(generation), @"epoch":epoch,
+             @"attempt":@(attempt), @"rid":@(rid)}]);
   } @catch (NSException *) { [self.trace invalidate]; return @NO; }
 }
 #endif

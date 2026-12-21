@@ -18,6 +18,11 @@ function stub(os: 'android' | 'ios') {
   const confirmation = { fail:false };
   let receive: ((payload: object, nonce: string) => void) | undefined;
   const bridge = {
+    traceOpen(captureId: string, generation: number, epoch: string, attempt: number, routeIndex: number, remainingMs: number) {
+      const value = nativeOpen.parse({ captureId, generation, epoch, attempt, routeIndex, remainingMs });
+      calls.push({ op:'open', value, typed:true });
+      return true;
+    },
     traceConfirm(captureId: string, generation: number, epoch: string, attempt: number, rid: number) {
       if (confirmation.fail) throw Error('confirmation failed');
       const value = nativeConfirm.parse({ captureId, generation, epoch, attempt, rid });
@@ -42,8 +47,7 @@ function stub(os: 'android' | 'ios') {
         now += reservation.delay;
         return JSON.stringify(reservation.accepted);
       }
-      if (q.op === 'open') nativeOpen.parse(q.value);
-      if (q.op === 'confirm') assert.fail('confirmation must not use JSON control');
+      if (q.op === 'open' || q.op === 'confirm') assert.fail('attempts must not use JSON control');
       if (q.op === 'revoke') nativeRevoke.parse(q.value);
       if (q.op === 'drain') return JSON.stringify([f.complete]);
       return 'true';
@@ -625,10 +629,11 @@ test('loss of the JS lease followed by a denied final URL leaves no transport ev
 });
 
 test('replaced observer or native method blocks fresh capture and metadata does not renew', () => {
-  for (const site of ['react','traceCommand','traceConfirm','xhr']) {
+  for (const site of ['react','traceCommand','traceOpen','traceConfirm','xhr']) {
     const {f,s,command,global,handlers} = runtime('android',['correlation','transport']);
     if (site === 'react') global.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot = () => {};
     if (site === 'traceCommand') s.bridge.traceCommand = () => 'false';
+    if (site === 'traceOpen') s.bridge.traceOpen = () => false;
     if (site === 'traceConfirm') s.bridge.traceConfirm = () => false;
     if (site === 'xhr') global.XMLHttpRequest.prototype.send = () => {};
     assert.throws(() => command(f.start.command),/UNSUPPORTED/);

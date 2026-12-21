@@ -6,8 +6,10 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   const control = bridge.traceCommand;
   const forward = bridge.traceForward;
   const android = env?.platform === 'android';
+  const reserve = bridge.traceOpen;
   const confirm = bridge.traceConfirm;
-  const canConfirm = () => typeof confirm === 'function' && bridge.traceConfirm === confirm;
+  const attemptMethods = () => typeof reserve === 'function' && bridge.traceOpen === reserve &&
+    typeof confirm === 'function' && bridge.traceConfirm === confirm;
   let session;
   function send(command) {
     try {
@@ -18,7 +20,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
   }
   function active(s) {
     return s && session === s && now() < s.lease && now() < s.until &&
-      bridge.traceCommand === control && bridge.traceABI === 1 && (!s.transport || canConfirm());
+      bridge.traceCommand === control && bridge.traceABI === 1 && (!s.transport || attemptMethods());
   }
   function close() {
     const s = session;
@@ -89,7 +91,10 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       s.last = attempt;
       const open = { ...s.key, attempt, routeIndex, remainingMs };
       const deadline = Math.min(s.until, now() + remainingMs);
-      if (send({ op, value: open }) !== true || !active(s) || now() >= deadline) return false;
+      try {
+        if (Reflect.apply(reserve, bridge, [s.key.captureId, s.key.generation, s.key.epoch, attempt,
+          routeIndex, remainingMs]) !== true || !active(s) || now() >= deadline) return false;
+      } catch { return false; }
       s.permits.set(attempt, { open, deadline });
       return true;
     }
@@ -148,7 +153,7 @@ module.exports = function nativeChannel(bridge, api, now, materialize, env) {
       if (k === 'correlation' && correlation && bridge.tracePress === true) {
         result[k] = { ready:true, sources:['fabric','xhr','react'], measures:['press','handler','send','loadend','commit'] };
       }
-      if (k === 'transport' && canConfirm() && (!android || (typeof forward === 'function' && bridge.traceForward === forward)) &&
+      if (k === 'transport' && attemptMethods() && (!android || (typeof forward === 'function' && bridge.traceForward === forward)) &&
           Array.isArray(measures) && measures.length && measures.length <= 16 && measures.every(validator.supported) &&
           new Set(measures).size === measures.length && JSON.stringify(measures) === JSON.stringify(bridge.traceMeasures)) {
         result[k] = { ready:true, sources:[validator.source], measures:measures.slice() };

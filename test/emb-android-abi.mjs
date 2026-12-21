@@ -182,6 +182,10 @@ try {
       }
       JSONObject fields() {return new JSONObject(scope.toString());}
       String signal(String name, JSONObject value) {return cmd(name,new JSONObject().put("value",value));}
+      String reserve(JSONObject v) {
+        return Boolean.toString(trace.open(v.getString("captureId"),v.getDouble("generation"),v.getString("epoch"),
+            v.getDouble("attempt"),v.getDouble("routeIndex"),v.getDouble("remainingMs")));
+      }
       JSONObject permit(int i) {return fields().put("attempt",i).put("routeIndex",0).put("remainingMs",5000);}
       void activate() {
         var result = cmd("activate",fields().put("remainingMs",5000).put("extensions",List.of("transport")));
@@ -249,7 +253,7 @@ try {
       void press() {
         var result = cmd("activate",fields().put("remainingMs",5000).put("extensions",List.of("correlation")));
         scope.put("epoch",new JSONObject(result).getString("epoch"));
-        assert signal("open",permit(1)).equals("false");
+        assert reserve(permit(1)).equals("false");
         assert signal("arm",ticket(25)).equals("false");
         trace.attach();
         assert signal("arm",ticket(120001)).equals("false");
@@ -286,14 +290,20 @@ try {
         assert cmd("renew",fields().put("remainingMs","100")).equals("false");
         assert cmd("renew",fields().put("remainingMs",100).put("extra",1)).equals("false");
         assert cmd("renew",fields().put("generation",2).put("remainingMs",100)).equals("false");
-        assert !signal("open",permit(1).put("routeIndex",2)).equals("true");
+        assert signal("open",permit(1)).equals("false");
+        for(String key: List.of("attempt","routeIndex","generation","remainingMs"))
+          for(double value: new double[]{-1,0.5,9007199254740992.0})
+            assert reserve(permit(1).put(key,value)).equals("false");
+        assert reserve(permit(1).put("remainingMs",0)).equals("false");
+        assert reserve(permit(1).put("remainingMs",300001)).equals("false");
+        assert reserve(permit(1).put("routeIndex",2)).equals("false");
         String url = "https://example.org/tasks/101";
         for(int i=1; i<=10; i++){
           final int n=i;
           context.module.status = i==3 ? 302 : 200;
           if(i==4) context.queue.add(()->send(n,url));
-          assert signal("open",permit(i)).equals("true");
-          assert signal("open",permit(i)).equals("false");
+          assert reserve(permit(i)).equals("true");
+          assert reserve(permit(i)).equals("false");
           if(i==5) confirm(i,9);
           if(i!=4) context.queue.add(()->send(n,n==6 ? url+"/../101" : url));
           if(i==2) {
@@ -333,8 +343,8 @@ try {
         try {send(100,url); throw new AssertionError();} catch(IllegalStateException expected) {
           assert expected.getMessage().equals("client exception");
         }
-        for(int i=1;i<=32;i++) assert signal("open",permit(i)).equals("true");
-        assert signal("open",permit(33)).equals("false");
+        for(int i=1;i<=32;i++) assert reserve(permit(i)).equals("true");
+        assert reserve(permit(33)).equals("false");
         SystemClock.now+=1500;
         assert cmd("renew",fields().put("remainingMs",300000)).equals("true");
         SystemClock.now+=1500;
@@ -360,7 +370,7 @@ try {
       String method = "GET";
       @Override JSONObject permit(int i){return super.permit(i).put("routeIndex",route).put("remainingMs",budget);}
       int open() {
-        assert signal("open",permit(++attempt)).equals("true");
+        assert reserve(permit(++attempt)).equals("true");
         context.flush();
         return attempt;
       }
@@ -401,7 +411,7 @@ try {
         module.mode = "";
         int second = open();
         assert !revoke(second-1);
-        assert signal("open",permit(second-1)).equals("false");
+        assert reserve(permit(second-1)).equals("false");
         finish(second);
         drain("reused");
         assert module.acquired==2 && module.released==2 && module.callbacks==2 && module.factories==2;

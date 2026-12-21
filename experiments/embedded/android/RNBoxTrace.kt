@@ -275,22 +275,12 @@ internal class RNBoxTrace(private val context: ReactApplicationContext) {
                 require(transport && q.keys == keys + "op" && matches(q))
                 network.drain()
             }
-            "open", "revoke" -> {
+            "revoke" -> {
                 require(transport && q.keys == setOf("op", "value"))
                 @Suppress("UNCHECKED_CAST")
                 val value = q.getValue("value") as Fields
-                val fields = keys + "attempt"
-                require(matches(value) && (value.getValue("attempt") as Long) > 0)
-                when (q["op"]) {
-                    "open" -> {
-                        require(value.keys == fields + setOf("routeIndex", "remainingMs"))
-                        network.open(this, value, minOf(expires, now + value.budget()))
-                    }
-                    else -> {
-                        require(value.keys == fields)
-                        network.revoke(value)
-                    }
-                }.toString()
+                require(value.keys == keys + "attempt" && matches(value) && (value.getValue("attempt") as Long) > 0)
+                network.revoke(value).toString()
             }
             // NETWORK end
             else -> "false"
@@ -298,12 +288,32 @@ internal class RNBoxTrace(private val context: ReactApplicationContext) {
     } catch (_: Exception) { "false" } catch (_: LinkageError) { "false" }
 
     // NETWORK begin
+    private fun Double.unsigned(max: Long = 9007199254740991L) =
+        this >= 0.0 && this <= max.toDouble() && toLong().toDouble() == this
+
+    private fun attemptScope(captureId: String, generation: Double, epoch: String, attempt: Double): Fields? {
+        val current = key ?: return null
+        if (!transport || !live(epoch) || current["captureId"] != captureId ||
+            (current["generation"] as Long).toDouble() != generation || !attempt.unsigned() || attempt < 1) return null
+        return current
+    }
+
+    @Synchronized fun open(captureId: String, generation: Double, epoch: String, attempt: Double,
+                           routeIndex: Double, remainingMs: Double): Boolean {
+        val now = elapsedRealtime()
+        if (!context.isOnJSQueueThread || !routeIndex.unsigned(31) ||
+            !remainingMs.unsigned(300000) || remainingMs < 1) return false
+        val current = attemptScope(captureId, generation, epoch, attempt) ?: return false
+        val fields = current + mapOf("attempt" to attempt.toLong(), "routeIndex" to routeIndex.toLong(),
+            "remainingMs" to remainingMs.toLong())
+        return try {
+            network.open(this, fields, minOf(expires, now + remainingMs.toLong()))
+        } catch (_: Exception) { false } catch (_: LinkageError) { false }
+    }
+
     @Synchronized fun confirm(captureId: String, generation: Double, epoch: String, attempt: Double, rid: Double) {
-        val current = key ?: return
-        if (!context.isOnNativeModulesQueueThread || !transport || !live(epoch) ||
-            current["captureId"] != captureId || (current["generation"] as Long).toDouble() != generation ||
-            attempt !in 1.0..9007199254740991.0 || attempt.toLong().toDouble() != attempt ||
-            rid !in 0.0..9007199254740991.0 || rid.toLong().toDouble() != rid) return
+        if (!context.isOnNativeModulesQueueThread || !rid.unsigned() ||
+            attemptScope(captureId, generation, epoch, attempt) == null) return
         network.confirm(attempt.toLong(), rid.toLong())
     }
 
