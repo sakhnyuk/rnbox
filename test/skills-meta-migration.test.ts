@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { hash, skill, sourceRoot } from '../src/embedded-setup/changes.js';
 import { params, setup } from './skills-meta-fixture.js';
 
-// Supply B's rendered template to both plan and apply, including its digest.
+// Supply the rendered v1 template to both plan and apply, including its digest.
 const legacy = readFileSync(join(sourceRoot, 'src/embedded-setup/legacy-skill-v1.txt'), 'utf8')
   .replace('{{platform}}', 'android').replace('{{capabilities}}', 'inspect').replace('{{testData}}', 'false');
 const render = `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module';
@@ -62,4 +62,16 @@ test('standalone install is explicit, idempotent and removable', t => {
   assert.equal(meta(['remove']).action, 'remove');
   assert(!existsSync(path));
   assert(!meta(['remove']).changed);
+});
+
+test('an unverified v1 backup cannot replace the installed guide', t => {
+  const { meta, embedded, journal, read } = setup(t);
+  const { targetId } = embedded(['apply', ...params, '--plan', embedded(['plan', ...params]).digest]);
+  const current = read(skill);
+  const backup = join(dirname(journal), targetId + '.skill-v1');
+  writeFileSync(backup, legacy + 'unverified', { mode: 0o600 });
+  assert.equal(meta(['plan', '--legacy'], 1).code, 'SETUP_CONFLICT');
+  assert.equal(read(skill), current);
+  assert(embedded(['remove', '--target', targetId]).removed);
+  assert(!existsSync(backup));
 });

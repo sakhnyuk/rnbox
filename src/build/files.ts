@@ -28,7 +28,7 @@ export function source(path: string) {
 function safeLink(root: string, path: string) {
   const target = readlinkSync(path);
   if (isAbsolute(target) || !inside(root, resolve(path, '..', target)) || !inside(realpathSync.native(root), realpathSync.native(path))) {
-    throw new Error('Ссылка вне дерева сборки — ' + path);
+    throw new Error('Symlink outside the build tree — ' + path);
   }
   return target;
 }
@@ -40,7 +40,7 @@ export function copySources(from: string, to: string, include = source) {
       if (!include(relative(from, path))) return false;
       const stat = lstatSync(path);
       if (stat.isSymbolicLink()) safeLink(from, path);
-      else if (!stat.isFile() && !stat.isDirectory()) throw new Error('Неверный тип файла ' + path);
+      else if (!stat.isFile() && !stat.isDirectory()) throw new Error('Invalid file type for ' + path);
       return true;
     },
   });
@@ -70,7 +70,7 @@ export function tree(root: string, filter: (path: string) => boolean = () => tru
           while ((n = readSync(fd, buffer))) hash.update(buffer.subarray(0, n));
         } finally { closeSync(fd); }
       }
-    } else throw new Error('Повреждён файл ' + basename(path));
+    } else throw new Error('Corrupt file ' + basename(path));
   }
   visit(root);
   return { sha256: hash.digest('hex'), bytes };

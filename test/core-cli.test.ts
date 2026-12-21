@@ -104,7 +104,7 @@ test('a legacy daemon receives no guarded command, including from the CLI', asyn
       if (!data.includes('\n')) return;
       const { op } = JSON.parse(data);
       calls.push(op);
-      if (calls.length === 3) return socket.end(JSON.stringify({ ok: false, reason: 'Сервер останавливается' }) + '\n');
+      if (calls.length === 3) return socket.end(JSON.stringify({ ok: false, reason: 'Server is shutting down' }) + '\n');
       if (calls.length === 4) return;
       socket.end(JSON.stringify({ ok: true, op, host: { version: 1, hostRunId: 'old', capabilities: ['create', 'reset'],
         sharedResources: ['mmkv'] }, sessions: [] }) + '\n');
@@ -139,7 +139,7 @@ test('a legacy daemon receives no guarded command, including from the CLI', asyn
   }
   const guarded = { op: 'reset' as const, target: 'A', requireIsolated: ['asyncStorage' as const] };
   assert.deepEqual(await client.request(guarded),
-    { ok: false, reason: 'Сервер останавливается' });
+    { ok: false, reason: 'Server is shutting down' });
   const slow = await client.request({ ...guarded, timeoutMs: 100 });
   assert.ok(!slow.ok && 'code' in slow && slow.code === 'TIMEOUT');
   assert.deepEqual(calls, ['list', 'list', 'list', 'list']);

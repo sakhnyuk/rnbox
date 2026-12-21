@@ -25,12 +25,12 @@ export function runner(env: NodeJS.ProcessEnv, parent?: AbortSignal): Run {
       kill('SIGTERM');
       force = setTimeout(() => kill('SIGKILL'), 3000);
     }
-    child.stdin.on('error', () => stop('не удалось передать входные данные'));
+    child.stdin.on('error', () => stop('could not send input'));
     child.stdin.end(options.input);
-    const abort = () => stop('операция отменена');
+    const abort = () => stop('operation canceled');
     signal.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => stop('таймаут'), options.timeoutMs ?? 30_000);
-    child.once('error', error => { failure = (error as NodeJS.ErrnoException).code ?? 'ошибка запуска'; });
+    const timer = setTimeout(() => stop('timeout'), options.timeoutMs ?? 30_000);
+    child.once('error', error => { failure = (error as NodeJS.ErrnoException).code ?? 'failed to start'; });
     child.once('close', (code, how) => {
       signal.removeEventListener('abort', abort);
       clearTimeout(timer);
@@ -38,7 +38,7 @@ export function runner(env: NodeJS.ProcessEnv, parent?: AbortSignal): Run {
       if (force) kill('SIGKILL');
       if (!failure && code === 0) return resolve({ stdout, stderr });
       // Neither the executable path nor the output of project-controlled tools is safe to publish.
-      reject(new Error(failure || how || 'код ' + code));
+      reject(new Error(failure || how || 'exit code ' + code));
     });
   });
 }

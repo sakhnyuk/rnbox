@@ -221,8 +221,8 @@ export class History {
       this.archive(state);
     }
     this.append(hello, { scope: 'host' }, { level: 'error', code: 'HOST_DISCONNECTED', source: 'core',
-      stage: 'connection', reason: 'Соединение с хостом потеряно. Причина неизвестна.',
-      hint: 'Проверьте устройство через doctor и состояние хоста.', retryable: false });
+      stage: 'connection', reason: 'Lost connection to the host. Cause unknown.',
+      hint: 'Run doctor to check the device, then check the host state.', retryable: false });
     if (!device || !lookup) return;
     void lookup(device).then(check => {
       if (this.stopping) return;
@@ -269,24 +269,24 @@ export class History {
 
   async query(command: DiagnosticCommand, signal: AbortSignal) {
     const state = this.find(command.target);
-    if (!state) return failure('NOT_FOUND', 'Нет данных о сессии');
+    if (!state) return failure('NOT_FOUND', 'No session data');
     const deadline = performance.now() + timeout(command);
     if (command.op === 'logs' || command.op === 'errors') {
       const since = command.since ?? 0;
       if ((command.historyId && this.id !== command.historyId) || since > this.seq) {
-        return failure('STALE_CURSOR', 'Курсор недействителен для текущей истории');
+        return failure('STALE_CURSOR', 'Invalid cursor for the current history');
       }
-      if (command.runtimeId && state.requestId !== command.runtimeId) return failure('STALE_SESSION', 'Runtime сменился');
+      if (command.runtimeId && state.requestId !== command.runtimeId) return failure('STALE_SESSION', 'Runtime changed');
       while (command.op === 'logs' && command.follow && !state.ended && !signal.aborted && !this.stopping &&
           since === this.seq && performance.now() < deadline) await this.changed(signal, deadline - performance.now());
       return this.page(state, command.op, since);
     }
     if (command.op === 'wait') {
       while (true) {
-        if (signal.aborted || this.stopping) return failure('CANCELLED', 'Ожидание отменено');
+        if (signal.aborted || this.stopping) return failure('CANCELLED', 'Wait canceled');
         if (state.ended || !state.supported || performance.now() >= deadline) {
           return { ...failure(!state.supported ? 'UNSUPPORTED' : state.ended ? 'STALE_SESSION' : 'TIMEOUT',
-            'Исправное состояние не подтверждено'), health: this.health(state) };
+            'Could not confirm a healthy state'), health: this.health(state) };
         }
         if (state.status === 'healthy') break;
         await this.changed(signal, deadline - performance.now());

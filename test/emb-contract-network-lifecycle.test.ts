@@ -202,7 +202,7 @@ test('an incompatible peer reports a version error and leaves the listener stopp
   const [code, reason] = await once(ws, 'close');
   assert.equal(code, 1002);
   assert.equal(reason.toString(), 'VERSION_MISMATCH');
-  await assert.rejects(app.status(), e => e instanceof AppError && e.code === 'VERSION_MISMATCH' && /Обновите/.test(e.hint));
+  await assert.rejects(app.status(), e => e instanceof AppError && e.code === 'VERSION_MISMATCH' && /Update/.test(e.hint));
   await assert.rejects(startListener(item), { code: 'VERSION_MISMATCH' });
   assert.deepEqual(await stopListener(item, processId), { stopped: true });
 });

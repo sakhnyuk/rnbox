@@ -19,7 +19,7 @@ test('iOS accepts only the selected modules with the pinned RN and Hermes pods',
   assert.throws(() => verifyPods(lock, minimal, relay), /RNCAsyncStorage|RNScreens|safe-area/);
   assert.throws(() => verifyPods(lock, lock, plain), /RNCAsyncStorage|RNScreens|safe-area/);
   assert.throws(() => verifyPods(lock, lock.replace('hermes-engine (260318099.0.5)', 'hermes-engine (1)'), relay), /hermes-engine/);
-  assert.throws(() => verifyPods(lock, lock.replace('PODS:', 'PODS:\n  - Other (1)'), relay), /лишняя зависимость/);
+  assert.throws(() => verifyPods(lock, lock.replace('PODS:', 'PODS:\n  - Other (1)'), relay), /unexpected dependency/);
   assert.throws(() => verifyPods(lock, '', relay), /Podfile.lock/);
 });
 
@@ -34,7 +34,7 @@ test('iOS supports each optional module independently, including subspecs', () =
     const project = { ...plain, modules: { [name]: relay.modules[name]! },
       native: { [name]: relay.native[name]! }, features: { ...plain.features, [feature]: true } };
     verifyPods(lock, selected, project);
-    assert.throws(() => verifyPods(lock, selected, { ...project, modules: { [name]: '99' } }), /Несовместимая/);
+    assert.throws(() => verifyPods(lock, selected, { ...project, modules: { [name]: '99' } }), /Incompatible/);
   }
 });
 
@@ -69,7 +69,7 @@ test('iOS stages only inside the private host and withholds an app with the wron
     return { stdout: '', stderr: '' };
   });
   const ctx = { workDir, hostDir, outDir, key, project: plain, env: {}, templateDir: 'host', run };
-  await assert.rejects(iosAdapter.build(ctx), /ключ сборки/);
+  await assert.rejects(iosAdapter.build(ctx), /build key/);
   assert.deepEqual(calls.map(c => c.file), ['pod', 'xcodebuild', 'plutil']);
   assert.deepEqual(readdirSync(outDir), []);
   assert.equal(readFileSync('host/ios/Podfile.lock', 'utf8'), lock);
@@ -207,11 +207,11 @@ test('Expo validates physical podspec directories and refuses launcher pods in R
   const resolved = minimal.replace('PODS:', 'PODS:\n  - ExpoAsset (58.0.21)')
     .replace('EXTERNAL SOURCES:', 'EXTERNAL SOURCES:\n  ExpoAsset:\n    :path: "../' + dir + '"');
   verifyPods(lock, resolved, project);
-  assert.throws(() => verifyPods(lock, resolved.replace(dir, 'node_modules/expo-asset/ios'), project), /источник/);
+  assert.throws(() => verifyPods(lock, resolved.replace(dir, 'node_modules/expo-asset/ios'), project), /source/);
   assert.throws(() => verifyPods(lock, resolved.replace('58.0.21', '58.0.22'), project), /ExpoAsset/);
-  assert.throws(() => verifyPods(lock, resolved.replace('PODS:', 'PODS:\n  - expo-dev-launcher (58.1.1)'), project), /лишняя/);
+  assert.throws(() => verifyPods(lock, resolved.replace('PODS:', 'PODS:\n  - expo-dev-launcher (58.1.1)'), project), /unexpected/);
   const ctx = { project, run: fixtureRun(async () => ({ stdout: '', stderr: '' })).run, templateDir: temp(t) };
   for (const name of ['RNS_GAMMA_ENABLED', 'RNS_USE_CXXBRIDGE', 'EX_DEV_CLIENT_NETWORK_INSPECTOR', 'EXPO_USE_PRECOMPILED_MODULES']) {
-    await assert.rejects(checkProject({ ...ctx, env: { [name]: 'private-value' } }), /параметры сборки Expo/);
+    await assert.rejects(checkProject({ ...ctx, env: { [name]: 'private-value' } }), /Expo or Screens build settings/);
   }
 });

@@ -44,7 +44,7 @@ export function readNetwork(file: string) {
     } finally { closeSync(fd); }
   } catch {
     throw new SetupError('INVALID_NETWORK_POLICY',
-      'Проверьте локальный JSON-файл UTF-8 до 256 КиБ, один профиль до 32 КиБ и разрешения маршрутов.');
+      'Check route permissions and the local UTF-8 JSON file. The file limit is 256 KiB with one profile of up to 32 KiB.');
   }
 }
 

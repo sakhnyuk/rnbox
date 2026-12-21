@@ -40,7 +40,7 @@ export async function main(args: string[]): Promise<number> {
     });
   } catch {
     // A damaged installation can prevent even the command's error handler from loading.
-    const error = { code: 'PACKAGE_INVALID', hint: 'Проверьте сборку и зависимости доверенной установки RNBox.' };
+    const error = { code: 'PACKAGE_INVALID', hint: 'Check the build and dependencies of the trusted RNBox installation.' };
     if (args.includes('--json')) console.log(JSON.stringify({ ok: false, op: meta ? 'skills meta' : args[0], error }));
     else console.error(error.hint);
     return 1;

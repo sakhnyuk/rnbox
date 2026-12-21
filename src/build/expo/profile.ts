@@ -40,22 +40,22 @@ export type ExpoConfig = z.infer<ReturnType<typeof config>>;
 
 export function unsupported(platform: Platform, reason: string) {
   return nativeProblem(platform, 'PROJECT_INCOMPATIBLE', reason,
-    'Используйте Expo SDK 58 до prebuild, статический app.json и поддерживаемые модули RNBox.');
+    'Use Expo SDK 58 before prebuild with a static app.json and modules supported by RNBox.');
 }
 
 export function checkExpo(root: string, platform: Platform, env: NodeJS.ProcessEnv = process.env) {
   // Validate before starting autolinking, including on a potential cache hit.
   if (Object.keys(env).some(name => env[name] !== undefined &&
       /^(RNS_|EX_DEV_CLIENT_|EXPO_USE_|EXPO_PRECOMPILED_|EXPO_MODULES_|EXPO_AUTOLINKING_|EXPO_CUSTOM_BUILD_ROOT$|PROJECT_ROOT$|IS_REANIMATED_|IS_WORKLETS_|GH_EXAMPLE_APP_NAME$)/.test(name))) {
-    throw nativeProblem(platform, 'PROJECT_INCOMPATIBLE', 'Переопределены параметры сборки Expo или нативных модулей',
-      'Уберите переопределения Expo, Screens, Reanimated, Worklets и Gesture Handler из окружения RNBox.');
+    throw nativeProblem(platform, 'PROJECT_INCOMPATIBLE', 'Detected overrides for Expo or native module build settings',
+      'Remove Expo, Screens, Reanimated, Worklets and Gesture Handler overrides from the RNBox environment.');
   }
   root = realpathSync.native(root);
   const pkg = readManifest(join(root, 'package.json'));
-  if (pkg.main !== 'expo-router/entry') throw unsupported(platform, 'Требуется main = expo-router/entry');
+  if (pkg.main !== 'expo-router/entry') throw unsupported(platform, 'Expected main = expo-router/entry');
   if (pkg.expo !== undefined || ['android', 'ios', 'modules'].some(dir => existsSync(join(root, dir))) ||
       readdirSync(root).some(name => /^app\.config\./.test(name))) {
-    throw unsupported(platform, 'Нативные каталоги, локальные модули и переопределения Expo вне профиля');
+    throw unsupported(platform, 'Native directories, local modules and Expo overrides are outside the profile');
   }
   const app = readManifest(join(root, 'app.json'));
   // Select the tuple before parsing so nested option errors keep their exact
@@ -71,14 +71,14 @@ export function checkExpo(root: string, platform: Platform, env: NodeJS.ProcessE
     const path = fields.map(key => typeof key === 'number' ? '[' + key + ']' :
       '.' + (typeof key === 'string' && /^[a-zA-Z][\w-]{0,47}$/.test(key) ? key : '?')).join('').slice(1);
     const detail = path.startsWith('expo.plugins')
-      ? '. Ожидаются expo-router и expo-dev-client без параметров, затем допустим expo-localization с supportsRTL' : '';
-    throw unsupported(platform, 'Неподдерживаемое или неверное поле app.json — ' + path + detail);
+      ? '. Expected expo-router and expo-dev-client without options, optionally followed by expo-localization with supportsRTL' : '';
+    throw unsupported(platform, 'Unsupported or invalid app.json field — ' + path + detail);
   }
   if (!statSync(join(root, 'src/app/_layout.tsx'), { throwIfNoEntry: false })?.isFile()) {
-    throw unsupported(platform, 'Для Expo Router требуется src/app/_layout.tsx');
+    throw unsupported(platform, 'Expo Router requires src/app/_layout.tsx');
   }
   for (const file of ['metro.config.js', 'babel.config.js']) {
-    if (!statSync(join(root, file), { throwIfNoEntry: false })?.isFile()) throw unsupported(platform, 'Не найден ' + file);
+    if (!statSync(join(root, file), { throwIfNoEntry: false })?.isFile()) throw unsupported(platform, 'Missing ' + file);
   }
   for (const [name, expected] of Object.entries(expoTools)) {
     const path = join(root, 'node_modules', name, 'package.json');
@@ -101,6 +101,6 @@ export function checkExpo(root: string, platform: Platform, env: NodeJS.ProcessE
     const owner = expoMetroOwner(join(root, 'package.json'));
     const metro = createRequire(owner).resolve('metro/package.json');
     if (owner !== join(root, 'node_modules/@expo/metro/package.json') || !inside(root, metro) || readManifest(metro).version !== expoMetro) throw new Error();
-  } catch { throw versionMismatch(platform, 'metro (через @expo/metro)', expoMetro); }
+  } catch { throw versionMismatch(platform, 'metro (via @expo/metro)', expoMetro); }
   return result.data.expo;
 }

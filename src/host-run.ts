@@ -76,18 +76,18 @@ export class HostRun {
   private address(target: Target) {
     if (typeof target !== 'string') return target;
     const found = this.model.list().find(s => s.name === target);
-    if (!found) throw new Error('Сессия не найдена');
+    if (!found) throw new Error('Session not found');
     return { hostRunId: this.hello.hostRunId, sessionId: found.sessionId, generation: found.generation };
   }
 
   async execute(command: SessionCommand, io: WindowIO = {}): Promise<SessionResult> {
-    if (this.closed) throw new Error('Хост отключён');
+    if (this.closed) throw new Error('Host disconnected');
     const timeoutMs = timeout(command);
     const deadline = this.now() + timeoutMs;
     const common = { version: 1 as const, requestId: randomUUID(), timeoutMs };
     if (command.op === 'create') {
       const { name, project } = command;
-      if (this.names.has(name)) throw new Error('Имя сессии уже занято');
+      if (this.names.has(name)) throw new Error('Session name already in use');
       return this.direct({ ...common, op: command.op, name, project, hostRunId: this.hello.hostRunId,
         sessionId: randomUUID(), generation: 1 }, deadline, command.requireIsolated);
     }
@@ -172,17 +172,17 @@ export class HostRun {
         this.history.bind(requestId, resource.metro);
         void resource.metro.ready.then(runtime => {
           if (!this.waiting.has(requestId)) return;
-          if (!resource.metro.alive) throw new Error('Metro остановлен');
+          if (!resource.metro.alive) throw new Error('Metro stopped');
           hostCommandFor(this.hello.platform).parse({ request, runtime });
           resource.runtime = runtime;
           this.dispatch(requestId, deadline, runtime);
-        }).catch(() => this.cancel(requestId, 'Не удалось подготовить Metro'));
+        }).catch(() => this.cancel(requestId, 'Could not prepare Metro'));
       } else {
         this.dispatch(requestId, wireDeadline);
       }
     };
     void prepare().catch(error => this.cancel(requestId, error instanceof DiagnosticError
-      ? error.issue.reason : 'Не удалось проверить проект для хоста'));
+      ? error.issue.reason : 'Could not verify the project for the host'));
     return result.promise;
   }
 
@@ -194,7 +194,7 @@ export class HostRun {
     if (request.op === 'create') request.project = this.resources.get(request.sessionId)!.project;
     this.history.sent(request, this.resources.get(request.sessionId)?.metro);
     if (this.send(runtime ? { request, runtime } : { request }) === false) {
-      const failure = this.model.cancel(id, 'Хост отключён', 'not-sent');
+      const failure = this.model.cancel(id, 'Host disconnected', 'not-sent');
       if (failure) this.finish(failure);
     }
   }
@@ -208,7 +208,7 @@ export class HostRun {
     const reply = this.model.receive(input, error => this.finish(error));
     if (reply && !reply.ok) {
       // The host may include arbitrary exception text or input in its failure message.
-      reply.error.reason = reply.error.outcome === 'unknown' ? 'Исход команды неизвестен' : 'Хост отклонил команду';
+      reply.error.reason = reply.error.outcome === 'unknown' ? 'Command outcome unknown' : 'Host rejected the command';
       if (reply.error.diagnostics) {
         const { matches, revision, pendingRequests, pendingHandlers, conditionObserved } = reply.error.diagnostics;
         reply.error.diagnostics = { stage: 'response', matches, revision, pendingRequests, pendingHandlers, conditionObserved };
@@ -263,7 +263,7 @@ export class HostRun {
   async close() {
     this.closed = true;
     this.window.close();
-    for (const id of this.waiting.keys()) this.cancel(id, 'Хост отключён');
+    for (const id of this.waiting.keys()) this.cancel(id, 'Host disconnected');
     for (const id of this.resources.keys()) this.release(id);
     await Promise.all(this.releasing);
   }

@@ -98,16 +98,16 @@ function podsFor(files: Files, target: string): IOSInput['pods'] {
 }
 
 export function ios(files: Files, checks: Check[], component?: string): IOSInput | undefined {
-  const app = checked(checks, 'target', 'Не подтверждён один app target с Debug и Release.',
-    'Сверьте workspace, project.pbxproj, Sources, конфигурации и AppDelegate.', () => xcode(files));
+  const app = checked(checks, 'target', 'Could not verify a single app target with Debug and Release.',
+    'Check the workspace, project.pbxproj, Sources, configurations and AppDelegate.', () => xcode(files));
   if (!app) return;
-  const scheme = checked(checks, 'scheme', 'Не подтверждена общая схема запуска.',
-    'Проверьте LaunchAction и BlueprintIdentifier приложения.', () => schemeFor(files, app));
-  const pods = checked(checks, 'pods', 'Не подтверждены React, Hermes и Fabric в Pods.',
-    'Сверьте target Podfile и версии Podfile.lock.', () => podsFor(files, app.target));
+  const scheme = checked(checks, 'scheme', 'Could not verify a shared launch scheme.',
+    'Check the app LaunchAction and BlueprintIdentifier.', () => schemeFor(files, app));
+  const pods = checked(checks, 'pods', 'Could not verify React, Hermes and Fabric in Pods.',
+    'Check the Podfile target and Podfile.lock versions.', () => podsFor(files, app.target));
   if (!component) return;
-  const scene = checked(checks, 'scene', 'Не подтверждён запуск React Native в одной сцене.',
-    'Проверьте Info.plist, окно и фабрику SceneDelegate.', () => {
+  const scene = checked(checks, 'scene', 'Could not verify React Native startup in a single scene.',
+    'Check Info.plist, the window and the SceneDelegate factory.', () => {
       const info = plist(files.read(app.plist));
       const manifest = info.UIApplicationSceneManifest;
       const roles = manifest.UISceneConfigurations;

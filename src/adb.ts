@@ -20,11 +20,11 @@ export class AdbError extends Error {
 
 function serverPort(env: NodeJS.ProcessEnv, port?: number) {
   if (port === undefined && (env.ADB_SERVER_SOCKET || env.ANDROID_ADB_SERVER_ADDRESS)) {
-    throw new AdbError('config', 'Поддерживается только локальный сервер adb без переадресации');
+    throw new AdbError('config', 'Only a local adb server without forwarding is supported');
   }
   const value = String(port ?? env.ANDROID_ADB_SERVER_PORT ?? 5037);
   if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
-    throw new AdbError('config', 'Некорректный порт adb, укажите число от 1 до 65535');
+    throw new AdbError('config', 'Invalid adb port. Specify a number from 1 to 65535');
   }
   return Number(value);
 }
@@ -35,8 +35,8 @@ async function query(options: AdbOptions, port?: number, serial?: string) {
   const { signal, env = process.env } = options;
   signal?.throwIfAborted();
   const socket = createConnection({ host: '127.0.0.1', port: serverPort(env, port), signal });
-  const timer = setTimeout(() => socket.destroy(new AdbError('server', 'Таймаут ответа adb')), 3000);
-  const invalid = new AdbError('protocol', 'Неверный ответ adb');
+  const timer = setTimeout(() => socket.destroy(new AdbError('server', 'Timed out waiting for adb')), 3000);
+  const invalid = new AdbError('protocol', 'Invalid adb response');
   const send = (command: string) => socket.write(command.length.toString(16).padStart(4, '0') + command);
   try {
     let data = Buffer.alloc(0);
@@ -47,7 +47,7 @@ async function query(options: AdbOptions, port?: number, serial?: string) {
       data = Buffer.concat([data, chunk]);
       if (data.length < 4) continue;
       if (data.toString('utf8', 0, 4) !== 'OKAY') {
-        if (serial) throw new AdbError('transport', 'Не удалось проверить ABI эмулятора');
+        if (serial) throw new AdbError('transport', 'Could not verify the emulator ABI');
         throw invalid;
       }
       if (serial) {
@@ -74,7 +74,7 @@ async function query(options: AdbOptions, port?: number, serial?: string) {
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof AdbError) throw error;
-    throw new AdbError('server', 'Не удалось подключиться к локальному серверу adb');
+    throw new AdbError('server', 'Could not connect to the local adb server');
   } finally {
     clearTimeout(timer);
     socket.destroy();
@@ -82,7 +82,7 @@ async function query(options: AdbOptions, port?: number, serial?: string) {
 }
 
 export async function emulatorAbi(serial: string, options: AdbOptions) {
-  if (!emulatorSerial.test(serial)) throw new AdbError('config', 'Ожидался идентификатор эмулятора');
+  if (!emulatorSerial.test(serial)) throw new AdbError('config', 'Expected an emulator serial number');
   return query(options, undefined, serial);
 }
 
@@ -94,7 +94,7 @@ export async function listDevices(port?: number, options: AdbOptions = {}): Prom
     if (!line) continue;
     const [serial, state, extra] = line.split('\t');
     if (!serial || !state || extra !== undefined || seen.has(serial) || /[\x00-\x1f\x7f]/.test(line.replace('\t', ''))) {
-      throw new AdbError('protocol', 'Неверный список устройств adb');
+      throw new AdbError('protocol', 'Invalid adb device list');
     }
     seen.add(serial);
     devices.push({ serial, state });
@@ -105,7 +105,7 @@ export async function listDevices(port?: number, options: AdbOptions = {}): Prom
 export function selectDevice(devices: Device[], serial?: string): string {
   const candidates = devices.filter(d => serial !== undefined ? d.serial === serial : d.state === 'device');
   const [candidate] = candidates;
-  if (!candidate || candidate.state !== 'device') throw new Error('Устройство Android недоступно');
-  if (candidates.length > 1) throw new Error('Укажите --device <serial>');
+  if (!candidate || candidate.state !== 'device') throw new Error('Android device unavailable');
+  if (candidates.length > 1) throw new Error('Specify --device <serial>');
   return candidate.serial;
 }

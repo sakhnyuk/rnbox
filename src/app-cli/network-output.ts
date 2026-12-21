@@ -63,15 +63,15 @@ function details({ correlation, transport, ...base }: NetworkDetails['sections']
 
 export function formatNetwork(action: string, result: Result, json: boolean) {
   if (json) return escapeControls(JSON.stringify({ ok: true, op: 'network ' + action, result }));
-  if ('stopped' in result) return 'Запись остановлена.';
-  if ('cleared' in result) return 'Детали удалены.';
+  if ('stopped' in result) return 'Recording stopped.';
+  if ('cleared' in result) return 'Details cleared.';
   if ('id' in result) return 'id=' + escapeControls(result.id) + '\ncursor=' + escapeControls(result.cursor);
   const lines = [table('rows' in result ? result.rows : 'row' in result ? [result.row] : [result])];
   if ('sections' in result) lines.push(...details(result.sections));
-  if ('rows' in result && !result.rows.length) lines.push('В выборке нет совпадений.');
+  if ('rows' in result && !result.rows.length) lines.push('No matching requests.');
   if ('lost' in result) {
     const { lost, evicted, dropped } = result;
-    lines.push((lost || dropped || evicted ? 'Неполные данные. ' : '') +
+    lines.push((lost || dropped || evicted ? 'Incomplete data. ' : '') +
       'lost=' + lost + ' evicted=' + evicted + ' dropped=' + dropped);
   }
   if ('hasMore' in result) lines.push('hasMore=' + result.hasMore);

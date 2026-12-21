@@ -53,10 +53,10 @@ test('Expo rejects unknown mods, dynamic configuration, prebuild and unsupported
     !e.message.includes('private'));
   json('app.json', { expo: app });
   json('app.config.ts', 'not executed');
-  assert.throws(check, /переопределения/);
+  assert.throws(check, /overrides/);
   rmSync(join(root, 'app.config.ts'));
   mkdirSync(join(root, 'ios'));
-  assert.throws(check, /Нативные каталоги/);
+  assert.throws(check, /Native directories/);
   rmSync(join(root, 'ios'), { recursive: true });
   json('node_modules/react-native-worklets/package.json', { name: 'react-native-worklets', version: '0.14.2' });
   assert.throws(check, e => e instanceof DiagnosticError && e.issue.code === 'VERSION_MISMATCH');
@@ -78,7 +78,7 @@ test('Expo rejects native overrides, missing configs and mislabeled tools', t =>
   const { root, json } = fixture(t);
   for (const key of ['EXPO_USE_PRECOMPILED_MODULES', 'EX_DEV_CLIENT_NETWORK_INSPECTOR', 'RNS_GAMMA_ENABLED',
     'EXPO_AUTOLINKING_SEARCH_PATHS', 'IS_WORKLETS_PROFILING', 'GH_EXAMPLE_APP_NAME']) {
-    assert.throws(() => checkExpo(root, 'android', { [key]: '1' }), /Переопределены/);
+    assert.throws(() => checkExpo(root, 'android', { [key]: '1' }), /Detected overrides/);
   }
   for (const file of ['metro.config.js', 'babel.config.js']) {
     rmSync(join(root, file));

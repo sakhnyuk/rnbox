@@ -14,7 +14,7 @@ static NSDictionary *jsonValue(RBStorage *store, NSString *key) {
 
 void checkStorage(void) {
   RBStorage *store = [RBStorage new];
-  NSString *large = [@"Текст" stringByPaddingToLength:12000 withString:@"x" startingAtIndex:0];
+  NSString *large = [@"Café" stringByPaddingToLength:12000 withString:@"x" startingAtIndex:0];
   NSArray *pairs = @[@[@"a", @"old"], @[@"b", large], @[@"a", @""]];
   assert([store multiSet:pairs][0] == NSNull.null);
   NSArray *expected = @[@[@"a", @""], @[@"none", NSNull.null], @[@"b", large], @[@"a", @""]];

@@ -14,12 +14,12 @@ export class SetupError extends Error {
 }
 
 export function check(ok: unknown, file?: string): asserts ok {
-  if (!ok) throw new SetupError('SETUP_CONFLICT', 'Сверьте путь, права и изменения блока RNBox. Сохраните сторонние правки.', file);
+  if (!ok) throw new SetupError('SETUP_CONFLICT', 'Check the path, permissions and changes to the RNBox block. Preserve unrelated edits.', file);
 }
 
 export function overlap(): never {
   throw new SetupError('ALREADY_INSTALLED',
-    'В этой копии общая точка входа уже занята. Для смены платформы или профиля удалите прежнюю установку либо используйте отдельную копию.');
+    'The shared entry point is already in use in this copy. To change platforms or profiles, remove the previous installation or use a separate copy.');
 }
 
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -180,15 +180,15 @@ export function checkTraceSites(root: string, adapter: AdapterInput) {
   const press = correlation.routes > 0 && !correlation.missing.length;
   if (!press && !transport.routes) return;
   if (traceSites(root, adapter.native.platform, press, transport.routes > 0).some(site => site.state !== 'confirmed'))
-    throw new SetupError('UNSUPPORTED_TRACE_INPUT', 'Сверьте версии и исходные файлы React Native и Metro в embedded doctor.');
+    throw new SetupError('UNSUPPORTED_TRACE_INPUT', 'Check React Native and Metro versions and source files with embedded doctor.');
 }
 
 export async function prepare(root: string, plan: InstallPlan, port: number, device?: string,
   actual?: z.infer<typeof setupConfig>, standalone?: string) {
   const { adapter, request } = plan;
-  if (!adapter) throw new SetupError('BLOCKED', 'Устраните ограничения из embedded doctor и повторите plan.');
+  if (!adapter) throw new SetupError('BLOCKED', 'Resolve the issues reported by embedded doctor and rerun plan.');
   if (adapter.native.platform === 'ios' && adapter.native.pods !== 'installed')
-    throw new SetupError('PODS_REQUIRED', 'Выполните pod install --deployment в ios и заново получите план.');
+    throw new SetupError('PODS_REQUIRED', 'Run pod install --deployment in ios and generate a new plan.');
   const { platform } = request;
   check(isDeepStrictEqual(adapter.policy.networkInspector, request.networkInspector));
   // Fixed all-zero credentials can also be valid literal segments in a profile.

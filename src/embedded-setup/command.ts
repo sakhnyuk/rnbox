@@ -58,7 +58,7 @@ export async function setupCommand(args: string[], observations: Observations = 
   let options;
   try { options = parse(args); } catch { /* Do not echo arbitrary arguments. */ }
   if (!options) return print({ code: 'INVALID_SETUP_REQUEST',
-    hint: 'doctor | plan --platform android|ios --operations inspect,network [--network-policy file] [--port n] [--test-data] [--device id] | apply с параметрами plan и --port n --plan digest | verify|remove --target uuid. Общие параметры [--project path] [--json]' }, 2);
+    hint: 'doctor | plan --platform android|ios --operations inspect,network [--network-policy file] [--port n] [--test-data] [--device id] | apply with the plan options and --port n --plan digest | verify|remove --target uuid. Common options [--project path] [--json]' }, 2);
   try {
     const project = realpathSync(await resolveProject(options.project));
     if (options.command === 'doctor') {
@@ -95,7 +95,7 @@ export async function setupCommand(args: string[], observations: Observations = 
     if (error instanceof AppError) return print({ code: error.code, hint: error.hint, outcome: error.outcome }, 1);
     if (error instanceof SetupError) return print({ code: error.code, hint: error.hint, file: error.file }, 1);
     if (['apply', 'remove', 'verify'].includes(options.command))
-      return print({ code: 'SETUP_FAILED', hint: 'Сверьте входы, права и журнал. При прерывании повторите ту же команду.' }, 1);
-    return print({ code: 'SETUP_ANALYSIS_FAILED', hint: 'Проверьте доступность каталога проекта и входы адаптеров.' }, 1);
+      return print({ code: 'SETUP_FAILED', hint: 'Check inputs, permissions and the journal. If interrupted, repeat the same command.' }, 1);
+    return print({ code: 'SETUP_ANALYSIS_FAILED', hint: 'Check access to the project directory and verify adapter inputs.' }, 1);
   }
 }

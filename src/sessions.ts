@@ -86,7 +86,7 @@ export class SessionModel {
       const resources = unmetResources(this.resources, required);
       if (resources) {
         const details = Object.entries(resources).map(([name, state]) => `${name} (${state})`).join(', ');
-        const reply = failure(req, 'UNSUPPORTED', 'Изоляция недоступна для ' + details);
+        const reply = failure(req, 'UNSUPPORTED', 'Isolation unavailable for ' + details);
         const error = { ...reply.error, resources };
         return { ...reply, error };
       }

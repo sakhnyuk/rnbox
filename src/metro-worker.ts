@@ -28,16 +28,16 @@ try {
   const load = createRequire(owner(join(cwd, 'package.json')));
   const metro = load('metro');
   const loaded = await metro.loadConfig({ cwd, port: 0, maxWorkers: 1, verbose: false });
-  if (loaded.projectRoot !== cwd) throw new Error('Metro projectRoot должен совпадать с каталогом приложения');
+  if (loaded.projectRoot !== cwd) throw new Error('Metro projectRoot must match the app directory');
   if (expo) {
     // Keep the host protocol and RN's HMR URL identical. Expo resolves its virtual entry
     // to the application's main, router root and Hermes transform for both requests.
     const rewrite = loaded.server?.rewriteRequestUrl;
-    if (typeof rewrite !== 'function') throw new Error('Expo Metro не настроен');
+    if (typeof rewrite !== 'function') throw new Error('Expo Metro is not configured');
     const resolve = loaded.resolver.resolveRequest;
     loaded.resolver.resolveRequest = (context: any, name: string, platform: string) => {
       if (/^expo-dev-(client|launcher|menu|menu-interface)(\/|$)/.test(name)) {
-        throw new Error('RNBox использует свой launcher. API Expo Dev Client и меню недоступны.');
+        throw new Error('RNBox uses its own launcher. The Expo Dev Client API and menu are unavailable.');
       }
       return (resolve ?? context.resolveRequest)(context, name, platform);
     };

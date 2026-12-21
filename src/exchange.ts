@@ -21,7 +21,7 @@ export function exchange(path: string, command: Command, signal?: AbortSignal,
       if (!leaseId) socket.destroy(new DOMException('Command cancelled', 'AbortError'));
     };
     signal?.addEventListener('abort', cancel, { once: true });
-    const timer = setTimeout(() => socket.destroy(new Error('Сервер не ответил, исход неизвестен')), budget + 10_000);
+    const timer = setTimeout(() => socket.destroy(new Error('No server response. Outcome unknown')), budget + 10_000);
     socket.once('connect', () => socket.write(JSON.stringify(command) + '\n'));
     socket.once('error', reject);
     socket.once('close', () => {
@@ -29,9 +29,9 @@ export function exchange(path: string, command: Command, signal?: AbortSignal,
       clearTimeout(deadline);
       controller.abort();
       signal?.removeEventListener('abort', cancel);
-      reject(new Error('Соединение с сервером закрыто без ответа'));
+      reject(new Error('Server connection closed without a response'));
     });
-    const invalid = () => socket.destroy(new Error('Некорректный ответ локального сервера'));
+    const invalid = () => socket.destroy(new Error('Invalid local server response'));
     let bytes = 0;
     let data = '';
     socket.setEncoding('utf8');

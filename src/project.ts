@@ -11,7 +11,7 @@ export const profile = {
 
 export function readManifest(path: string) {
   const data = JSON.parse(readFileSync(path, 'utf8'));
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Неверный манифест ' + path);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid manifest ' + path);
   return data;
 }
 
@@ -30,12 +30,12 @@ export function installedVersion(manifest: string, name: string): string {
   const owner = name === 'metro' ? metroOwner(manifest) : manifest;
   const parent = readManifest(owner);
   const range = parent.dependencies?.[name] ?? parent.devDependencies?.[name];
-  if (!range) throw new Error(name + ' отсутствует в зависимостях ' + owner);
+  if (!range) throw new Error(name + ' is missing from the dependencies of ' + owner);
   const path = createRequire(owner).resolve(name + '/package.json');
   const pkg = readManifest(path);
-  if (pkg.name !== name || typeof pkg.version !== 'string') throw new Error('Неверный пакет ' + path);
+  if (pkg.name !== name || typeof pkg.version !== 'string') throw new Error('Invalid package ' + path);
   if (typeof range !== 'string' || !satisfies(pkg.version, range)) {
-    throw new Error(`Версия ${pkg.version} не соответствует package.json (${range})`);
+    throw new Error(`Version ${pkg.version} does not match package.json (${range})`);
   }
   return pkg.version;
 }
@@ -53,23 +53,23 @@ export function relayProject(path: string, platform: Platform = 'android') {
   const project = readManifest(manifest);
   for (const [name, expected] of Object.entries(relayProfile)) {
     const actual = installedVersion(manifest, name);
-    if (actual !== expected) throw new Error(`${name}: ожидалась версия ${expected}, найдена ${actual}`);
+    if (actual !== expected) throw new Error(`Expected ${name} version ${expected}, found ${actual}`);
   }
   for (const name of Object.keys(project.dependencies ?? {})) {
     if (Object.hasOwn(relayProfile, name)) continue;
     // Search Node's ancestor paths too, including packages that hide package.json via exports.
     const dir = createRequire(manifest).resolve.paths(name)?.map(base => join(base, name))
       .find(path => statSync(path, { throwIfNoEntry: false })?.isDirectory());
-    if (!dir) throw new Error('Не найдена зависимость ' + name);
+    if (!dir) throw new Error('Missing dependency ' + name);
     if (statSync(join(dir, platform), { throwIfNoEntry: false })?.isDirectory() ||
         (platform === 'ios' && readdirSync(dir).some(file => /\.podspec(\.json)?$/.test(file)))) {
-      throw new Error(`Нативный модуль вне профиля ${platform}: ${name}`);
+      throw new Error(`Native module outside the profile for ${platform}: ${name}`);
     }
   }
   for (const file of ['index.js', 'babel.config.js', 'metro.config.js']) {
-    if (!statSync(join(root, file), { throwIfNoEntry: false })?.isFile()) throw new Error('Не найден ' + join(root, file));
+    if (!statSync(join(root, file), { throwIfNoEntry: false })?.isFile()) throw new Error('Missing ' + join(root, file));
   }
   const componentName: unknown = readManifest(join(root, 'app.json')).name;
-  if (typeof componentName !== 'string' || !componentName.trim()) throw new Error('Не задано app.json.name');
+  if (typeof componentName !== 'string' || !componentName.trim()) throw new Error('Missing app.json.name');
   return { root, componentName, platform };
 }

@@ -38,15 +38,15 @@ function installed(path: string) {
 export function sdk(root: string) {
   if (!installed(join(root, 'platforms/android-37.0/android.jar')) ||
       !installed(join(root, 'build-tools/37.0.0/aapt2'))) {
-    throw failure('environment', 'SDK_MISSING', 'Отсутствует Android SDK Platform 37 или Build Tools 37.0.0',
-      'Проверьте ANDROID_HOME и установите Platform 37 и Build Tools 37.0.0 через SDK Manager');
+    throw failure('environment', 'SDK_MISSING', 'Missing Android SDK Platform 37 or Build Tools 37.0.0',
+      'Check ANDROID_HOME and install Platform 37 and Build Tools 37.0.0 through SDK Manager');
   }
   return 'Android SDK 37, Build Tools 37.0.0';
 }
 
 export function nativeTools(root: string) {
   if (!installed(join(root, 'ndk', ndk, 'ndk-build'))) {
-    throw failure('environment', 'NDK_MISSING', 'Не найден Android NDK ' + ndk, 'Установите NDK ' + ndk + ' через SDK Manager');
+    throw failure('environment', 'NDK_MISSING', 'Missing Android NDK ' + ndk, 'Install NDK ' + ndk + ' through SDK Manager');
   }
   return ndk;
 }
@@ -57,10 +57,10 @@ export async function java(ctx: ProbeContext) {
   try { version = (await ctx.run(join(JAVA_HOME, 'bin/java'), ['--version'], probe)).stdout.trim(); }
   catch {
     ctx.signal?.throwIfAborted();
-    throw failure('environment', 'JDK_MISSING', 'Не удалось запустить Java', 'Укажите путь к JDK 21 в JAVA_HOME');
+    throw failure('environment', 'JDK_MISSING', 'Could not start Java', 'Set JAVA_HOME to the path of JDK 21');
   }
   if (!/^(openjdk|java) 21\b/.test(version)) {
-    throw failure('environment', 'JDK_VERSION', 'Версия Java несовместима с профилем Android', 'Укажите JDK 21 в JAVA_HOME');
+    throw failure('environment', 'JDK_VERSION', 'Java version incompatible with the Android profile', 'Set JAVA_HOME to JDK 21');
   }
   return version; // Used only in the build fingerprint. Do not print tool output.
 }
@@ -71,21 +71,21 @@ async function adb(ctx: ProbeContext) {
     const version = /^(?:Android Debug Bridge version|adb) (\d+\.\d+\.\d+)\b/.exec(stdout);
     if (version) return 'adb ' + version[1];
   } catch { ctx.signal?.throwIfAborted(); }
-  throw failure('environment', 'ADB_MISSING', 'Не удалось проверить клиент adb', 'Установите SDK Platform Tools и добавьте adb в PATH');
+  throw failure('environment', 'ADB_MISSING', 'Could not verify the adb client', 'Install SDK Platform Tools and add adb to PATH');
 }
 
 async function avds(ctx: ProbeContext) {
   const emulator = join(environment(ctx).ANDROID_HOME, 'emulator/emulator');
-  if (!installed(emulator)) throw failure('environment', 'EMULATOR_MISSING', 'Не найден Android Emulator',
-    'Установите Android Emulator в SDK Manager и проверьте ANDROID_HOME');
+  if (!installed(emulator)) throw failure('environment', 'EMULATOR_MISSING', 'Android Emulator not found',
+    'Install Android Emulator in SDK Manager and check ANDROID_HOME');
   let stdout: string;
   try { ({ stdout } = await ctx.run(emulator, ['-list-avds'], probe)); }
   catch {
     ctx.signal?.throwIfAborted();
-    throw failure('environment', 'AVD_LIST_FAILED', 'Не удалось получить список AVD', 'Проверьте emulator -list-avds и ANDROID_AVD_HOME', true);
+    throw failure('environment', 'AVD_LIST_FAILED', 'Could not list AVDs', 'Check emulator -list-avds and ANDROID_AVD_HOME', true);
   }
-  if (!stdout.trim()) throw failure('device', 'NO_AVD', 'Нет настроенных AVD', 'Создайте Android Virtual Device с образом arm64-v8a');
-  return 'AVD настроен';
+  if (!stdout.trim()) throw failure('device', 'NO_AVD', 'No AVDs configured', 'Create an Android Virtual Device with an arm64-v8a image');
+  return 'AVD configured';
 }
 
 async function devices(ctx: ProbeContext) {
@@ -93,16 +93,16 @@ async function devices(ctx: ProbeContext) {
   catch (error) {
     ctx.signal?.throwIfAborted();
     if (error instanceof AdbError && error.kind === 'protocol') {
-      throw failure('device', 'ADB_PROTOCOL', 'Неверный ответ сервера adb', 'Проверьте порт и версию локального сервера adb', true);
+      throw failure('device', 'ADB_PROTOCOL', 'Invalid adb server response', 'Check the local adb server port and version', true);
     }
-    throw failure('device', 'ADB_UNAVAILABLE', 'Локальный сервер adb недоступен',
-      'Проверьте локальный порт adb и запустите сервер вручную без переадресации', true);
+    throw failure('device', 'ADB_UNAVAILABLE', 'Local adb server unavailable',
+      'Check the local adb port and start the server manually without forwarding', true);
   }
 }
 
 function validateSerial(requested?: string) {
   if (requested !== undefined && !emulatorSerial.test(requested)) {
-    throw failure('device', 'DEVICE_INVALID', 'Неверный идентификатор Android Emulator', 'Укажите --device emulator-<порт>', false);
+    throw failure('device', 'DEVICE_INVALID', 'Invalid Android Emulator ID', 'Specify --device emulator-<port>', false);
   }
 }
 
@@ -113,16 +113,16 @@ function choose(list: Device[], requested?: string) {
     throw new DiagnosticError({ ...issueFor('android', 'device', code, reason, hint, retryable), candidates: ids });
   };
   if (requested === undefined && candidates.length > 1) {
-    return reject('DEVICE_AMBIGUOUS', 'Доступно несколько эмуляторов', 'Укажите --device <serial> из списка доступных', false);
+    return reject('DEVICE_AMBIGUOUS', 'Multiple emulators available', 'Specify --device <serial> from the list of available devices', false);
   }
   const target = requested !== undefined ? list.find(d => d.serial === requested) : candidates[0] ?? list[0];
-  if (!target) return reject('DEVICE_NOT_FOUND', 'Выбранный эмулятор отсутствует в adb', 'Проверьте --device и состояние эмулятора', false);
+  if (!target) return reject('DEVICE_NOT_FOUND', 'The selected emulator is missing from adb', 'Check --device and the emulator state', false);
   if (target.state === 'device') return target.serial;
-  if (target.state === 'offline') return reject('DEVICE_OFFLINE', 'Эмулятор в состоянии offline', 'Дождитесь подключения эмулятора к adb');
+  if (target.state === 'offline') return reject('DEVICE_OFFLINE', 'Emulator offline', 'Wait for the emulator to connect to adb');
   if (target.state === 'unauthorized') {
-    return reject('DEVICE_UNAUTHORIZED', 'Нет разрешения на отладку через adb', 'Подтвердите разрешение на отладку на эмуляторе');
+    return reject('DEVICE_UNAUTHORIZED', 'No adb debugging permission', 'Allow debugging on the emulator');
   }
-  return reject('DEVICE_UNAVAILABLE', 'Эмулятор недоступен', 'Проверьте состояние эмулятора и adb');
+  return reject('DEVICE_UNAVAILABLE', 'Emulator unavailable', 'Check the emulator state and adb');
 }
 
 // Connection loss does not justify selecting a replacement or opening a shell.
@@ -138,7 +138,7 @@ export async function device(ctx: ProbeContext, requested?: string) {
   const list = await devices(ctx);
   if (!list.length && requested === undefined) {
     await avds(ctx);
-    throw failure('device', 'DEVICE_STOPPED', 'Нет подключённых эмуляторов', 'Запустите AVD arm64-v8a и дождитесь подключения к adb', false);
+    throw failure('device', 'DEVICE_STOPPED', 'No emulators connected', 'Start an arm64-v8a AVD and wait for it to connect to adb', false);
   }
   const serial = choose(list, requested);
   let actual: string;
@@ -147,9 +147,9 @@ export async function device(ctx: ProbeContext, requested?: string) {
     ctx.signal?.throwIfAborted();
     // A target can disappear between enumeration and transport selection.
     choose(await devices(ctx), serial);
-    throw failure('device', 'DEVICE_UNAVAILABLE', 'Не удалось проверить ABI эмулятора', 'Дождитесь полной загрузки Android', true);
+    throw failure('device', 'DEVICE_UNAVAILABLE', 'Could not verify the emulator ABI', 'Wait for Android to finish booting', true);
   }
-  if (actual !== abi) throw failure('device', 'DEVICE_ABI', 'Несовместимая ABI эмулятора', 'Выберите эмулятор arm64-v8a');
+  if (actual !== abi) throw failure('device', 'DEVICE_ABI', 'Incompatible emulator ABI', 'Select an arm64-v8a emulator');
   return serial;
 }
 

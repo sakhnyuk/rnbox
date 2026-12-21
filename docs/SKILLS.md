@@ -64,4 +64,4 @@ rnbox skills meta plan --json
 rnbox skills meta apply --plan "$digest" --json
 ```
 
-Review action, owner and path before applying. Leave unchanged files alone. Preserve conflicting files and journals. Migration keeps the port, keys and permissions. For rollback use a fresh legacy plan as described in the [installation topic](../skills/install.md). The legacy template is byte-sensitive because old installations identify it by digest.
+Review action, owner and path before applying. Leave unchanged files alone. Preserve conflicting files and journals. Migration keeps the port, keys and permissions. For rollback use a fresh legacy plan as described in the [installation topic](../skills/install.md). Old installations identify the legacy guide by digest. When migrating an original v1 guide, RNBox verifies its exact template and profile and keeps a private copy for rollback until removal. Other installations use the English v1 template.

@@ -102,7 +102,7 @@ function metro(files: Files, manifest: string) {
 
 export function javascript(files: Files, checks: Check[]): JSInput | undefined {
   const manifest = join(files.root, 'package.json');
-  const pkg = checked(checks, 'project', 'Не подтверждён bare-проект.', 'Проверьте package.json и точку входа.', () => {
+  const pkg = checked(checks, 'project', 'Could not verify a bare project.', 'Check package.json and the entry point.', () => {
     const pkg = JSON.parse(files.read('package.json'));
     requireMatch(pkg?.dependencies && typeof pkg.dependencies === 'object' && !Array.isArray(pkg.dependencies));
     requireMatch((pkg.main === undefined || pkg.main === 'index.js') && !pkg.dependencies?.expo && !pkg.babel && !pkg.metro);
@@ -113,15 +113,15 @@ export function javascript(files: Files, checks: Check[]): JSInput | undefined {
   const versions = { 'react-native': rn, react: profile.react, metro: profile.metro,
     '@react-native/metro-config': rn, '@react-native/babel-preset': rn };
   for (const [name, version] of Object.entries(versions)) {
-    checked(checks, name, 'Не подтверждена версия ' + name + ' ' + version + '.',
-      'Сверьте манифест и установленные зависимости.', () => {
+    checked(checks, name, 'Could not verify the version of ' + name + ' ' + version + '.',
+      'Compare the manifest with the installed dependencies.', () => {
         const actual = installedVersion(manifest, name);
         requireMatch(actual === version);
         return actual;
       });
   }
-  checked(checks, 'dependencies', 'Не подтверждена установка остальных зависимостей приложения.',
-    'Сверьте node_modules и dependencies в package.json.', () => {
+  checked(checks, 'dependencies', 'Could not verify installation of the remaining app dependencies.',
+    'Compare node_modules with dependencies in package.json.', () => {
       // Native packages may hide package.json through exports. They do not
       // need to exist in the Managed host catalog for an Embedded build.
       for (const [name, range] of Object.entries(pkg.dependencies)) {
@@ -131,11 +131,11 @@ export function javascript(files: Files, checks: Check[]): JSInput | undefined {
         requireMatch(dep.name === name && typeof dep.version === 'string' && satisfies(dep.version, range));
       }
     });
-  const component = checked(checks, 'entry', 'Не подтверждена регистрация компонента.',
-    'Сверьте index.js и app.json.', () => entry(files));
-  const transformer = checked(checks, 'transformer', 'Не подтверждён штатный transformer Metro.',
-    'Проверьте metro.config.js и зависимости @react-native/metro-config.', () => metro(files, manifest));
-  checked(checks, 'babel', 'Не подтверждён стандартный preset Babel.', 'Проверьте babel.config.js.', () => {
+  const component = checked(checks, 'entry', 'Could not verify component registration.',
+    'Check index.js and app.json.', () => entry(files));
+  const transformer = checked(checks, 'transformer', 'Could not verify the standard Metro transformer.',
+    'Check metro.config.js and @react-native/metro-config dependencies.', () => metro(files, manifest));
+  checked(checks, 'babel', 'Could not verify the standard Babel preset.', 'Check babel.config.js.', () => {
     const source = files.read('babel.config.js');
     requireMatch(/^module \. exports = \{ presets : \[ "module:@react-native\/babel-preset"(?: ,)? \](?: ,)? \}(?: ;)?$/.test(syntax(source)));
   });

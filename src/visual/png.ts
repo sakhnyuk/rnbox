@@ -6,7 +6,7 @@ const signature = Buffer.from('89504e470d0a1a0a', 'hex');
 type Pixels = { width: number; height: number; rgba: Buffer };
 
 function check(valid: boolean): asserts valid {
-  if (!valid) throw new VisualError('INVALID_PNG', 'Повреждённый, слишком большой или неподдерживаемый PNG');
+  if (!valid) throw new VisualError('INVALID_PNG', 'Corrupt, oversized or unsupported PNG');
 }
 
 function inflate(data: Buffer, maxOutputLength: number) {
@@ -18,7 +18,7 @@ function inflate(data: Buffer, maxOutputLength: number) {
     check(result.engine.bytesWritten === data.length);
     return result.buffer;
   } catch {
-    throw new VisualError('INVALID_PNG', 'Повреждённый или избыточный поток PNG');
+    throw new VisualError('INVALID_PNG', 'Corrupt or excessive PNG data');
   }
 }
 
@@ -158,7 +158,7 @@ export function decodePng(png: Buffer) {
         check(false);
     }
   }
-  throw new VisualError('INVALID_PNG', 'Нет завершающего блока PNG');
+  throw new VisualError('INVALID_PNG', 'Missing PNG end chunk');
 }
 
 function chunk(type: string, data: Buffer) {

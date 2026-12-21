@@ -38,15 +38,15 @@ export function issueFor(platform: Platform, stage: EnvironmentIssue['stage'], c
 
 type Stage = EnvironmentIssue['stage'];
 const fallback: Record<Stage, [EnvironmentCode, string, string]> = {
-  environment: ['TOOL_FAILED', 'Не удалось проверить окружение', 'Проверьте инструменты через doctor.'],
-  device: ['DEVICE_UNAVAILABLE', 'Не удалось подтвердить устройство', 'Проверьте устройство через doctor --device.'],
-  project: ['PROJECT_INVALID', 'Не удалось проверить проект', 'Проверьте путь, профиль зависимостей и autolinking.'],
-  fingerprint: ['FINGERPRINT_FAILED', 'Не удалось проверить нативные входы', 'Проверьте шаблон, файлы и версии инструментов.'],
-  build: ['BUILD_FAILED', 'Сборка хоста не завершена', 'Проверьте doctor и нативные зависимости.'],
-  install: ['INSTALL_FAILED', 'Установка хоста не подтверждена', 'Проверьте доступность устройства и свободное место.'],
-  launch: ['LAUNCH_FAILED', 'Запуск приложения не подтверждён', 'Проверьте устройство и установленный хост.'],
-  handshake: ['HANDSHAKE_FAILED', 'Хост не подтвердил платформу и ключ', 'Проверьте подключение хоста и версию сборки.'],
-  connection: ['DAEMON_FAILED', 'Локальный сервер недоступен', 'Проверьте session list и используемый RNBOX_HOME.'],
+  environment: ['TOOL_FAILED', 'Could not verify the environment', 'Run doctor to check the tools.'],
+  device: ['DEVICE_UNAVAILABLE', 'Could not verify the device', 'Run doctor --device to check the device.'],
+  project: ['PROJECT_INVALID', 'Could not verify the project', 'Check the path, dependency profile and autolinking.'],
+  fingerprint: ['FINGERPRINT_FAILED', 'Could not verify native inputs', 'Check the template, files and tool versions.'],
+  build: ['BUILD_FAILED', 'Host build incomplete', 'Check doctor output and native dependencies.'],
+  install: ['INSTALL_FAILED', 'Could not confirm host installation', 'Check device availability and free space.'],
+  launch: ['LAUNCH_FAILED', 'Could not confirm app launch', 'Check the device and installed host.'],
+  handshake: ['HANDSHAKE_FAILED', 'The host did not confirm the platform and key', 'Check the host connection and build version.'],
+  connection: ['DAEMON_FAILED', 'Local server unavailable', 'Check session list and the active RNBOX_HOME.'],
 };
 
 export function problem(error: unknown, platform: Platform, stage: Stage): DiagnosticError {

@@ -57,7 +57,7 @@ function launch(root: string, expo: boolean, devTools: boolean, workerId: string
   child.once('close', () => {
     fail('METRO_EXIT');
     void rm(cache, { recursive: true, force: true, maxRetries: 3 })
-      .catch(() => console.error('Не удалось удалить кеш Metro'))
+      .catch(() => console.error('Could not clear the Metro cache'))
       .finally(stopped.resolve);
   });
   return {
@@ -86,7 +86,7 @@ export class MetroPool {
     bind?.(workerId);
     const metro = existing ?? launch(root, !!expo, this.devTools, workerId, this.report);
     if (metro.child.exitCode !== null || metro.child.signalCode !== null) {
-      throw new Error('Metro остановлен. Удалите сессии этого проекта и создайте их заново');
+      throw new Error('Metro stopped. Delete and recreate the sessions for this project');
     }
     this.processes.set(root, metro);
     metro.users++;

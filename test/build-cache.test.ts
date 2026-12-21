@@ -26,14 +26,14 @@ test('builds serialize, verify on read, explain misses and protect active artifa
   assert.equal(second.cache, 'hit');
   const release = hold(root, first.key, 'device');
   try {
-    assert.throws(() => hold(root, first.key, 'device'), /устройстве/);
+    assert.throws(() => hold(root, first.key, 'device'), /on this device/);
     assert.equal((await cacheEntries(root, true))[0]?.status, 'active');
     assert.equal((await build()).cache, 'hit');
     writeFileSync(first.artifact, 'broken');
-    await assert.rejects(build(), /используется/);
+    await assert.rejects(build(), /in use/);
   } finally { release(); }
   assert.equal((await cacheEntries(root, false))[0]?.status, 'corrupt');
-  assert.match((await build()).reason, /Повреждён/);
+  assert.match((await build()).reason, /Corrupt/);
   assert.equal(count, 2);
   const other = await cached(root, { ...inputs, ndk: 'new' }, apk, use);
   assert.match(other.reason, /ndk/);

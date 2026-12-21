@@ -236,7 +236,7 @@ for (const mode of ['SIGINT', 'closed pipe', 'loss']) {
         state.lost = 1;
         const failure = JSON.parse((await lines.next()).value!);
         assert.equal(failure.code, 'EVENTS_LOST');
-        assert.match(failure.hint, /неполная/);
+        assert.match(failure.hint, /incomplete/);
       }
       const end = await lines.next();
       assert(end.done, end.done ? undefined : JSON.parse(end.value).code ?? 'unexpected watch row');
@@ -275,7 +275,7 @@ test('private inputs are absent from filters and refusals, an unknown mutation i
   state.ignoreClear = true;
   const failure = await command([...clear, '--timeout-ms', '350'], 1);
   assert.equal(failure.outcome, 'unknown');
-  assert.match(failure.hint, /Не повторяйте/);
+  assert.match(failure.hint, /Do not retry/);
   assert.equal(calls.filter(c => c.action === 'clear').length, 1);
 });
 

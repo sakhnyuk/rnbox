@@ -52,8 +52,8 @@ export const androidAdapter: PlatformAdapter = {
     catch (error) {
       ctx.signal?.throwIfAborted();
       if (error instanceof DiagnosticError) throw error;
-      throw failure('fingerprint', 'FINGERPRINT_FAILED', 'Не удалось проверить настройки сборки Android',
-        'Проверьте доступ к файлам Gradle и метаданным SDK и NDK');
+      throw failure('fingerprint', 'FINGERPRINT_FAILED', 'Could not verify Android build settings',
+        'Check access to Gradle files and SDK and NDK metadata');
     }
   },
   async build(ctx) {
@@ -61,8 +61,8 @@ export const androidAdapter: PlatformAdapter = {
     catch (error) {
       ctx.signal?.throwIfAborted();
       if (error instanceof DiagnosticError) throw error;
-      throw failure('build', 'BUILD_FAILED', 'Не удалось собрать или проверить APK хоста',
-        'Проверьте зависимости Gradle, autolinking, applicationId и ABI arm64-v8a');
+      throw failure('build', 'BUILD_FAILED', 'Could not build or verify the host APK',
+        'Check Gradle dependencies, autolinking, applicationId and the arm64-v8a ABI');
     }
   },
   async installAndConnect(ctx) {
@@ -70,15 +70,15 @@ export const androidAdapter: PlatformAdapter = {
     const appId = hostAppId[ctx.host ?? 'managed'];
     const port = /^rnbox:\/\/connect\?port=(\d{1,5})&token=[a-f0-9]{64}$/.exec(ctx.connectUrl)?.[1];
     if (!port || Number(port) < 1 || Number(port) > 65535) {
-      throw failure('launch', 'LAUNCH_FAILED', 'Неверная ссылка подключения', 'Повторите запуск RNBox');
+      throw failure('launch', 'LAUNCH_FAILED', 'Invalid connection link', 'Restart RNBox');
     }
     try {
       const install = await ctx.run('adb', [...args, 'install', '-r', ctx.artifact], { timeoutMs: 120_000, sensitive: true });
       if (!/^Success\s*$/m.test(install.stdout)) throw new Error();
     } catch {
       ctx.signal?.throwIfAborted();
-      throw failure('install', 'INSTALL_FAILED', 'Не удалось установить APK RNBox',
-        'Проверьте подключение эмулятора, свободное место и совместимость подписи');
+      throw failure('install', 'INSTALL_FAILED', 'Could not install the RNBox APK',
+        'Check the emulator connection, available space and signing compatibility');
     }
     try {
       // shell -T keeps stdin byte-exact. Only the completed private file
@@ -93,14 +93,14 @@ export const androidAdapter: PlatformAdapter = {
       await ctx.run('adb', [...args, 'shell', 'run-as', appId, 'rm', '-f',
         'cache/rnbox-connect.tmp', 'cache/rnbox-connect.once'], { sensitive: true }).catch(() => {});
       ctx.signal?.throwIfAborted();
-      throw failure('launch', 'LAUNCH_FAILED', 'Не удалось подтвердить запуск Activity RNBox',
-        'Проверьте доступ run-as к Debug APK и состояние Activity на эмуляторе');
+      throw failure('launch', 'LAUNCH_FAILED', 'Could not confirm that the RNBox activity started',
+        'Check run-as access to the Debug APK and the activity state on the emulator');
     }
   },
 };
 
 async function build(ctx: BuildContext) {
-  if (!/^[a-f0-9]{64}$/.test(ctx.key)) throw new Error('Неверный ключ сборки Android');
+  if (!/^[a-f0-9]{64}$/.test(ctx.key)) throw new Error('Invalid Android build key');
   const appId = hostAppId[ctx.host ?? 'managed'];
   const namespace = ctx.host === 'injected' ? injectAndroid(ctx) : undefined;
   const cwd = join(ctx.hostDir, 'android');
@@ -110,15 +110,15 @@ async function build(ctx: BuildContext) {
     '-PrnboxKey=' + ctx.key, '-PrnboxStorage=' + ctx.project.features.asyncStorage,
     ':app:testDebugUnitTest', ':app:assembleDebug',
   ], { cwd, env, timeoutMs: 1_200_000, sensitive: true }).catch(() => {
-    throw failure('build', 'BUILD_FAILED', 'Gradle не завершил тесты или сборку Android',
-      'Проверьте совместимость модулей, Codegen и CMake в обычной сборке arm64-v8a');
+    throw failure('build', 'BUILD_FAILED', 'Gradle did not finish the tests or Android build',
+      'Check module, Codegen and CMake compatibility in a standard arm64-v8a build');
   });
   const relativePath = 'app-debug.apk';
   const apk = join(cwd, 'app/build/outputs/apk/debug', relativePath);
   const aapt = join(env.ANDROID_HOME, 'build-tools/37.0.0/aapt');
   const { stdout } = await ctx.run(aapt, ['dump', 'badging', apk], { env, sensitive: true });
   if (!stdout.includes("package: name='" + appId + "'") || !/^native-code: 'arm64-v8a'\s*$/m.test(stdout)) {
-    throw new Error('Неверный applicationId или ABI в APK');
+    throw new Error('Incorrect applicationId or ABI in the APK');
   }
   const contents = await ctx.run(aapt, ['list', apk], { env, sensitive: true });
   checkAndroidBuild(ctx.hostDir, ctx.project.native, contents.stdout);
@@ -139,8 +139,8 @@ async function build(ctx: BuildContext) {
         !provider.includes('expo.modules.localization.LocalizationModule::class.java') ||
         /DevLauncher|DevMenu/.test(provider) || v2.includes('DevLauncher') || v2.includes('DevMenu') ||
         provider.includes('expo.modules.crypto.aes.AesCryptoModule::class.java') !== crypto) {
-      throw failure('build', 'BUILD_FAILED', 'Состав ExpoModulesPackageList не совпадает с Expo autolinking',
-        'Проверьте сгенерированный список модулей Expo и зависимости Gradle');
+      throw failure('build', 'BUILD_FAILED', 'ExpoModulesPackageList does not match Expo autolinking',
+        'Check the generated Expo module list and Gradle dependencies');
     }
   }
   copyFileSync(apk, join(ctx.outDir, relativePath));

@@ -7,11 +7,11 @@ import { manageMeta } from './meta.js';
 const help = `rnbox skills meta plan [--legacy]
 rnbox skills meta apply --plan <digest> [--legacy]
 rnbox skills meta remove
-Общие параметры [--project path] [--json] [--help]
-Сверьте действие и владельца в plan. Для apply повторите те же параметры.
-remove снимает только самостоятельную установку. Для возврата к прежнему CLI
-сначала завершите прерванную операцию и восстановите инструкцию Embedded через
-plan --legacy и apply --legacy --plan <digest>.`;
+Common options [--project path] [--json] [--help]
+Check the action and owner in plan. Repeat the same options for apply.
+remove only removes a standalone installation. Before reverting to the old CLI,
+finish any interrupted operation and restore the Embedded guide with
+plan --legacy and apply --legacy --plan <digest>.`;
 
 function parse(args: string[]) {
   const { values, positionals, tokens } = parseArgs({
@@ -50,6 +50,6 @@ export async function metaCommand(args: string[]): Promise<number> {
     return 0;
   } catch (error) {
     if (error instanceof SetupError || error instanceof AppError) return failure(error.code, error.hint);
-    return failure('META_FAILED', 'Проверьте каталог проекта, права и журнал. При прерывании повторите ту же команду.');
+    return failure('META_FAILED', 'Check the project directory, permissions and journal. If interrupted, repeat the same command.');
   }
 }

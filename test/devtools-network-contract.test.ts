@@ -37,9 +37,9 @@ test('Hermes pointers, depth, members and string bytes have finite limits', () =
     '/key', '/jwt', '/SID', '/a/' + 'x'.repeat(65)]) {
     assert.equal(!!policy.pointer(path), jsonPointer.safeParse(path).success, path);
   }
-  const text = 'я'.repeat(networkLimits.stringBytes / 2);
+  const text = 'é'.repeat(networkLimits.stringBytes / 2);
   assert.deepEqual(policy.project(JSON.stringify({x: text}), ['/x']), [['/x', text]]);
-  assert.equal(policy.project(JSON.stringify({x: text + 'я'}), ['/x']), undefined);
+  assert.equal(policy.project(JSON.stringify({x: text + 'é'}), ['/x']), undefined);
   const deep = (n: number) => '['.repeat(n) + '0' + ']'.repeat(n);
   assert.deepEqual(policy.project(deep(16), ['/0'.repeat(16)]), [['/0'.repeat(16), 0]]);
   assert.equal(policy.project(deep(17), ['/0']), undefined);

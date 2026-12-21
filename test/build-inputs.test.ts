@@ -81,7 +81,7 @@ test('key follows native contents, codegen, tools and patches across project cop
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   pkg.dependencies.extra = '1.0.0';
   file(root, 'package.json', JSON.stringify(pkg));
-  await assert.rejects(fingerprint(root, adapter), /вне профиля autolinking/);
+  await assert.rejects(fingerprint(root, adapter), /outside the autolinking profile/);
 });
 
 test('generated host rejects incompatible create before Metro and preserves the existing session', async t => {
@@ -116,7 +116,7 @@ test('generated host rejects incompatible create before Metro and preserves the 
   file(copy, 'node_modules/react-native-screens/android/extra.kt');
   const command = { op: 'create', name: 'second', project: copy } as const;
   const mismatch = await run.execute(command);
-  assert.ok(!mismatch.ok && mismatch.error.outcome === 'rejected' && /несовместим/.test(mismatch.error.reason));
+  assert.ok(!mismatch.ok && mismatch.error.outcome === 'rejected' && /incompatible/.test(mismatch.error.reason));
   assert.equal(existsSync(join(copy, 'pid')), false);
   assert.deepEqual(run.list().map(s => s.name), ['first']);
   rmSync(join(copy, 'node_modules/react-native-screens/android'), { recursive: true });
@@ -129,8 +129,8 @@ test('skip generated native outputs without skipping CLI and native sources name
   for (const path of ['@react-native-community/cli/build', 'android/src/main/java/com/build']) assert.ok(source(path), path);
   const dir = temp(t);
   symlinkSync('../outside', join(dir, 'link'));
-  assert.throws(() => tree(dir), /Ссылка/);
-  assert.throws(() => copySources(dir, join(temp(t), 'dest')), /Ссылка/);
+  assert.throws(() => tree(dir), /Symlink/);
+  assert.throws(() => copySources(dir, join(temp(t), 'dest')), /Symlink/);
 });
 
 test('run inherits abort and hides sensitive command failures', async () => {
@@ -140,7 +140,7 @@ test('run inherits abort and hides sensitive command failures', async () => {
     (error: Error) => !error.message.includes('secret'));
   const task = run(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
   cancel.abort();
-  await assert.rejects(task, /отменена/);
+  await assert.rejects(task, /canceled/);
 });
 
 function storage(t: TestContext) {
@@ -234,7 +234,7 @@ test('unknown transitive native packages, external specs and untrusted CLI paths
   file(root, path, JSON.stringify(pkg));
   file(root, 'node_modules/private-value/package.json', '{}');
   file(root, 'node_modules/private-value/android/build.gradle');
-  await assert.rejects(fingerprint(root, adapter), issue('PROJECT_INCOMPATIBLE', /вне профиля/));
+  await assert.rejects(fingerprint(root, adapter), issue('PROJECT_INCOMPATIBLE', /outside the .*profile/));
   const cli = 'node_modules/@react-native-community/cli/build/bin.js';
   file(root, cli, readFileSync(join(root, cli), 'utf8').replace("dir+'/android'", "root+'/private-value'"));
   await assert.rejects(fingerprint(root, adapter), issue('PROJECT_INCOMPATIBLE', /autolinking/));
@@ -262,7 +262,7 @@ test('reject recursive cache paths and mismatched CLI metadata without writing t
   symlinkSync(join(root, 'node_modules'), alias);
   const before = tree(root);
   await assert.rejects(buildProject(root, adapter, false, undefined, undefined, join(alias, 'private')),
-    issue('BUILD_FAILED', /Кеш/));
+    issue('BUILD_FAILED', /build cache/));
   const { ctx, key, inputs } = await fingerprint(root, adapter);
   const workDir = temp(t);
   const hostDir = join(workDir, 'host');
@@ -420,7 +420,7 @@ test('npm lock must match the physical installation, including nested Metro and 
 test('iOS doctor, build and start agree on structural refusals and injected source inputs', async t => {
   const { root } = storage(t);
   const home = temp(t);
-  const issue = issueFor('ios', 'project', 'PROJECT_INCOMPATIBLE', 'Ручной модуль', 'Используйте Injected.');
+  const issue = issueFor('ios', 'project', 'PROJECT_INCOMPATIBLE', 'Manual module', 'Use Injected.');
   const keep = ['ios/App/AppDelegate.swift', 'ios/Podfile.lock', 'ios/.xcode.env', '.xcode.env'];
   const ignore = ['ios/.xcode.env.local', 'ios/Pods/a.mm', 'ios/build/output', 'ios/key.p12', '.npmrc'];
   for (const path of [...keep, ...ignore]) file(root, path, path);
@@ -460,7 +460,7 @@ test('iOS doctor, build and start agree on structural refusals and injected sour
   file(root, 'ios/.xcode.env', 'changed');
   assert.notEqual((await fingerprint(root, ios)).key, built.key);
   symlinkSync(join(home, 'builds'), join(root, 'ios/external'));
-  await assert.rejects(fingerprint(root, ios), /Ссылка/);
+  await assert.rejects(fingerprint(root, ios), /Symlink/);
 });
 
 test('auto surfaces the injected blocker when managed requires native code', async t => {

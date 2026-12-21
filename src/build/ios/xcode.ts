@@ -24,12 +24,12 @@ function checkSettings(settings: Record<string, unknown>) {
   for (const [key, value] of Object.entries(settings)) {
     if (/^(CODE_SIGN_ENTITLEMENTS|EXCLUDED_SOURCE_FILE_NAMES|INCLUDED_SOURCE_FILE_NAMES|OTHER_SWIFT_FLAGS|SWIFT_OBJC_INTERFACE_HEADER_NAME)/.test(key) ||
         (key.includes('[') && !/^(CODE_SIGN_IDENTITY|EXCLUDED_ARCHS)\[sdk=/.test(key))) {
-      throw unsupported('Неподдерживаемая настройка Xcode.');
+      throw unsupported('Unsupported Xcode setting.');
     }
     if (/^(?:OTHER_(?:LD|C|CPLUSPLUS)FLAGS|GCC_PREPROCESSOR_DEFINITIONS|SWIFT_ACTIVE_COMPILATION_CONDITIONS)$/.test(key)) {
       const flags = Array.isArray(value) ? value : String(value).split(/\s+/);
       if (flags.some(flag => !nativeFlags.has(flag))) {
-        throw unsupported('Изменены флаги компилятора или линковки Xcode.', 'Проверьте параметры Debug и Release приложения.');
+        throw unsupported('Modified Xcode compiler or linker flags.', 'Check the Debug and Release settings for the app.');
       }
     }
   }
@@ -41,7 +41,7 @@ export async function checkXcode(ctx: Context, projectFile: string) {
   async function local(path: string) {
     if (!/^[\w.-]+(?:\/[\w.-]+)*$/.test(path) || path.split('/').some(p => p === '..' || p === '.')
         || await realpath(join(dir, path)) !== join(dir, path)) {
-      throw unsupported('Неподдерживаемый путь Xcode.', 'Используйте обычные файлы внутри ios/ без ссылок.');
+      throw unsupported('Unsupported Xcode path.', 'Use regular files inside ios/ without symlinks.');
     }
     return join(dir, path);
   }
@@ -55,7 +55,7 @@ export async function checkXcode(ctx: Context, projectFile: string) {
   const target = targets[0];
   if (targets.length !== 1 || target?.productType !== 'com.apple.product-type.application' ||
       !/^[A-Za-z_]\w*$/.test(name) || target.name !== name) {
-    throw unsupported('Требуется один app target Xcode с именем проекта.');
+    throw unsupported('Expected one Xcode app target named after the project.');
   }
   let manual = false;
   for (const object of entries) {
@@ -63,16 +63,16 @@ export async function checkXcode(ctx: Context, projectFile: string) {
     if (/SwiftPackage|PBXFileSystemSynchronized|PBXCopyFilesBuildPhase|PBXAggregateTarget/.test(object.isa) ||
         (object.isa === 'PBXShellScriptBuildPhase' && !object.name?.startsWith('[CP] ') &&
          object.name !== 'Bundle React Native code and images')) {
-      throw unsupported('Неподдерживаемая настройка Xcode.');
+      throw unsupported('Unsupported Xcode setting.');
     }
   }
   const configs = objects[target.buildConfigurationList ?? '']?.buildConfigurations?.map(id => objects[id]);
   if (configs?.map(c => c?.name).sort().join() !== 'Debug,Release') {
-    throw unsupported('Нужны конфигурации Debug и Release.');
+    throw unsupported('Debug and Release configurations are required.');
   }
   for (const object of Object.values(objects)) {
     if (object.buildSettings?.SWIFT_OBJC_BRIDGING_HEADER !== undefined && !configs.includes(object)) {
-      throw unsupported('Bridging header поддерживается только на уровне app target.');
+      throw unsupported('Only the app target can define a bridging header.');
     }
   }
   for (const config of configs) {
@@ -80,7 +80,7 @@ export async function checkXcode(ctx: Context, projectFile: string) {
     if (settings.INFOPLIST_FILE !== name + '/Info.plist' || settings.PRODUCT_NAME !== name ||
         typeof settings.PRODUCT_BUNDLE_IDENTIFIER !== 'string' || !/^[a-zA-Z0-9.-]+$/.test(settings.PRODUCT_BUNDLE_IDENTIFIER) ||
         Object.values(hostAppId).some(id => id === String(settings.PRODUCT_BUNDLE_IDENTIFIER).toLowerCase())) {
-      throw unsupported('Не подтверждены имя продукта, Info.plist или отдельный bundle ID приложения.');
+      throw unsupported('Could not verify the product name, Info.plist or distinct app bundle ID.');
     }
     if (settings.SWIFT_OBJC_BRIDGING_HEADER !== undefined) {
       await local(z.string().parse(settings.SWIFT_OBJC_BRIDGING_HEADER));
@@ -89,21 +89,21 @@ export async function checkXcode(ctx: Context, projectFile: string) {
   }
   const phases = target.buildPhases?.map(id => objects[id]) ?? [];
   if (phases.some(p => !p) || phases.filter(p => p?.isa === 'PBXSourcesBuildPhase').length !== 1) {
-    throw unsupported('Нужна одна фаза Sources приложения.');
+    throw unsupported('Expected one app Sources phase.');
   }
   const sources = new Map<string, string>();
   for (const phase of phases) {
     for (const id of phase?.files ?? []) {
       const ref = objects[id]?.fileRef;
       const file = ref && objects[ref];
-      if (!ref || !file || !file.path) throw unsupported('Не подтверждён состав фаз сборки Xcode.');
+      if (!ref || !file || !file.path) throw unsupported('Could not verify the Xcode build phases.');
       const path = file.path;
       if (phase?.isa === 'PBXFrameworksBuildPhase') {
-        if (path !== 'libPods-' + name + '.a') throw unsupported('Ручное подключение библиотек Xcode не поддерживается.');
+        if (path !== 'libPods-' + name + '.a') throw unsupported('Manual library linking in Xcode is unsupported.');
         continue;
       }
       if (file.sourceTree !== '<group>' || entries.some(group => group.path && group.children?.includes(ref))) {
-        throw unsupported('Не поддерживаются вложенные пути групп Xcode.');
+        throw unsupported('Nested Xcode group paths are unsupported.');
       }
       if (phase?.isa === 'PBXResourcesBuildPhase') {
         await local(path);
@@ -112,14 +112,14 @@ export async function checkXcode(ctx: Context, projectFile: string) {
       if (phase?.isa !== 'PBXSourcesBuildPhase') continue;
       const base = basename(path);
       if (/^(?:main|AppDelegate|SceneDelegate)\.mm?$/.test(base)) {
-        throw unsupported('Точка входа Objective-C или Objective-C++ не поддерживается.',
-          'Используйте Swift AppDelegate и SceneDelegate. Дополнительные модули Objective-C допустимы в Injected.');
+        throw unsupported('Objective-C and Objective-C++ entry points are unsupported.',
+          'Use Swift AppDelegate and SceneDelegate. Injected allows additional Objective-C modules.');
       }
-      if (sources.has(base) || /^RNBox_/i.test(base)) throw unsupported('Конфликт имён исходников Xcode.');
+      if (sources.has(base) || /^RNBox_/i.test(base)) throw unsupported('Conflicting Xcode source names.');
       const text = await readFile(await local(path), 'utf8');
       if (base !== 'AppDelegate.swift' && base !== 'SceneDelegate.swift') {
         if (!/\.mm?$/.test(base) || /\b(?:UIApplicationMain\b|main\s*\(|RCTReactNativeFactory\b|RCTAppDependencyProvider\b)/.test(text)) {
-          throw unsupported('Неподдерживаемый дополнительный исходник Xcode.', 'Допустимы модули Objective-C без второй точки запуска.');
+          throw unsupported('Unsupported additional Xcode source.', 'Objective-C modules are allowed without a second entry point.');
         }
         manual = true;
       }
@@ -128,7 +128,7 @@ export async function checkXcode(ctx: Context, projectFile: string) {
   }
   const app = sources.get('AppDelegate.swift');
   const scene = sources.get('SceneDelegate.swift');
-  if (!app || !scene) throw unsupported('В Sources требуются Swift AppDelegate и SceneDelegate.');
+  if (!app || !scene) throw unsupported('Sources must include Swift AppDelegate and SceneDelegate.');
   const initialized = checkEntry(app);
   checkScene(scene, ctx.project.componentName);
   const info = await plist(name + '/Info.plist');
@@ -140,7 +140,7 @@ export async function checkXcode(ctx: Context, projectFile: string) {
       scenes[0]?.UISceneDelegateClassName !== '$(PRODUCT_MODULE_NAME).SceneDelegate' ||
       scenes[0]?.UISceneStoryboardFile || info.RNBoxBuildKey !== undefined ||
       info.CFBundleIdentifier !== '$(PRODUCT_BUNDLE_IDENTIFIER)' || info.RCTNewArchEnabled !== true) {
-    throw unsupported('Не подтверждены одна Swift-сцена, bundle ID и новая архитектура в Info.plist.');
+    throw unsupported('Could not verify a single Swift scene, bundle ID and New Architecture in Info.plist.');
   }
   const customInfo = Object.keys(info).some(key => /^(?:CFBundleURLTypes|UIBackgroundModes|UIAppFonts|UISupportedExternalAccessoryProtocols|LSApplicationQueriesSchemes|NSUserActivityTypes|NS.+UsageDescription)$/.test(key) && info[key]);
   return { name, manual: manual || initialized || customInfo };

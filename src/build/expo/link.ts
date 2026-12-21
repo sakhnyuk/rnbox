@@ -41,20 +41,20 @@ export async function expoLinks(root: string, platform: Platform, run: Run, stag
         { cwd: root, sensitive: true });
       return JSON.parse(result.stdout);
     } catch {
-      throw nativeProblem(platform, 'PROJECT_INVALID', 'Не выполнена проверка expo-modules-autolinking ' + command,
-        'Проверьте установку Expo и вывод локального CLI autolinking.');
+      throw nativeProblem(platform, 'PROJECT_INVALID', 'Could not verify expo-modules-autolinking ' + command,
+        'Check the Expo installation and local autolinking CLI output.');
     }
   }
   const [expo, rn, graph] = await Promise.all([
     query('resolve', platform === 'ios' ? 'apple' : platform),
     query('react-native-config', platform), query('verify', platform),
   ]);
-  if (graph.duplicates?.length !== 0) throw unsupported(platform, 'Обнаружены дубликаты нативных зависимостей Expo');
+  if (graph.duplicates?.length !== 0) throw unsupported(platform, 'Found duplicate native Expo dependencies');
   if (rn.root !== root || rn.reactNativePath !== join(root, 'node_modules/react-native') ||
       canonical(Object.keys(rn.dependencies).sort()) !== canonical(Object.keys(reactPackages).sort()) ||
       expo.extraDependencies?.length || expo.coreFeatures?.length ||
       canonical(expo.modules.map((m: {packageName: string}) => m.packageName).sort()) !== canonical(Object.keys(pins).sort())) {
-    throw unsupported(platform, 'Состав Expo Modules или React Native autolinking вне профиля SDK 58');
+    throw unsupported(platform, 'Expo Modules or React Native autolinking falls outside the SDK 58 profile');
   }
   const native: NativeModules = {};
   for (const [name, version] of Object.entries(reactPackages)) {
@@ -73,11 +73,11 @@ export async function expoLinks(root: string, platform: Platform, run: Run, stag
     const name: string = mod.packageName;
     const dirs: string[] = platform === 'ios' ? mod.pods.map((pod: any) => pod.podspecDir)
       : mod.projects.map((project: any) => project.sourceDir);
-    if (!dirs.length) throw unsupported(platform, 'Нет нативного каталога Expo Modules для ' + name);
+    if (!dirs.length) throw unsupported(platform, 'Missing native Expo Modules directory for ' + name);
     const dir = dirs.find(path => path.endsWith('/node_modules/' + name)) ?? dirname(dirs[0]!);
     if (!inside(root, dir) || !dir.endsWith('/node_modules/' + name) || realpathSync.native(dir) !== dir ||
         dirs.some(path => !inside(dir, realpathSync.native(path)))) {
-      throw unsupported(platform, 'Путь Expo Modules за пределами локальной установки');
+      throw unsupported(platform, 'Expo Modules path is outside the local installation');
     }
     const manifest = readManifest(join(dir, 'package.json'));
     if (manifest.name !== name || manifest.version !== pins[name] || mod.packageVersion !== pins[name]) {
@@ -88,7 +88,7 @@ export async function expoLinks(root: string, platform: Platform, run: Run, stag
     selected[name] = mod;
     for (const pod of mod.pods ?? []) {
       if (!/^[A-Za-z][A-Za-z0-9_-]+$/.test(pod.podName) || Object.hasOwn(pods, pod.podName)) {
-        throw unsupported(platform, 'Повтор или неверное имя Pod в Expo autolinking');
+        throw unsupported(platform, 'Duplicate or invalid pod name in Expo autolinking');
       }
       pods[pod.podName] = { npm: name, dir: relative(root, pod.podspecDir) };
     }

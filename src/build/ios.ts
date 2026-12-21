@@ -27,21 +27,21 @@ function probes(ctx: ProbeContext, injectedTemplate?: string) {
       throw new DiagnosticError(failure);
     };
   }
-  const sdk = issueFor('ios', 'environment', 'SDK_MISSING', 'Не удалось проверить SDK iOS Simulator.',
-    'Проверьте выбранный Xcode и установку iOS SDK.');
+  const sdk = issueFor('ios', 'environment', 'SDK_MISSING', 'Could not verify the iOS Simulator SDK.',
+    'Check the selected Xcode and iOS SDK installation.');
   return {
     ...(injectedTemplate && { xcodeproj: tool('ruby', [join(injectedTemplate, 'ios/Injected/prepare.rb'), '--version'],
-      /^\d+\.\d+\.\d+$/, issueFor('ios', 'environment', 'TOOL_FAILED', 'Не удалось проверить xcodeproj.',
-        'Установите Ruby и xcodeproj из зависимостей CocoaPods.')) }),
+      /^\d+\.\d+\.\d+$/, issueFor('ios', 'environment', 'TOOL_FAILED', 'Could not verify xcodeproj.',
+        'Install Ruby and the xcodeproj dependency of CocoaPods.')) }),
     arch: tool('uname', ['-sm'], /^Darwin arm64$/, issueFor('ios', 'environment', 'ARCH_UNSUPPORTED',
-      'Требуется macOS arm64.', 'Запустите RNBox на Mac с Apple Silicon без Rosetta.'), 'arm64'),
+      'Requires macOS on arm64.', 'Run RNBox on an Apple silicon Mac without Rosetta.'), 'arm64'),
     xcode: tool('xcodebuild', ['-version'], /^Xcode [\d.]+\s+Build version \d+[A-Za-z]\d+[A-Za-z]?$/,
-      issueFor('ios', 'environment', 'XCODE_MISSING', 'Не удалось проверить версию Xcode.',
-        'Установите Xcode и проверьте xcode-select -p и xcodebuild -version.')),
+      issueFor('ios', 'environment', 'XCODE_MISSING', 'Could not verify the Xcode version.',
+        'Install Xcode and check xcode-select -p and xcodebuild -version.')),
     sdk: tool('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-version'], /^\d+(\.\d+)*$/, sdk),
     sdkBuild: tool('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-build-version'], /^\d+[A-Za-z]\d+[A-Za-z]?$/, sdk),
     cocoaPods: tool('pod', ['--version'], /^\d+\.\d+\.\d+$/, issueFor('ios', 'environment', 'PODS_MISSING',
-      'Не удалось проверить версию CocoaPods.', 'Установите CocoaPods и проверьте pod --version в PATH процесса RNBox.')),
+      'Could not verify the CocoaPods version.', 'Install CocoaPods and check pod --version using the PATH of the RNBox process.')),
   };
 }
 
@@ -51,7 +51,7 @@ async function check(ctx: ProbeContext, name: string, probe: Probe): Promise<Che
   } catch (error) {
     ctx.signal?.throwIfAborted();
     const issue = error instanceof DiagnosticError ? error.issue :
-      issueFor('ios', 'environment', 'TOOL_FAILED', 'Ошибка проверки iOS.', 'Проверьте установку инструментов Xcode.');
+      issueFor('ios', 'environment', 'TOOL_FAILED', 'iOS check failed.', 'Check the Xcode tools installation.');
     return { name, ok: false, reason: issue.reason, issue };
   }
 }
@@ -86,8 +86,8 @@ async function installAndConnect({ run, device, artifact, connectUrl, signal, ho
     await run('xcrun', ['simctl', 'install', device, artifact], { timeoutMs: 120_000, sensitive: true });
   } catch {
     signal?.throwIfAborted();
-    throw new DiagnosticError(issueFor('ios', 'install', 'INSTALL_FAILED', 'Не удалось установить хост RNBox.',
-      'Проверьте свободное место и состояние выбранного симулятора через doctor.'));
+    throw new DiagnosticError(issueFor('ios', 'install', 'INSTALL_FAILED', 'Could not install the RNBox host.',
+      'Run doctor to check free space and the selected simulator.'));
   }
   signal?.throwIfAborted();
   try {
@@ -122,8 +122,8 @@ async function installAndConnect({ run, device, artifact, connectUrl, signal, ho
     }
   } catch {
     signal?.throwIfAborted();
-    throw new DiagnosticError(issueFor('ios', 'launch', 'LAUNCH_FAILED', 'simctl не подтвердил запуск хоста RNBox.',
-      'Проверьте состояние симулятора и установленного хоста перед повторным запуском.'));
+    throw new DiagnosticError(issueFor('ios', 'launch', 'LAUNCH_FAILED', 'simctl did not confirm that the RNBox host launched.',
+      'Check the simulator and installed host before relaunching.'));
   }
 }
 

@@ -36,8 +36,8 @@ export function podProfile(project: Project) {
         native.root !== 'node_modules/' + npm || native.ios?.podspecPath !== native.root + '/' + pod.name + '.podspec' ||
         native.requires.some(peer => !Object.hasOwn(project.modules, peer))) {
       throw new DiagnosticError(issueFor('ios', 'project', 'PROJECT_INCOMPATIBLE',
-        pod ? 'Несовместимая конфигурация autolinking для ' + pod.name : 'Неизвестный модуль iOS.',
-        'Проверьте podspec, версию пакета и нативные зависимости в react-native config.'));
+        pod ? 'Incompatible autolinking configuration for ' + pod.name : 'Unknown iOS module.',
+        'Check the podspec, package version and native dependencies in react-native config.'));
     }
     return { npm, pod, native };
   });
@@ -49,19 +49,19 @@ export function podFingerprint(project: Project) {
 
 function failed(detail: string) {
   return new DiagnosticError(issueFor('ios', 'build', 'BUILD_FAILED', 'Podfile.lock — ' + detail,
-    'Сверьте podspec и состав CocoaPods с версиями React Native, Hermes и выбранных модулей.'));
+    'Compare the podspec and installed pods with the versions of React Native, Hermes and the selected modules.'));
 }
 
 // Read only top-level entries in CocoaPods' PODS section, including subspecs.
 // Never put an untrusted line from the resolved lock into a diagnostic.
 function podVersions(lock: string) {
   const section = /^PODS:\n([\s\S]*?)\nDEPENDENCIES:/m.exec(lock)?.[1];
-  if (!section) throw failed('не найден состав PODS.');
+  if (!section) throw failed('missing PODS section.');
   const versions = new Map<string, string>();
   for (const line of section.split('\n')) {
     if (!line || line.startsWith('    ')) continue;
     const match = /^  - (\S+) \(([^)]+)\):?$/.exec(line);
-    if (!match || versions.has(match[1]!)) throw failed('повтор или неизвестная запись PODS.');
+    if (!match || versions.has(match[1]!)) throw failed('duplicate or unknown PODS entry.');
     versions.set(match[1]!, match[2]!);
   }
   return versions;
@@ -83,7 +83,7 @@ export function verifyPods(template: string, resolved: string, project: Project)
     const index = sources.indexOf('  ' + pod.name + ':');
     if (index < 0 || sources[index + 1] !== '    :path: "../' + native.root + '"' ||
         sources.lastIndexOf('  ' + pod.name + ':') !== index) {
-      throw failed('неверный источник ' + pod.name);
+      throw failed('invalid source for ' + pod.name);
     }
     expected.set(pod.name, native.version);
     for (const sub of pod.subspecs ?? []) expected.set(pod.name + '/' + sub, native.version);
@@ -100,17 +100,17 @@ export function verifyPods(template: string, resolved: string, project: Project)
       const index = sources.indexOf('  ' + pod + ':');
       const path = sources[index + 1]?.trim();
       if (index < 0 || sources.lastIndexOf('  ' + pod + ':') !== index || path !== ':path: "../' + dir + '"') {
-        throw failed('неверный источник Expo Modules.');
+        throw failed('invalid Expo Modules source.');
       }
       expected.set(pod, project.expo.packages[npm]!);
     }
   }
   for (const [name, version] of expected) {
-    if (actual.get(name) !== version) throw failed('отсутствует или отличается версия ' + name);
+    if (actual.get(name) !== version) throw failed('missing or mismatched version for ' + name);
   }
   if (actual.size !== expected.size) {
     const extra = Object.values(pods).find(({ name }) => actual.has(name) && !expected.has(name));
-    throw failed(extra ? 'лишний модуль ' + extra.name : 'обнаружена лишняя зависимость.');
+    throw failed(extra ? 'unexpected module ' + extra.name : 'found an unexpected dependency.');
   }
 }
 
@@ -129,8 +129,8 @@ export async function verifyCodegen(cwd: string, project: Project) {
       }
     } catch {
       throw new DiagnosticError(issueFor('ios', 'build', 'BUILD_FAILED',
-        'Codegen не подтвердил регистрацию ' + pod.name,
-        'Проверьте codegenConfig пакета и результаты генерации ReactCodegen для iOS.'));
+        'Codegen did not confirm registration of ' + pod.name,
+        'Check the package codegenConfig and generated ReactCodegen output for iOS.'));
     }
   }
 }

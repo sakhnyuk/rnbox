@@ -153,7 +153,7 @@ test('unsupported fields and terminal errors never retry or leak exception text'
         code === marker ? 'CLIENT_ERROR' : code);
       assert.equal(sends, 1);
       assert.equal(report.outcome, unknown ? 'unknown' : 'rejected');
-      if (unknown) assert.match(report.hint, /состояние/);
+      if (unknown) assert.match(report.hint, /state/);
     }
   }
 });

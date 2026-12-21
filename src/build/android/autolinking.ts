@@ -6,13 +6,13 @@ import { nativeModule } from '../native.js';
 import type { NativeModules } from '../types.js';
 
 function mismatch() {
-  return failure('build', 'BUILD_FAILED', 'Состав Android в Gradle или PackageList отличается от проекта',
-    'Сверьте Android autolinking, пути и конструкторы пакетов в выводе локального CLI config');
+  return failure('build', 'BUILD_FAILED', 'Android modules in Gradle or PackageList differ from the project',
+    'Check Android autolinking, paths and package constructors in the local CLI config output');
 }
 
 function codegenFailure() {
-  return failure('build', 'BUILD_FAILED', 'Не подтверждены цели CMake или провайдеры Codegen Android',
-    'Проверьте libraryName, cmakeListsPath и генерацию JNI для arm64-v8a');
+  return failure('build', 'BUILD_FAILED', 'Could not verify CMake targets or Android Codegen providers',
+    'Check libraryName, cmakeListsPath and JNI generation for arm64-v8a');
 }
 
 // RN 0.88 emits a fully qualified constructor for each Java/Kotlin dependency.
@@ -103,12 +103,12 @@ export function checkJni(contents: string, native: NativeModules, shared: string
   const packaged = (name: string) => files.has('lib/' + abi + '/lib' + name + '.so');
   for (const [name, libraries] of jni) {
     if (libraries.some(lib => packaged(lib) !== Object.hasOwn(native, name))) {
-      throw failure('build', 'BUILD_FAILED', 'Состав JNI в APK не соответствует профилю для ' + name,
-        'Проверьте зависимости и упаковку библиотек arm64-v8a для ' + name);
+      throw failure('build', 'BUILD_FAILED', 'JNI libraries in the APK do not match the profile for ' + name,
+        'Check dependencies and arm64-v8a library packaging for ' + name);
     }
   }
   if (!['appmodules', 'reactnative', 'hermesvm', ...shared].every(packaged)) {
-    throw failure('build', 'BUILD_FAILED', 'В APK отсутствует обязательная библиотека JNI для arm64-v8a',
-      'Проверьте упаковку Hermes, React Native, Codegen и нативных модулей Android');
+    throw failure('build', 'BUILD_FAILED', 'The APK lacks a required arm64-v8a JNI library',
+      'Check packaging for Hermes, React Native, Codegen and native Android modules');
   }
 }

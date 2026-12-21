@@ -109,7 +109,7 @@ export class Store {
     const db = new DatabaseSync(lock, { timeout: 0 });
     try {
       try { db.exec('PRAGMA trusted_schema=OFF; PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE'); }
-      catch { throw new SetupError('BUSY', 'Проверьте, завершилась ли другая операция установки.'); }
+      catch { throw new SetupError('BUSY', 'Check whether another setup operation has finished.'); }
       return await run();
     } finally { db.close(); }
   }
@@ -200,8 +200,10 @@ export class Store {
       }
       rmdirSync(stage);
     }
-    const proof = this.stage(state) + '.skill';
-    if (privatePath(proof, true)) unlinkSync(proof);
+    for (const suffix of ['.skill', '.skill-v1']) {
+      const file = this.stage(state) + suffix;
+      if (privatePath(file, true)) unlinkSync(file);
+    }
     check(privatePath(this.path, true));
     unlinkSync(this.path);
   }
@@ -220,5 +222,5 @@ export function prune(root: string, dirs: Journal['directories']) {
 }
 
 function pendingMeta(): never {
-  throw new SetupError('META_PENDING', 'Завершите прерванную операцию skills meta исходной командой apply или remove.');
+  throw new SetupError('META_PENDING', 'Finish the interrupted skills meta operation with the original apply or remove command.');
 }

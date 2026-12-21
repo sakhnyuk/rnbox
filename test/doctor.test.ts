@@ -121,5 +121,5 @@ test('Relay requires compile SDK 37.0 and build tools, not target SDK 36', t => 
 });
 
 test('invalid adb ports reject before connecting', async () => {
-  for (const port of [NaN, 0, 65536]) await assert.rejects(listDevices(port), /порт adb/);
+  for (const port of [NaN, 0, 65536]) await assert.rejects(listDevices(port), /adb port/);
 });

@@ -64,21 +64,21 @@ export function matrix(run) {
 }
 
 const statuses = {
-  verified: 'проверено', limited: 'ограничено', incompatible: 'несовместимо', unverified: 'не проверено',
-  passed: 'успех', failed: 'сбой',
+  verified: 'verified', limited: 'limited', incompatible: 'incompatible', unverified: 'unverified',
+  passed: 'passed', failed: 'failed',
 };
 
 export function markdown(data) {
   const { platform, profile, versions, rows, ordinaryBuild, rnboxBuild, host } = data;
-  const builds = build => build ? build.clean + ' / ' + build.cache : 'нет данных';
+  const builds = build => build ? build.clean + ' / ' + build.cache : 'no data';
   return [
     '# ' + platform + ' arm64 · ' + profile + ' · RN ' + versions['react-native'] + ' · Hermes Fabric',
     '',
-    'Чистая сборка и кеш обычного приложения — ' + builds(ordinaryBuild) + '.',
-    'Хост RNBox — ' + builds(rnboxBuild) + '.',
-    'Общие ресурсы хоста — ' + (host ? host.sharedResources.join(', ') || 'не объявлены' : 'нет данных') + '.',
+    'Standard app clean and cached builds — ' + builds(ordinaryBuild) + '.',
+    'RNBox host — ' + builds(rnboxBuild) + '.',
+    'Shared host resources — ' + (host ? host.sharedResources.join(', ') || 'none declared' : 'no data') + '.',
     '',
-    '| Библиотека | Версия | Обычная операция | RNBox | Адаптер | Статус | Ограничения и пропуски |',
+    '| Library | Version | Standard operation | RNBox | Adapter | Status | Limits and gaps |',
     '|---|---|---|---|---|---|---|',
     ...rows.map(r => '| ' + [r.package, r.version, statuses[r.ordinary], statuses[r.rnbox],
       r.adapter, statuses[r.status], [...r.limitations, ...r.missing].join(', ')].join(' | ') + ' |'),

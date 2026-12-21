@@ -107,7 +107,7 @@ export function apply(root: string, options: Apply, observations: Observations) 
     const { request, port, device, digest } = options;
     if (prior) {
       if (prior.phase === 'removing')
-        throw new SetupError('REMOVAL_PENDING', 'Завершите embedded remove --target ' + prior.installation.installationId);
+        throw new SetupError('REMOVAL_PENDING', 'Finish embedded remove --target ' + prior.installation.installationId);
       if (prior.digest !== digest || prior.port !== port || prior.device !== device ||
           !isDeepStrictEqual(prior.request, request)) overlap();
       if (prior.phase === 'installed' || exists(store.record(prior))) {
@@ -120,7 +120,7 @@ export function apply(root: string, options: Apply, observations: Observations) 
     store.available();
     const devices = device ? { [request.platform]: device } : {};
     const plan = planEmbedded(await analyzeEmbedded({ project: root, devices }, observations), request);
-    if (!plan.adapter) throw new SetupError('BLOCKED', 'Сверьте embedded doctor и повторите plan.');
+    if (!plan.adapter) throw new SetupError('BLOCKED', 'Check embedded doctor and rerun plan.');
     const secret = () => randomBytes(32).toString('hex');
     const input = setupConfig.parse({ version: EMBEDDED_VERSION,
       installation: { version: EMBEDDED_VERSION, installationId: randomUUID(), projectRoot: root,
@@ -128,13 +128,13 @@ export function apply(root: string, options: Apply, observations: Observations) 
       connection: { token: secret(), serverToken: secret(), port },
     });
     const { changes, files, directories, digest: actual } = await prepare(root, plan, port, device, input, standaloneState(store)?.identity);
-    if (actual !== digest) throw new SetupError('PLAN_CHANGED', 'Входы изменились. Сверьте новый plan до применения.');
+    if (actual !== digest) throw new SetupError('PLAN_CHANGED', 'Inputs changed. Review the new plan before applying it.');
     for (const item of files) {
       matches(root, item, item.before);
       if (protectedFile(item.path, input.installation.policy)) protect(root, item.path, false);
     }
     if (options.networkFile && readNetwork(options.networkFile).networkSource !== request.networkSource)
-      throw new SetupError('PLAN_CHANGED', 'Профиль изменился. Сверьте новый plan до применения.');
+      throw new SetupError('PLAN_CHANGED', 'The profile changed. Review the new plan before applying it.');
     const credentials = JSON.stringify(input.connection);
     const state = journal.parse({ version: 1, phase: 'applying', sourceRoot, installation: input.installation,
       request, port, device, files, digest, directories: [], pending: 0, restored: {}, connectionHash: hash(credentials) });

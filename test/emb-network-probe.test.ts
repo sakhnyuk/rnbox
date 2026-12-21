@@ -371,7 +371,7 @@ test('read pages preserve gaps, real upper bounds, and fixed snapshot position',
 test('UTF-8 and escaped output budgets apply before WebSocket.send and to the whole retained history', async t => {
   const m = await model(t);
   await m.start();
-  const value = 'я'.repeat(2048);
+  const value = 'é'.repeat(2048);
   const large = JSON.stringify({important:value});
   m.send(m.url, large).finish();
   assert.equal((await m.get(1)).row.request.truncated, true);

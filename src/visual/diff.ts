@@ -18,7 +18,7 @@ function checkCompatible(before: Shot, after: Shot) {
       a.scale !== b.scale || a.rootWidth !== b.rootWidth || a.rootHeight !== b.rootHeight ||
       a.rect.x !== b.rect.x || a.rect.y !== b.rect.y || before.width !== after.width || before.height !== after.height ||
       (a.elementId === undefined) !== (b.elementId === undefined) || before.profile !== after.profile) {
-    throw new VisualError('INCOMPATIBLE_IMAGES', 'Различаются среда, цветовой профиль, тип цели или область снимка');
+    throw new VisualError('INCOMPATIBLE_IMAGES', 'The environment, color profile, target type or capture area differs');
   }
 }
 
@@ -26,7 +26,7 @@ function compare(before: Shot, after: Shot, mask: Rect[], threshold: number) {
   const { width, height, rgba: a } = before;
   const b = after.rgba;
   if (mask.some(r => r.x + r.width > width || r.y + r.height > height)) {
-    throw new VisualError('INVALID_OPTIONS', 'Маска выходит за границы снимка');
+    throw new VisualError('INVALID_OPTIONS', 'Mask extends beyond the screenshot');
   }
   // Count the union of rectangles without allocating a bitmap per mask.
   const edges = new Int16Array(width + 1);
@@ -61,7 +61,7 @@ function compare(before: Shot, after: Shot, mask: Rect[], threshold: number) {
       }
     }
   }
-  if (!comparedPixels) throw new VisualError('INVALID_OPTIONS', 'Маски закрывают весь снимок');
+  if (!comparedPixels) throw new VisualError('INVALID_OPTIONS', 'Masks cover the entire screenshot');
   return { comparedPixels, differentPixels };
 }
 
@@ -69,7 +69,7 @@ function compare(before: Shot, after: Shot, mask: Rect[], threshold: number) {
 // Bound the process-wide working set even for callers using Promise.all.
 let comparing = 0;
 export async function diff(options: DiffOptions): Promise<DiffResult> {
-  if (comparing >= 2) throw new VisualError('ARTIFACT_IO', 'Дождитесь завершения одного из двух сравнений');
+  if (comparing >= 2) throw new VisualError('ARTIFACT_IO', 'Wait for one of the two comparisons to finish');
   comparing++;
   try {
     return await compareFiles(options);
@@ -80,7 +80,7 @@ export async function diff(options: DiffOptions): Promise<DiffResult> {
 
 async function compareFiles(options: DiffOptions) {
   const parsed = optionsSchema.safeParse(options);
-  if (!parsed.success) throw new VisualError('INVALID_OPTIONS', 'Проверьте пути, маски и пороги сравнения');
+  if (!parsed.success) throw new VisualError('INVALID_OPTIONS', 'Check paths, masks and comparison thresholds');
   const { mask, threshold, maxDiffPixels } = parsed.data;
   const out = filePath(parsed.data.out);
   const before = await readScreenshot(filePath(parsed.data.before));

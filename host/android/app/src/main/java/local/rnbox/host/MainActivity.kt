@@ -41,7 +41,7 @@ class MainActivity : SessionActivity() {
         super.onCreate(null)
         status = TextView(this).apply {
             gravity = Gravity.CENTER
-            text = "RNBox · Откройте ссылку из rnbox start"
+            text = "RNBox · Open the link from rnbox start"
         }
         stage = FrameLayout(this).apply {
             id = View.generateViewId()
@@ -74,7 +74,7 @@ class MainActivity : SessionActivity() {
     private fun connect(request: Request?) {
         if (request == null) return
         connection?.close()
-        status.text = "RNBox · Подключение…"
+        status.text = "RNBox · Connecting…"
         val next = Connection()
         connection = next
         next.open(request)
@@ -145,7 +145,7 @@ class MainActivity : SessionActivity() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             main.post {
                 if (connection !== this) return@post
-                status.text = "RNBox · Подключено"
+                status.text = "RNBox · Connected"
                 send(hello(run, BuildConfig.RNBOX_BUILD_KEY, capture = Build.VERSION.SDK_INT >= 29))
             }
         }
@@ -175,7 +175,7 @@ class MainActivity : SessionActivity() {
             sessions.close()
             if (!socket.close(1000, null)) socket.cancel()
             status.visibility = View.VISIBLE
-            status.text = "RNBox · Соединение закрыто"
+            status.text = "RNBox · Connection closed"
         }
     }
 }

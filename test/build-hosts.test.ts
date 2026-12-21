@@ -8,7 +8,7 @@ import { runner } from '../src/build/run.js';
 import { temp } from './fixture.js';
 
 const unsupported = { ok: false as const, issue: issueFor('android', 'project', 'PROJECT_INCOMPATIBLE',
-  'Требуется нативный код приложения', 'Используйте Injected.') };
+  'The app requires native code', 'Use Injected.') };
 const supported = { ok: true as const };
 
 test('auto prefers managed and only selects injected on confirmed structural incompatibility', () => {

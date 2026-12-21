@@ -185,22 +185,22 @@ export class AppError extends Error {
     readonly targets?: string[],
   ) {
     super(code);
-    this.reason = outcome === 'unknown' ? 'Нет подтверждения результата команды.' : code;
+    this.reason = outcome === 'unknown' ? 'Command outcome unconfirmed.' : code;
     const hints: Record<string,string> = {
-      VERSION_MISMATCH: 'Обновите клиент и Debug-мост до согласованной версии и перезапустите слушатель.',
-      EVENTS_LOST: 'Запись неполная. Проверьте счётчики потерь и получите новый курсор.',
-      AMBIGUOUS_TARGET: 'Укажите targetId или session.',
-      UNSUPPORTED: 'Проверьте доступные операции в status.',
-      NO_TARGET: 'Подключите приложение в текущем проекте.',
-      NO_LISTENER: 'Запустите rnbox embedded start для этой установки.',
-      DISCONNECTED: 'Проверьте подключение Debug-приложения.',
-      CONTEXT_REQUIRED: 'Восстановите RNBOX_CONTEXT или выберите цель явно.',
-      CONTEXT_LOST: 'Проверьте проект и RNBOX_CONTEXT или выберите цель явно.',
-      STALE_TARGET: 'Подтвердите новый адрес приложения.',
-      STALE_REF: 'Получите новую ссылку через inspect.',
+      VERSION_MISMATCH: 'Update the client and Debug bridge to matching versions and restart the listener.',
+      EVENTS_LOST: 'The recording is incomplete. Check the loss counters and get a new cursor.',
+      AMBIGUOUS_TARGET: 'Specify targetId or session.',
+      UNSUPPORTED: 'Check available operations in status.',
+      NO_TARGET: 'Connect the app in the current project.',
+      NO_LISTENER: 'Run rnbox embedded start for this installation.',
+      DISCONNECTED: 'Check the Debug app connection.',
+      CONTEXT_REQUIRED: 'Restore RNBOX_CONTEXT or select the target explicitly.',
+      CONTEXT_LOST: 'Check the project and RNBOX_CONTEXT or select the target explicitly.',
+      STALE_TARGET: 'Confirm the new app address.',
+      STALE_REF: 'Get a fresh reference with inspect.',
     };
-    this.hint = outcome === 'unknown' ? 'Проверьте состояние приложения перед повтором.' :
-      hints[code] ?? 'Проверьте контекст и адрес приложения в status.';
+    this.hint = outcome === 'unknown' ? 'Check the app state before retrying.' :
+      hints[code] ?? 'Check the context and app address in status.';
   }
 }
 export function selectNode(tree: AppSnapshot, testID: string) {
