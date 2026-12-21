@@ -20,6 +20,7 @@ public final class RNBoxNetwork {
 
   private final ReactApplicationContext context;
   private final List<?> routes;
+  private final Route[] compiled;
   private final Map<Long, Permit> pending = new LinkedHashMap<>();
   private RNBoxMetrics.Witness previous;
   private volatile NetworkingModule original;
@@ -28,6 +29,7 @@ public final class RNBoxNetwork {
   RNBoxNetwork(ReactApplicationContext context, Object policy) {
     this.context = context;
     routes = (List<?>) ((Map<?, ?>) policy).get("routes");
+    compiled = new Route[routes.size()];
   }
 
   List<String> measures() {
@@ -39,14 +41,15 @@ public final class RNBoxNetwork {
   }
 
   static final class Route {
-    final String origin;
-    final String[] path;
-    final List<?> methods;
+    private final String origin, template;
+    private final String[] path;
+    private final List<?> methods;
     final boolean request, response;
 
     Route(Map<?, ?> rule) {
       origin = (String) rule.get("origin");
-      path = ((String) rule.get("path")).split("/", -1);
+      template = (String) rule.get("path");
+      path = template.split("/", -1);
       methods = (List<?>) rule.get("methods");
       request = direction(rule.get("request"));
       response = direction(rule.get("response"));
@@ -54,6 +57,24 @@ public final class RNBoxNetwork {
 
     private static boolean direction(Object fields) {
       return !((List<?>) ((Map<?, ?>) fields).get("pointers")).isEmpty();
+    }
+
+    boolean current(Map<?, ?> rule) {
+      return origin.equals(rule.get("origin")) && template.equals(rule.get("path")) &&
+          methods == rule.get("methods") && request == direction(rule.get("request")) &&
+          response == direction(rule.get("response"));
+    }
+
+    private static boolean parameter(String url, int start, int end) {
+      int length = end - start;
+      if (length < 1 || length > 128 || (length == 1 && url.charAt(start) == '.') ||
+          (length == 2 && url.startsWith("..", start))) return false;
+      for (int i = start; i < end; i++) {
+        char c = url.charAt(i);
+        if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+            c == '.' || c == '_' || c == '~' || c == '-')) return false;
+      }
+      return true;
     }
 
     boolean matches(String method, String url) {
@@ -64,18 +85,20 @@ public final class RNBoxNetwork {
         char c = url.charAt(i);
         if (c <= 32 || c == 127 || c == '#' || c == '\\' || (i > end && c == ';')) return false;
       }
-      String raw = url.substring(origin.length(), end);
-      if (raw.isEmpty()) raw = "/";
-      if (!raw.startsWith("/") || raw.length() > 512) return false;
-      String[] parts = raw.split("/", -1);
-      if (path.length != parts.length) return false;
-      for (int i = 1; i < parts.length; i++) {
-        String part = parts[i];
-        if (path[i].startsWith(":")) {
-          if (part.equals(".") || part.equals("..") || !part.matches("[a-zA-Z0-9._~-]{1,128}")) return false;
-        } else if (!path[i].equals(part)) return false;
+      // Match the original spelling without allocating or decoding URL segments.
+      int pos = origin.length();
+      if (pos == end) return template.equals("/");
+      if (end - pos > 512) return false;
+      for (int i = 1; i < path.length; i++) {
+        if (pos >= end || url.charAt(pos) != '/') return false;
+        int start = ++pos;
+        while (pos < end && url.charAt(pos) != '/') pos++;
+        String part = path[i];
+        if (part.startsWith(":")) {
+          if (!parameter(url, start, pos)) return false;
+        } else if (pos - start != part.length() || !url.startsWith(part, start)) return false;
       }
-      return true;
+      return pos == end;
     }
   }
 
@@ -120,13 +143,15 @@ public final class RNBoxNetwork {
   synchronized boolean open(RNBoxTrace owner, Map<String, ?> fields, long deadline) {
     long attempt = (Long) fields.get("attempt");
     long index = (Long) fields.get("routeIndex");
-    if (attempt <= last || pending.size() >= 32 || index < 0 || index >= routes.size()) return false;
+    if (attempt <= last || pending.size() >= 32 || index < 0 || index >= routes.size() || index >= compiled.length) return false;
     Map<?, ?> rule = (Map<?, ?>) routes.get((int) index);
     if (!(rule.get("extensions") instanceof List) || !((List<?>) rule.get("extensions")).contains("transport")) return false;
     NetworkingModule module = context.getNativeModule(NetworkingModule.class);
     if (module == null || module.getClass() != NetworkingModule.class || (original != null && original != module)) return false;
     original = module;
-    Permit p = new Permit(owner, fields, new Route(rule), deadline);
+    Route route = compiled[(int) index];
+    if (route == null || !route.current(rule)) compiled[(int) index] = route = new Route(rule);
+    Permit p = new Permit(owner, fields, route, deadline);
     last = attempt;
     if (!p.live() || !context.getNativeModulesMessageQueueThread().runOnQueue(() -> {
       synchronized (this) { p.entered = p.live(); }

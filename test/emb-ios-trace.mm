@@ -227,6 +227,23 @@ static void fastVectors() {
   auto empty = [s, drain] {
     assert(!drain().count && !s->pairs.count && !s->queued);
   };
+  // Sharing a match must preserve every candidate. A distinct matching
+  // route still makes the request ambiguous, even with identical fields.
+  reset();
+  for (int i = 1; i <= 32; ++i) open(i);
+  Sample *shared = send(99);
+  assert(s->pairs.count == 1 && ((RNBoxPair *)s->pairs.firstObject)->eligible.count == 32);
+  metrics(shared,32); finish(shared);
+  assert(confirm(32,99)); expect(32,99,32);
+  reset(); open(1);
+  NSDictionary *savedProfile = profile;
+  NSDictionary *original = profile[@"policy"][@"networkInspector"][@"routes"][0];
+  profile = @{@"policy":@{@"networkInspector":@{@"routes":@[original, [original mutableCopy]]}}};
+  assert(attemptCommand(s, @"open", scoped(@{@"attempt":@2, @"routeIndex":@1, @"remainingMs":@8000})));
+  Sample *ambiguous = send(100);
+  assert(!s->pairs.count);
+  metrics(ambiguous,1); finish(ambiguous); empty();
+  profile = savedProfile;
   // All three tasks share a rule. The foreign task never receives a grant.
   reset(); open(1); open(2);
   Sample *a = send(11), *b = send(22), *foreign = send(33);

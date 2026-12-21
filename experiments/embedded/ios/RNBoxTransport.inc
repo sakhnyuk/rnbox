@@ -343,7 +343,9 @@ static RNBoxPair *pairForTask(RNBoxTrace *s, NSURLSessionTask *task) {
       NSDictionary *rule = nil;
       for (NSNumber *n in s->attempts) {
         RNBoxAttempt *pending = s->attempts[n];
-        if (!allowedHop(pending->rule, request)) continue;
+        // This exact rule already matched this request under the same lock.
+        // A different matching rule still makes ownership ambiguous.
+        if (pending->rule != rule && !allowedHop(pending->rule, request)) continue;
         if (rule && rule != pending->rule) { pair = nil; break; }
         if (!pair) {
           scope = s->key;

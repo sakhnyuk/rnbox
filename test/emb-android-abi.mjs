@@ -196,6 +196,49 @@ try {
       }
       void confirm(int i, long rid) {assert signal("confirm",fields().put("attempt",i).put("rid",rid)).equals("true");}
       void empty() {assert cmd("drain",fields()).equals("[]");}
+      void routes() throws Exception {
+        var rule = new HashMap<String,Object>();
+        String host = "https://example.org";
+        rule.put("origin",host);
+        rule.put("path","/tasks/:id");
+        rule.put("methods",List.of("GET"));
+        rule.put("extensions",List.of("transport"));
+        rule.put("request",Map.of("pointers",List.of()));
+        rule.put("response",Map.of("pointers",List.of("/id")));
+        var network = new RNBoxNetwork(context,Map.of("routes",List.of(rule)));
+        var field = RNBoxNetwork.class.getDeclaredField("pending");
+        field.setAccessible(true);
+        var pending = (Map<?,?>) field.get(network);
+        var permit = new HashMap<String,Object>();
+        permit.put("routeIndex",0L);
+        permit.put("epoch",scope.getString("epoch"));
+        java.util.function.LongFunction<RNBoxNetwork.Route> open = i -> {
+          permit.put("attempt",i);
+          if (!network.open(trace,Map.copyOf(permit),5000)) return null;
+          return ((RNBoxNetwork.Permit) pending.get(i)).route;
+        };
+        var original = open.apply(1);
+        assert original.matches("GET",host+"/tasks/aZ09._~-?q=a/b");
+        assert original.matches("GET",host+"/tasks/"+"a".repeat(128));
+        for (String id : List.of("",".","..","1/","1/x","é","%20","a:b","1#f","1?x;y","a".repeat(129)))
+          assert !original.matches("GET",host+"/tasks/"+id) : id;
+        assert !original.matches("GET",host+".com/tasks/1");
+        assert !original.matches("GET",host+"/tasks2/1");
+        assert open.apply(2) == original;
+        rule.put("extensions",List.of("correlation"));
+        assert open.apply(3) == null;
+        rule.put("extensions",List.of("transport"));
+        rule.put("methods",List.of("POST"));
+        assert !open.apply(4).matches("GET",host+"/tasks/1");
+        rule.put("response",Map.of("pointers",List.of()));
+        assert !open.apply(5).response;
+        rule.put("path","/");
+        var root = open.apply(6);
+        assert root.matches("POST",host) && root.matches("POST",host+"/") && root.matches("POST",host+"?q=/");
+        assert !root.matches("POST",host+"//") && !root.matches("POST",host+"/tasks/1");
+        network.clear();
+        context.flush();
+      }
       JSONObject ticket(int ms) {
         return fields().put("nonce", UUID.randomUUID().toString()).put("remainingMs",ms);
       }
@@ -235,6 +278,7 @@ try {
         press();
         SystemClock.now=0;
         activate();
+        routes();
         assert cmd("renew",fields().put("remainingMs","100")).equals("false");
         assert cmd("renew",fields().put("remainingMs",100).put("extra",1)).equals("false");
         assert cmd("renew",fields().put("generation",2).put("remainingMs",100)).equals("false");
