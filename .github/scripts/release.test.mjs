@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { checkPackages, names, published, releaseNotes, versionChanged } from './release.mjs';
 
 test('only increasing stable versions start a release', () => {
@@ -55,6 +56,25 @@ test('approval requires the exact public version, latest tag and matching bytes'
   await assert.rejects(published(pkg, mock(metadata, new Response('other'))));
   dist.integrity = 'sha512-other';
   await assert.rejects(published(pkg, mock(metadata)), /Unexpected registry integrity/);
+});
+
+test('only manual rehearsals accept different gzip encodings of the exact same tar', async () => {
+  const digest = bytes => 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+  const tar = Buffer.from('package contents');
+  const rebuilt = gzipSync(tar, { level: 1 });
+  const original = gzipSync(tar, { level: 9 });
+  const pkg = { name: 'rnbox', version: '0.1.0', integrity: digest(rebuilt),
+    tarIntegrity: digest(tar), tarSize: tar.length };
+  const mock = (bytes, integrity = digest(bytes)) => async url => {
+    const dist = { integrity, tarball: 'https://registry.npmjs.org/rnbox/-/rnbox-0.1.0.tgz' };
+    if (url.href === dist.tarball) return new Response(bytes);
+    return Response.json({ versions: { [pkg.version]: { ...pkg, dist } }, 'dist-tags': { latest: pkg.version } });
+  };
+  await assert.rejects(published(pkg, mock(original)), /Unexpected registry integrity/);
+  const rehearse = request => published(pkg, request, { rehearsal: true });
+  assert.equal((await rehearse(mock(original))).integrity, digest(original));
+  await assert.rejects(rehearse(mock(original, pkg.integrity)), /Unexpected download integrity/);
+  await assert.rejects(rehearse(mock(gzipSync('changed contents'))), /Unexpected tar contents/);
 });
 
 test('the release PR keeps npm manifests, release notes and installation pins together', () => {
