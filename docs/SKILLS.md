@@ -4,7 +4,7 @@ The project skill points agents to topics shipped with the installed packages. R
 
 ## Use a trusted CLI
 
-Set `RNBOX_SOURCE` to an absolute built checkout or a trusted tools installation's `node_modules/rnbox`. For a source build run `npm ci && npm run build` there with Node 26 and npm 11. Avoid arbitrary project executables and npx downloads. From the app directory run
+Follow [npm setup](EMBEDDED-SETUP.md#check-the-project) and point `RNBOX_SOURCE` at the absolute path to the tools installation's `node_modules/rnbox`. For a source build run `npm ci && npm run build` there with Node 26 and npm 11. Avoid arbitrary project executables and npx downloads. From the app directory run
 
 ```sh
 rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }

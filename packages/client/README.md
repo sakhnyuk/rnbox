@@ -1,6 +1,6 @@
 # @rnbox/client
 
-This Node.js 26 workspace provides [application types](src/app.ts), [Embedded schemas](src/embedded.ts) and the [local channel](src/channel.ts). For a configured app, start with [connect from rnbox](../../docs/APPLICATION.md). Release the connection with `app.close()`.
+The RNBox CLI and SDKs share this package for application types, Embedded schemas and the local channel. Installing `rnbox@0.1.0` brings in the matching client automatically. Use Node 26 and [connect from rnbox](https://rnbox.dev/docs/typescript/) in a separate tools directory.
 
 ## Read a traced request from Embedded Debug
 
@@ -35,7 +35,7 @@ try {
 }
 ```
 
-The wait selects the first completed match. For a count, inspect all pages and loss counters before clearing. A missing action ID or a timeout leaves the effect uncertain. Check the UI and server before considering another write. A later React commit alone cannot establish the cause of a UI change. See the [inspection guide](../../docs/INSPECTION.md) and [network instructions](skills/network.md).
+The wait selects the first completed match. For a count, inspect all pages and loss counters before clearing. A missing action ID or a timeout leaves the effect uncertain. Check the UI and server before considering another write. A later React commit alone cannot establish the cause of a UI change. See the [inspection guide](https://rnbox.dev/docs/network/) or run `rnbox skills network`.
 
 ## Embedded contract
 

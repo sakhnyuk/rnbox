@@ -4,21 +4,35 @@ Debug and test React Native apps with AI coding agents.
 
 RNBox gives your agent a CLI and a TypeScript API for a running app. It can trace a native view back to the JSX that rendered it, interact with the app and check the result.
 
-[Website](https://rnbox.dev/) · [Docs](https://rnbox.dev/docs/) · [Installation](#installation) · [TypeScript API](docs/APPLICATION.md) · [Hosted sessions](docs/SESSIONS.md)
+[Website](https://rnbox.dev/) · [Docs](https://rnbox.dev/docs/) · [Installation](#installation) · [TypeScript API](https://rnbox.dev/docs/typescript/) · [Hosted sessions](https://rnbox.dev/docs/sessions/)
 
 ## What can an agent investigate?
 
 | Ask your agent | What it can check |
 | --- | --- |
-| “Which request did Save start?” | [Check the action evidence](docs/INSPECTION.md#did-this-press-start-the-request) on a compatible Embedded Debug target and verify the resulting UI. |
-| “Why does Save fail?” | [Trace the XHR](packages/client/skills/network.md), check the types of allowed JSON fields and locate the call site. |
-| “Where is this field rendered?” | [Inspect the native tree](docs/INSPECTION.md) and follow the React owner chain to a source location. |
-| “Why is typing slow?” | [Record React commits](packages/performance/skills/performance.md) during the same interaction before and after a change. |
-| “Did the fix work?” | [Repeat the failing steps](packages/test/skills/e2e.md) and wait for the expected UI state. |
+| “Which request did Save start?” | [Check the action evidence](https://github.com/sakhnyuk/rnbox/blob/main/docs/INSPECTION.md#did-this-press-start-the-request) on a compatible Embedded Debug target and verify the resulting UI. |
+| “Why does Save fail?” | [Trace the XHR](https://rnbox.dev/docs/network/), check the types of allowed JSON fields and locate the call site. |
+| “Where is this field rendered?” | [Inspect the native tree](https://rnbox.dev/docs/native/) and follow the React owner chain to a source location. |
+| “Why is typing slow?” | [Record React commits](https://rnbox.dev/docs/performance/) during the same interaction before and after a change. |
+| “Did the fix work?” | [Repeat the failing steps](https://rnbox.dev/docs/verify/) and wait for the expected UI state. |
 
 ## Installation
 
-Installation instructions will be available here when the RNBox packages are published on npm.
+Use Node 26 and npm 11. [Copy the install prompt](https://rnbox.dev/#install) into your coding agent in a trusted bare React Native app. The agent checks your project, plans the Debug changes and verifies the running app. [Check compatibility](https://rnbox.dev/docs/compatibility/) before building.
+
+To install the CLI yourself, use a separate tools directory outside the app. Run the following from the app root once version 0.1.0 is available on npm.
+
+```sh
+tools="$HOME/.rnbox-tools/0.1.0"
+mkdir -p -m 700 "$tools"
+npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0
+export RNBOX_SOURCE="$tools/node_modules/rnbox"
+rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }
+rnbox skills install
+rnbox embedded doctor --json
+```
+
+The CLI includes `@rnbox/client`. For joint assertions or React measurements, add `@rnbox/test@0.1.0` or `@rnbox/performance@0.1.0` to the same install command. Follow the [Debug setup guide](https://rnbox.dev/docs/install/) to connect your app.
 
 ## Compatibility and limits
 

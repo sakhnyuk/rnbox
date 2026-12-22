@@ -87,13 +87,13 @@ export default function Landing({ prompt: template }) {
           <div>
             <h2>Set up your agent.</h2>
             <p>
-              The npm packages are coming soon. Follow the{" "}
-              <a href="https://github.com/sakhnyuk/rnbox/releases">GitHub releases</a>{" "}
-              for updates.
+              Choose a task and paste the prompt into your coding agent in a
+              trusted bare React Native project. Your agent installs RNBox
+              from npm outside the app and checks the Debug build.
             </p>
             <p>
-              Already have RNBox? Choose a task and paste the prompt into your
-              coding agent in a trusted bare React Native project.
+              Use Node 26 and npm 11.{" "}
+              <a href="/docs/compatibility/">Check compatibility</a>
             </p>
           </div>
           <div className="builder">
@@ -109,12 +109,12 @@ export default function Landing({ prompt: template }) {
                 </button>
               ))}
             </fieldset>
-            <label htmlFor="sourcePath">Path to RNBox</label>
+            <label htmlFor="sourcePath">Existing RNBox path (optional)</label>
             <input
               id="sourcePath"
               value={options.path}
               onChange={(e) => update({ path: e.target.value })}
-              placeholder="/Users/you/Code/rnbox"
+              placeholder="/Users/you/.rnbox-tools/0.1.0/node_modules/rnbox"
               autoComplete="off"
               aria-invalid={!!invalid}
               aria-describedby="pathHelp"
@@ -122,7 +122,7 @@ export default function Landing({ prompt: template }) {
             <small id="pathHelp">
               {invalid
                 ? "Use an absolute path starting with /."
-                : "Leave blank to have your agent ask for the path."}
+                : "Leave blank to use npm or your configured RNBOX_SOURCE."}
             </small>
             <label className="authorize">
               <input

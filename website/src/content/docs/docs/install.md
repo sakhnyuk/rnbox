@@ -3,23 +3,24 @@ title: Install with your agent
 description: Configure a Debug bridge in a trusted bare React Native project.
 ---
 
-The npm packages are coming soon. Installation instructions will appear here when they ship. Follow [GitHub releases](https://github.com/sakhnyuk/rnbox/releases) for updates.
-
-The steps below assume you already have RNBox. Use a trusted app with synthetic data, an absolute path to your RNBox installation and a device or simulator for the target platform. Check [compatibility](/docs/compatibility/) before editing native files.
+Use Node 26, npm 11 and a trusted bare React Native app with synthetic data. Check [compatibility](/docs/compatibility/) and choose a simulator or emulator before editing native files.
 
 ## Copy the prompt
 
-[Build a prompt](/#install) for UI, network, performance or all features. Paste it into the agent working in your **application directory**. For a first inspection, you can also copy this short version.
+[Build a prompt](/#install) for UI, network or profiling. Paste it into the agent working in your **application directory**. Leave the path blank for a new npm installation. The prompt keeps text access off unless you opt in.
 
-```text
-Inspect the native views of this trusted bare React Native app.
-Ask me for the absolute path to my trusted RNBox installation.
-Follow its skills install topic. Show the plan before applying it.
-Use Embedded in Debug only. Keep text access off.
-Preserve normal startup, verify the live target and read the tree.
-Compare Release with a clean baseline. Leave the project skill
-and removal instructions. Keep keys and Debug artifacts private.
+## Install the CLI yourself
+
+If the agent already installed RNBox, reuse its `RNBOX_SOURCE` and skip to the plan. Otherwise run this from the app root to keep the tools outside your app dependencies.
+
+```sh
+tools="$HOME/.rnbox-tools/0.1.0"
+mkdir -p -m 700 "$tools"
+npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0
+export RNBOX_SOURCE="$tools/node_modules/rnbox"
 ```
+
+The CLI installs `@rnbox/client` automatically. For [joint checks](/docs/verify/) or [profiling](/docs/performance/), append `@rnbox/test@0.1.0` or `@rnbox/performance@0.1.0` to the install command. Keep this directory for later sessions.
 
 ## Check the plan
 

@@ -1,7 +1,15 @@
 {
   "name": "rnbox",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Debug and test React Native apps with AI coding agents using the RNBox CLI and TypeScript API.",
+  "homepage": "https://rnbox.dev/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sakhnyuk/rnbox.git"
+  },
+  "bugs": { "url": "https://github.com/sakhnyuk/rnbox/issues" },
+  "keywords": ["react-native", "debugging", "testing", "rnbox"],
+  "publishConfig": { "access": "public" },
   "license": "MIT",
   "type": "module",
   "workspaces": ["packages/*"],
@@ -106,7 +114,7 @@
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "@rnbox/client": "0.0.0",
+    "@rnbox/client": "0.1.0",
     "semver": "7.8.6",
     "ws": "8.23.3",
     "zod": "4.6.7"

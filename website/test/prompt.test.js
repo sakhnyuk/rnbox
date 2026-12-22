@@ -14,7 +14,13 @@ for (const [task, instruction] of Object.entries(tasks)) {
     () => {
       const prompt = buildPrompt(template, { task, path: "" });
       assert.ok(prompt.includes(instruction));
-      assert.match(prompt, /absolute path to RNBox/);
+      assert.ok(prompt.includes('npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0'));
+      assert.ok(prompt.includes('export RNBOX_SOURCE="$tools/node_modules/rnbox"'));
+      assert.equal(
+        prompt.includes("@rnbox/performance@0.1.0"),
+        ["Performance", "All"].includes(task),
+      );
+      assert.doesNotMatch(prompt, /\[(setup|task|path|consent)\]/);
       assert.match(prompt, /Keep text access off/);
       assert.doesNotMatch(prompt, /I authorize/);
       assert.match(prompt, /skills install/);
@@ -26,6 +32,7 @@ test("a path is literal and test-data access is opt-in", () => {
   const path = "/Users/dev/RNBox [task] $&";
   const prompt = buildPrompt(template, { task: "All", path, consent: true });
   assert.ok(prompt.includes(path));
+  assert.doesNotMatch(prompt, /npm install/);
   assert.match(prompt, /I authorize --test-data/);
   assert.doesNotMatch(prompt, /Keep text access off/);
 });

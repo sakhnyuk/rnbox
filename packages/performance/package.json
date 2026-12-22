@@ -1,7 +1,16 @@
 {
   "name": "@rnbox/performance",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Measure React commits and compare repeatable interactions in React Native with RNBox.",
+  "homepage": "https://rnbox.dev/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sakhnyuk/rnbox.git",
+    "directory": "packages/performance"
+  },
+  "bugs": { "url": "https://github.com/sakhnyuk/rnbox/issues" },
+  "keywords": ["react-native", "debugging", "testing", "rnbox"],
+  "publishConfig": { "access": "public" },
   "license": "MIT",
   "type": "module",
   "exports": { ".": "./dist/index.js" },
@@ -14,6 +23,6 @@
     "skills/catalog.json", "skills/performance.md"
   ],
   "scripts": { "build": "tsc -p tsconfig.json" },
-  "dependencies": { "@rnbox/client": "0.0.0" },
+  "dependencies": { "@rnbox/client": "0.1.0" },
   "engines": { "node": ">=26" }
 }
