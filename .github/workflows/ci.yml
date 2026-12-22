@@ -48,6 +48,9 @@ jobs:
       - name: Build and test packages, including npm archives
         run: npm test
 
+      - name: Test release checks
+        run: node --test .github/scripts/release.test.mjs
+
       - name: Test compatibility fixtures
         run: node --test compatibility/*.test.mjs
 
