@@ -16,8 +16,8 @@ concurrency:
 jobs:
   packages:
     name: RNBox packages
-    # iOS project editing tests use Apple's plutil.
-    runs-on: macos-latest
+    # Project editing tests need Apple's plutil. Use Intel to avoid ARM runner shortages.
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -47,6 +47,9 @@ jobs:
 
       - name: Build and test packages, including npm archives
         run: npm test
+
+      - name: Test release checks
+        run: node --test .github/scripts/release.test.mjs
 
       - name: Test compatibility fixtures
         run: node --test compatibility/*.test.mjs
