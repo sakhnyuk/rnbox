@@ -1,14 +1,19 @@
 # Install RNBox with a coding agent
 
-Replace the task and path, then paste this into the agent working in your app.
+Replace the task, then paste this into the agent working in your app.
 
 ```text
 My task is [describe the bug or check]. Work in this trusted bare React Native app.
-Set RNBOX_SOURCE to [absolute path to RNBox]. If the source checkout is unbuilt,
-run npm ci && npm run build there with Node 26 and npm 11. Skip that for a built package.
+Use Node 26 and npm 11. Reuse my trusted RNBOX_SOURCE if configured. Otherwise
+install rnbox@0.1.0 from npm in a separate private tools directory outside the app
+at "$HOME/.rnbox-tools/0.1.0" with --ignore-scripts --save-exact. Add @rnbox/test@0.1.0
+for joint assertions or @rnbox/performance@0.1.0 for measurements as needed.
+Set RNBOX_SOURCE to the absolute path of node_modules/rnbox in that directory.
+If a package is unavailable or there is an installation conflict, stop and explain.
+Never use npx or a CLI found in the app. Keep the app dependencies unchanged.
+
 Run node "$RNBOX_SOURCE/bin/rnbox" skills --json and read the install topic with the
-same CLI. If unavailable, consult docs/EMBEDDED-SETUP.md in that directory.
-Suggest useful updates once. Wait for my approval before updating anything.
+same CLI. Suggest useful updates once. Wait for my approval before updating anything.
 
 Check dependencies, Metro, native entry points and devices. Show the exact plan
 with the minimum operations for my task. Apply it only to Debug. Keep text access

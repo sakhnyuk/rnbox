@@ -6,6 +6,7 @@ Choose Embedded for the app's own Debug runtime and native modules. For separate
 
 Use Node 26 and npm 11. Export an absolute RNBOX_SOURCE from a trusted location. Never resolve an arbitrary app executable or use npx.
 
+- For a fresh npm installation use a private directory outside the app. Set `tools="$HOME/.rnbox-tools/0.1.0"`, run `mkdir -p -m 700 "$tools"` and `npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0`. Add `@rnbox/test@0.1.0` for assertions or `@rnbox/performance@0.1.0` for measurements as needed. Export `RNBOX_SOURCE="$tools/node_modules/rnbox"`. Reuse an existing trusted installation. Confirm any changes to it first.
 - For sources run `npm ci && npm run build` in the checkout and use its root.
 - For verified archives use a private directory with package.json and a populated dependency cache. Run `npm install --offline --ignore-scripts --no-audit --no-fund ./archives/*.tgz` and set `RNBOX_SOURCE="$PWD/node_modules/rnbox"`. Include rnbox and @rnbox/client. Add @rnbox/test for joint assertions and @rnbox/performance for measure and analyze.
 

@@ -1,7 +1,16 @@
 {
   "name": "@rnbox/client",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Shared React Native inspection types, Debug bridge schemas and local transport for RNBox.",
+  "homepage": "https://rnbox.dev/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sakhnyuk/rnbox.git",
+    "directory": "packages/client"
+  },
+  "bugs": { "url": "https://github.com/sakhnyuk/rnbox/issues" },
+  "keywords": ["react-native", "debugging", "testing", "rnbox"],
+  "publishConfig": { "access": "public" },
   "license": "MIT",
   "type": "module",
   "exports": {

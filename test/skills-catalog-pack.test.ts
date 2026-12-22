@@ -72,6 +72,12 @@ function pack(cwd: string, destination?: string): Archive[] {
 
 function verifyArchive(dir: string, pkg: Archive) {
   const path = join(dir, pkg.filename);
+  const manifest = JSON.parse(execFileSync('tar', ['-xOzf', path, 'package/package.json'], { encoding: 'utf8' }));
+  assert.equal(manifest.name, pkg.name);
+  assert(!manifest.private);
+  assert.equal(manifest.publishConfig.access, 'public');
+  assert.notEqual(manifest.version, '0.0.0');
+  for (const file of ['LICENSE', 'README.md']) assert(paths(pkg).includes(file), pkg.name + ' missing ' + file);
   const list = execFileSync('tar', ['-tzf', path], { encoding: 'utf8' }).trim().split('\n').sort();
   assert.deepEqual(list, paths(pkg).map(p => 'package/' + p));
   assert(!execFileSync('tar', ['-xOzf', path], { maxBuffer: 16 * 1024 * 1024 }).includes(canary));
@@ -83,7 +89,7 @@ function put(file: string, data: string) {
   writeFileSync(file, data);
 }
 
-test('private tarballs exclude unrelated files and work together outside the workspace', async t => {
+test('release tarballs exclude unrelated files and work together outside the workspace', async t => {
   const stage = temp(t);
   const out = temp(t);
   // Preview the real workspace first. Only copy the selected files to the disposable staging area.

@@ -13,14 +13,14 @@ Relay was tested with React Native 0.88.2, React 19.3.0, Metro 0.87.3, Hermes an
 
 Install app dependencies. Before a fresh iOS install run `pod install --deployment` in ios and review the diff. Save a clean Release build for comparison. Keep a private `RNBOX_HOME` outside Git on the same filesystem. Use one checkout per installation.
 
-Set `RNBOX_SOURCE` to the absolute checkout path. Skip the build for a prepared package. Run from the app root with Node 26 and npm 11.
+Run from the app root with Node 26 and npm 11. For a new installation use a private tools directory outside the app. Add `@rnbox/test@0.1.0` for the optional TypeScript check and `@rnbox/performance@0.1.0` for measurements. If you already have a trusted installation, keep its absolute `RNBOX_SOURCE` and start at the shell function.
 
 ```sh
-export RNBOX_SOURCE
-# Only for a source checkout
-(cd "$RNBOX_SOURCE" && npm ci && npm run build)
-# From the app for either installation
-rnbox() { node "$RNBOX_SOURCE/bin/rnbox" "$@"; }
+tools="$HOME/.rnbox-tools/0.1.0"
+mkdir -p -m 700 "$tools"
+npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0
+export RNBOX_SOURCE="$tools/node_modules/rnbox"
+rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }
 rnbox skills --json
 rnbox skills install
 rnbox embedded doctor --json
@@ -118,13 +118,10 @@ Expect `ready: true` and verify the connected target, runtime, connection ID, da
 
 ## Optional TypeScript check
 
-This example uses a built source checkout and a Relay list with a create button. Run it from the app root.
+This example uses the npm installation with `@rnbox/test` and a Relay list with a create button. Run it from the app root. The temporary script resolves packages from the tools directory.
 
 ```sh
-runner=$(mktemp -d)
-mkdir "$runner/node_modules"
-ln -s "$RNBOX_SOURCE" "$runner/node_modules/rnbox"
-ln -s "$RNBOX_SOURCE/node_modules/@rnbox" "$runner/node_modules/@rnbox"
+runner=$(mktemp -d "$tools/check.XXXXXX")
 cat > "$runner/check.mts" <<'TS'
 import { connect } from 'rnbox';
 import { createTest } from '@rnbox/test';

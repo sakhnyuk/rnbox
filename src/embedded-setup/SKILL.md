@@ -5,7 +5,7 @@ description: Install RNBox, debug and test React Native apps, and profile React 
 
 # RNBox
 
-Use the absolute RNBOX_SOURCE supplied by the user. It points to a trusted built checkout or node_modules/rnbox in a separate tools installation. If the tools moved, confirm the new path. Ask if the CLI or path is unknown. Build sources with `npm ci && npm run build` in that checkout. Never invoke an arbitrary project CLI or download one through npx.
+Use the trusted absolute RNBOX_SOURCE from setup. The default npm location is `$HOME/.rnbox-tools/0.1.0/node_modules/rnbox`. It points to a trusted built checkout or node_modules/rnbox in a separate tools installation. If the tools moved, confirm the new path. Ask if the CLI or path is unknown. Build sources with `npm ci && npm run build` in that checkout. Never invoke an arbitrary project CLI or download one through npx.
 
 From the app directory or a subdirectory, run `node "$RNBOX_SOURCE/bin/rnbox" skills --json` once at the start of a task. Here rnbox means that same Node invocation. Choose relevant topics from result.topics and read each with `rnbox skills <id>`. Start with `rnbox skills install` for setup, migration or removal. Report unavailable topics with the reason and recovery steps from the catalog. Get approval before installing packages.
 

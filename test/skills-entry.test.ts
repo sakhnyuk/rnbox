@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import semver from 'semver';
 import { temp } from './fixture.js';
 import { readInstalledPackages } from '../src/skills/index.js';
 import { updateReport } from '../src/updates/index.js';
@@ -15,8 +16,8 @@ function fixture(t: TestContext) {
   const sdk = readInstalledPackages()['@rnbox/performance'];
   assert.equal(sdk.state, 'installed');
   writeFileSync(source, JSON.stringify({ schemaVersion: 1, channel: 'stable', packages: [{
-    name: '@rnbox/performance', version: '1.1.0', reason: 'profile-accuracy', clientRange: '0.0.0',
-    baseline: { version: '1.0.0', buildId: sdk.buildId },
+    name: '@rnbox/performance', version: semver.inc(sdk.version, 'patch'),
+    reason: 'profile-accuracy', clientRange: sdk.clientRange,
   }] }));
   function run(args: string[], expected = 0, env = {}) {
     const r = spawnSync(process.execPath, [resolve('bin/rnbox'), ...args, '--json'], {
