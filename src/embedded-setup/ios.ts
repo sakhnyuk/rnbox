@@ -5,7 +5,6 @@ import { basename } from 'node:path';
 import { z } from 'zod';
 import { checkEntry, checkScene } from '../build/ios/scene.js';
 import { expoIOS } from './expo-ios.js';
-import { profile } from '../project.js';
 import type { Check, ExpoIOSInput, ExpoProfile, IOSInput } from './contracts.js';
 import { checked, Files, one, requireMatch } from './project.js';
 
@@ -59,7 +58,8 @@ function xcode(files: Files) {
   }
   const { INFOPLIST_FILE, PRODUCT_BUNDLE_IDENTIFIER } = configs[0]!.buildSettings!;
   requireMatch(typeof INFOPLIST_FILE === 'string' && typeof PRODUCT_BUNDLE_IDENTIFIER === 'string' &&
-    /^[\w.-]+$/.test(PRODUCT_BUNDLE_IDENTIFIER));
+    // The React Native template derives the last segment from the product name.
+    /^[\w.-]+(?:\$\(PRODUCT_NAME(?::rfc1034identifier)?\))?$/.test(PRODUCT_BUNDLE_IDENTIFIER));
   for (const c of configs) {
     requireMatch(c.buildSettings?.INFOPLIST_FILE === INFOPLIST_FILE &&
       c.buildSettings.PRODUCT_BUNDLE_IDENTIFIER === PRODUCT_BUNDLE_IDENTIFIER);
@@ -98,7 +98,8 @@ function podsFor(files: Files, target: string): IOSInput['pods'] {
     !/:(?:hermes_enabled|fabric_enabled|new_arch_enabled)|USE_HERMES|RCT_NEW_ARCH_ENABLED/.test(podfile));
   const lock = files.read('ios/Podfile.lock');
   const names = lock.split('\n').map(line => line.trim());
-  for (const name of ['React-Core', 'React-Fabric']) requireMatch(names.includes('- ' + name + ' (' + profile['react-native'] + '):'));
+  const { version } = JSON.parse(files.read('node_modules/react-native/package.json'));
+  for (const name of ['React-Core', 'React-Fabric']) requireMatch(names.includes('- ' + name + ' (' + version + '):'));
   requireMatch(/^  - hermes-engine \([\d.]+\):/m.test(lock));
   if (!files.exists('ios/Pods/Manifest.lock')) return 'pending';
   return files.read('ios/Pods/Manifest.lock') === lock ? 'installed' : 'drift';

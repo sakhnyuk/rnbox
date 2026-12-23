@@ -65,6 +65,47 @@ for (const sdk of [58, 59] as const) {
   });
 }
 
+test('iOS accepts config plugin additions and inherited target settings', t => {
+  const f = iosSample(t, 58);
+  const discover = () => ios(f.files, [], 'main', f.expo);
+  // Expo generates this target list. DEBUG=1 comes from the project level.
+  f.o.debug.buildSettings.GCC_PREPROCESSOR_DEFINITIONS = ['$(inherited)', 'FB_SONARKIT_ENABLED=1'];
+  f.save();
+  assert.ok(discover());
+  f.o.debug.buildSettings.GCC_PREPROCESSOR_DEFINITIONS = ['FB_SONARKIT_ENABLED=1'];
+  f.save();
+  assert.equal(discover(), undefined);
+  delete f.o.debug.buildSettings.GCC_PREPROCESSOR_DEFINITIONS;
+  f.o.prod.buildSettings.GCC_PREPROCESSOR_DEFINITIONS = ['DEBUG=1'];
+  f.o.release.buildSettings.GCC_PREPROCESSOR_DEFINITIONS = ['$(inherited)'];
+  f.save();
+  assert.equal(discover(), undefined);
+  delete f.o.prod.buildSettings.GCC_PREPROCESSOR_DEFINITIONS;
+  f.save();
+  const original = f.read(f.appDelegate);
+  const scene = f.read(f.scene);
+  f.file(f.scene, 'import Analytics\n' + scene.replace('// Keep', 'func sceneDidBecomeActive(_ scene: UIScene) {}\n  // Keep'));
+  f.file(f.appDelegate, original.replace('let delegate = R', 'FirebaseApp.configure()\n#if DEBUG\n    Tools.start()\n#endif\n    let delegate = R')
+    .replace('return super', 'Maps.provide("key")\n    return super'));
+  assert.ok(discover());
+  for (const [from, to] of [
+    ['reactNativeFactory = factory', 'if enabled { reactNativeFactory = factory }'],
+    ['let factory =', '#if CUSTOM\n#endif\n    let factory ='],
+    ['return super', 'reactNativeFactory = factory\n    return super'],
+    ['return super', 'startReactNative()\n    return super'],
+  ] as const) {
+    f.file(f.appDelegate, original.replace(from, to));
+    assert.equal(discover(), undefined, to);
+  }
+});
+
+test('Android accepts Gradle scripts applied by Expo config plugins', t => {
+  const f = androidSample(t, 58);
+  const path = 'android/app/build.gradle';
+  f.file(path, f.read(path).replace('android {', 'apply from: new File("upload.gradle")\nandroid {'));
+  assert.ok(android(f.files, [], 'main', f.expo));
+});
+
 test('SwiftPM distinguishes the finalized mod from resolved local packages and rejects foreign linkage', t => {
   const f = iosSample(t, 59, true);
   const discover = () => ios(f.files, [], 'main', f.expo);

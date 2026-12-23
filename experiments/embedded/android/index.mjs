@@ -59,7 +59,7 @@ export async function nativeChanges(input) {
     const { expo } = adapter.js;
     if (expo) {
       const { correlation, transport } = traceGrants(policy);
-      check(!correlation.routes && !transport.routes && adapter.js.entry === 'expo-router/entry');
+      check(!correlation.routes && !transport.routes);
       const fresh = android(new Files(project), [], adapter.js.component, expo);
       check(fresh && isDeepStrictEqual(fresh, adapter.native));
     } else {

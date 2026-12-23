@@ -61,9 +61,12 @@ function targetFor(files: Files, expo: ExpoProfile, parse: (source: string) => X
       if (level.USE_HERMES !== undefined) requireMatch(['true', 'YES', '1'].includes(String(level.USE_HERMES)));
     }
     const debug = c.name === 'Debug';
-    requireMatch(/\bDEBUG=1\b/.test(String(settings.GCC_PREPROCESSOR_DEFINITIONS)) === debug);
-    if (!debug) requireMatch(!/\bDEBUG\b/.test(String(settings.GCC_PREPROCESSOR_DEFINITIONS) + ' ' +
-      String(settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS)));
+    // A target list normally extends the project list through $(inherited).
+    const expand = (key: string) => [c.buildSettings![key] ?? '$(inherited)'].flat().join(' ')
+      .replaceAll('$(inherited)', [parent.buildSettings![key] ?? ''].flat().join(' '));
+    const definitions = expand('GCC_PREPROCESSOR_DEFINITIONS');
+    requireMatch(/\bDEBUG=1(?!\S)/.test(definitions) === debug);
+    if (!debug) requireMatch(!/\bDEBUG\b/.test(definitions + ' ' + expand('SWIFT_ACTIVE_COMPILATION_CONDITIONS')));
   }
   function path(name: string, source: boolean) {
     const [id, ref] = one(Object.entries(objects).filter(([, o]) => o.isa === 'PBXFileReference' && o.path === target + '/' + name));
@@ -202,21 +205,32 @@ function delegates(files: Files, app: App) {
     return source.replace(/"(?:\\.|[^"\\\n])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, s =>
       s.startsWith('/') ? ' ' : /^"[\w./-]+"$/.test(s) ? s : '""').replace(/\s+/g, ' ').trim();
   }
+  // Config plugins add imports, statements and handlers. Keep them, but require
+  // the factory lifecycle and leave the two overridden scene methods to RNBox.
   const scene = swift(app.scene);
   one(files.read(app.scene).match(/^}[ \t]*\r?$/gm) ?? []);
-  requireMatch(/^(?:internal )?import Expo @objc\(SceneDelegate\) class SceneDelegate: ExpoAppSceneDelegate \{ \}$/.test(scene));
+  requireMatch(/^(?:(?:@\w+ |internal |public )*import \w+ )+@objc\(SceneDelegate\) class SceneDelegate: ExpoAppSceneDelegate \{.*\}$/.test(scene) &&
+    /\bimport Expo\b/.test(scene) && !/\bwillConnectTo\b|\bsceneDidDisconnect\b/.test(scene));
   const delegate = swift(app.appDelegate);
+  const launch = /public override func application\(\s*_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: \[UIApplication.LaunchOptionsKey: Any\]\? = nil\s*\) -> Bool \{(.*?)return super\.application\(application, didFinishLaunchingWithOptions: launchOptions\) \}/.exec(delegate)?.[1];
+  requireMatch(launch);
+  let at = -1;
+  const steps = ['let delegate = ReactNativeDelegate()', 'let factory = ExpoReactNativeFactory(delegate: delegate)',
+    'delegate.dependencyProvider = RCTAppDependencyProvider()', 'reactNativeDelegate = delegate', 'reactNativeFactory = factory'];
+  for (const step of steps) {
+    one(launch.split(step).slice(1));
+    const next = launch.indexOf(step);
+    requireMatch(next > at);
+    at = next;
+  }
+  // The factory must be created unconditionally.
+  requireMatch(!/[{}#]/.test(launch.slice(launch.indexOf(steps[0]!), at)));
   requireMatch(delegate.includes('@main class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {') &&
     delegate.includes('var reactNativeFactory: RCTReactNativeFactory?') &&
-    /public override func application\(\s*_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: \[UIApplication.LaunchOptionsKey: Any\]\? = nil\s*\) -> Bool \{ let delegate = ReactNativeDelegate\(\)/.test(delegate) &&
-    delegate.includes('let delegate = ReactNativeDelegate() let factory = ExpoReactNativeFactory(delegate: delegate) ' +
-      'delegate.dependencyProvider = RCTAppDependencyProvider() reactNativeDelegate = delegate reactNativeFactory = factory ' +
-      'return super.application(application, didFinishLaunchingWithOptions: launchOptions)') &&
     delegate.includes('class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {') &&
     delegate.includes('#if DEBUG return RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: ".expo/.virtual-metro-entry") ' +
       '#else return Bundle.main.url(forResource: "main", withExtension: "jsbundle") #endif') &&
     !/\b(?:reactNativeFactoryModuleName|startReactNative)\b/.test(delegate));
-  one(delegate.match(/#if\b/g) ?? []);
   one(delegate.match(/\breactNativeFactory\s*=/g) ?? []);
 }
 

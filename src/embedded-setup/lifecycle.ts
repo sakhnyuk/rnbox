@@ -9,7 +9,7 @@ import { connect } from '../app/index.js';
 import { forgetEmbeddedState, installations } from '../app/registry.js';
 import { withListenerStopped } from '../embedded-cli/index.js';
 import { traceGrants, type Observations, type PlanRequest } from './contracts.js';
-import { clearReplayStage, verifyExpo } from './expo-replay.js';
+import { clearReplayStage, restoreRegenerated, verifyExpo } from './expo-replay.js';
 import { analyzeEmbedded } from './doctor.js';
 import { planEmbedded } from './plan.js';
 import { check, exists, hash, inspectFile, journal, overlap, prepare, protectedFile, setupConfig, SetupError, skill, sourceRoot, subtract,
@@ -117,8 +117,9 @@ export function apply(root: string, options: Apply, observations: Observations) 
       if (prior.digest !== digest || prior.port !== port || prior.device !== device ||
           !isDeepStrictEqual(prior.request, request)) overlap();
       if (prior.phase === 'installed' || exists(store.record(prior))) {
+        const restored = await restoreRegenerated(store, prior);
         await installed(store, prior);
-        return summary(prior, false);
+        return summary(prior, restored);
       }
       revert(store, prior);
     }
@@ -193,6 +194,7 @@ export function remove(root: string, target: string) {
       else if (state.phase === 'removing') finishRemoval(store, state);
       else throw new AppError('MISSING_STATE');
     } else {
+      await restoreRegenerated(store, state);
       clearReplayStage(store, state);
       store.registration(state);
       if (state.expo?.generation === null && state.expo.replaying === null)

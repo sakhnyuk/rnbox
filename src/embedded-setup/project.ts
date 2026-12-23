@@ -1,8 +1,8 @@
 import { lstatSync, readFileSync, realpathSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
-import { satisfies } from 'semver';
-import { installedVersion, profile } from '../project.js';
+import { satisfies, validRange } from 'semver';
+import { installedVersion } from '../project.js';
 import { expoJavascript } from './expo-project.js';
 import type { Check, JSInput } from './contracts.js';
 
@@ -53,50 +53,50 @@ export class Files {
   }
 }
 
-// Recognize a small JS grammar without loading the app's Babel or Metro config.
-export function syntax(source: string) {
-  const token = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|'[^'\\\r\n]*'|"[^"\\\r\n]*"|[\w$]+|=>|[.,():={};\[\]]/y;
-  const result: string[] = [];
-  while (token.lastIndex < source.length) {
-    const part = token.exec(source)?.[0];
-    requireMatch(part);
-    if (/^\s|^\//.test(part)) continue;
-    result.push(part.startsWith("'") ? JSON.stringify(part.slice(1, -1)) : part);
-  }
-  return result.join(' ');
+// Compare registry ranges only. Workspace, file, git, catalog and alias
+// specifiers name a source, and the package manager already resolved it.
+export function matchesManifest(dep: { name?: unknown; version?: unknown }, name: string, range: unknown) {
+  requireMatch(typeof range === 'string' && typeof dep.version === 'string');
+  if (validRange(range)) requireMatch(dep.name === name && satisfies(dep.version, range, { includePrerelease: true }));
+  return dep.version;
 }
 
-const extensions = ['js', 'jsx', 'ts', 'tsx', 'json'];
-function candidates(base: string) {
-  return ['', '.android', '.ios', '.native'].flatMap(os => extensions.map(ext => base + os + '.' + ext));
+const extensions = ['ts', 'tsx', 'mjs', 'js', 'jsx', 'cjs', 'json'];
+// Resolve an extensionless module to one file. A platform override would make
+// the evaluated entry differ between platforms, so reject it.
+export function sourceFile(files: Files, path: string) {
+  const known = /^(.*)\.[cm]?[jt]sx?$/.exec(path);
+  const base = known?.[1] ?? path;
+  const dir = dirname(base);
+  // Match actual spelling even on case-insensitive filesystems (App.tsx vs app.json).
+  const siblings = new Set(files.list(dir));
+  requireMatch(!['.android', '.ios', '.native'].some(os => extensions.some(ext => siblings.has(basename(base) + os + '.' + ext))));
+  const found = known ? path : one(extensions.map(ext => base + '.' + ext).filter(p => siblings.has(basename(p))));
+  requireMatch(siblings.has(basename(found)) && lstatSync(files.path(found)).isFile());
+  return found;
+}
+
+// Metro and Babel settings belong to the project. Only locate the export that
+// the installer extends, without loading or interpreting the rest.
+export function commonJSConfig(files: Files, path: string) {
+  requireMatch(/(?:^|;)[ \t]*module\s*\.\s*exports\s*=(?!=)/m.test(files.read(path)));
 }
 
 function entry(files: Files) {
-  const name = JSON.parse(files.read('app.json')).name;
+  requireMatch(sourceFile(files, 'index') === 'index.js');
+  const source = files.read('index.js').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/[^\n]*/gm, '');
+  // The name links JS to the native entry points, which are checked separately.
+  const names = [...source.matchAll(/\bregisterComponent\s*\(\s*(?:(['"`])([\w.-]+)\1|[\w$.]+)\s*,/g)]
+    .map(match => match[2] ?? JSON.parse(files.read('app.json')).name);
+  const name = one([...new Set(names)]);
   requireMatch(typeof name === 'string' && /^[\w.-]+$/.test(name));
-  const source = syntax(files.read('index.js'));
-  const registration = /^import \{ AppRegistry \} from "react-native"(?: ;)? import (\w+) from "\.\/([\w./-]+)"(?: ;)? import \{ name as (\w+) \} from "\.\/app\.json"(?: ;)? AppRegistry \. registerComponent \( \3 , \( \) => \1 \)(?: ;)?$/;
-  const local = registration.exec(source)?.[2];
-  requireMatch(local && local.split('/').every(segment => /^[\w-]+(?:\.[\w-]+)*$/.test(segment)));
-  // Limit the first profile to one direct component file, without platform overrides.
-  // Match actual spelling even on case-insensitive filesystems (App.tsx vs app.json).
-  const siblings = new Set(files.list(dirname(local)));
-  const path = one([local, ...candidates(local)].filter(p => siblings.has(basename(p))));
-  requireMatch(!/\.(native|ios|android)\.[^.]+$/.test(path) && /\.[jt]sx?$/.test(path) &&
-    lstatSync(files.path(path)).isFile());
-  requireMatch(one(candidates('index').filter(p => files.exists(p))) === 'index.js');
   return name;
 }
 
 function metro(files: Files, manifest: string) {
-  const source = syntax(files.read('metro.config.js'));
-  const standard = /^const \{ (?:getDefaultConfig , mergeConfig|mergeConfig , getDefaultConfig) \} = require \( "@react-native\/metro-config" \)(?: ;)? const (\w+) = \{ \}(?: ;)? module \. exports = mergeConfig \( getDefaultConfig \( __dirname \) , \1 \)(?: ;)?$/;
-  requireMatch(standard.test(source));
+  commonJSConfig(files, 'metro.config.js');
   const app = createRequire(manifest);
-  const owner = app.resolve('@react-native/metro-config/package.json');
-  const transformer = '@react-native/metro-babel-transformer';
-  requireMatch(installedVersion(owner, transformer) === profile['react-native']);
-  const path = relative(files.root, createRequire(app.resolve('@react-native/metro-config')).resolve(transformer));
+  const path = relative(files.root, createRequire(app.resolve('@react-native/metro-config')).resolve('@react-native/metro-babel-transformer'));
   requireMatch(path.startsWith('node_modules/') && lstatSync(files.path(path)).isFile());
   return path;
 }
@@ -107,21 +107,21 @@ export function javascript(files: Files, checks: Check[]): JSInput | undefined {
     const pkg = JSON.parse(files.read('package.json'));
     requireMatch(pkg?.dependencies && typeof pkg.dependencies === 'object' && !Array.isArray(pkg.dependencies));
     if (pkg.dependencies.expo) return pkg;
-    requireMatch((pkg.main === undefined || pkg.main === 'index.js') && !pkg.dependencies?.expo && !pkg.babel && !pkg.metro);
+    requireMatch((pkg.main === undefined || pkg.main === 'index.js') && !pkg.metro);
     return pkg;
   });
   if (!pkg) return;
   if (pkg.dependencies.expo) return checked(checks, 'expo', 'Could not verify an Expo development build.',
-    'Check installed SDK 58 or 59, Router entry, dev client, Hermes, Fabric, static app.json and standard Expo Metro and Babel settings.',
+    'Check installed SDK 58 or 59, React 19.3, the package.json main entry, Hermes, Fabric and a CommonJS Metro config.',
     () => expoJavascript(files));
-  const rn = profile['react-native'];
-  const versions = { 'react-native': rn, react: profile.react, metro: profile.metro,
-    '@react-native/metro-config': rn, '@react-native/babel-preset': rn };
+  // Patch releases keep the source markers used by the instrumentation. Missing
+  // markers disable only the affected operation, which live status reports.
+  const versions = { 'react-native': '0.88.x', react: '19.3.x', metro: '0.87.x || 0.88.x' };
   for (const [name, version] of Object.entries(versions)) {
     checked(checks, name, 'Could not verify the version of ' + name + ' ' + version + '.',
       'Compare the manifest with the installed dependencies.', () => {
         const actual = installedVersion(manifest, name);
-        requireMatch(actual === version);
+        requireMatch(satisfies(actual, version));
         return actual;
       });
   }
@@ -131,19 +131,14 @@ export function javascript(files: Files, checks: Check[]): JSInput | undefined {
       // need to exist in the Managed host catalog for an Embedded build.
       for (const [name, range] of Object.entries(pkg.dependencies)) {
         if (Object.hasOwn(versions, name)) continue;
-        requireMatch(/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name) && typeof range === 'string');
-        const dep = JSON.parse(files.read('node_modules/' + name + '/package.json'));
-        requireMatch(dep.name === name && typeof dep.version === 'string' && satisfies(dep.version, range));
+        requireMatch(/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name));
+        matchesManifest(JSON.parse(files.read('node_modules/' + name + '/package.json')), name, range);
       }
     });
   const component = checked(checks, 'entry', 'Could not verify component registration.',
     'Check index.js and app.json.', () => entry(files));
-  const transformer = checked(checks, 'transformer', 'Could not verify the standard Metro transformer.',
-    'Check metro.config.js and @react-native/metro-config dependencies.', () => metro(files, manifest));
-  checked(checks, 'babel', 'Could not verify the standard Babel preset.', 'Check babel.config.js.', () => {
-    const source = files.read('babel.config.js');
-    requireMatch(/^module \. exports = \{ presets : \[ "module:@react-native\/babel-preset"(?: ,)? \](?: ,)? \}(?: ;)?$/.test(syntax(source)));
-  });
+  const transformer = checked(checks, 'transformer', 'Could not locate the Metro config export.',
+    'Assign the config to module.exports in metro.config.js and install @react-native/metro-config.', () => metro(files, manifest));
   if (component && transformer && checks.every(check => check.state === 'confirmed')) {
     return { entry: 'index.js', component, metro: 'metro.config.js', transformer };
   }

@@ -8,7 +8,14 @@ const { createHash } = require('node:crypto');
 // Metro loads transformers by path in a separate worker. Resolve the same
 // transformer that @react-native/metro-config selected, including nested installs.
 const paths = new Map();
-function transformer(projectRoot) {
+// Installed workers wrap whichever transformer the project selected. Metro
+// starts its workers after loading the config, so they inherit this variable.
+// Its name is unique per installation because one process can load two configs.
+const upstreamKey = worker => 'RNBOX_TRANSFORMER_' + createHash('sha256').update(worker).digest('hex').slice(0, 16);
+const upstream = worker => process.env[upstreamKey(worker)];
+function transformer(projectRoot, worker) {
+  const selected = worker && upstream(worker);
+  if (selected) return selected;
   if (paths.has(projectRoot)) return paths.get(projectRoot);
   const app = createRequire(join(projectRoot, 'package.json'));
   const path = existsSync(join(projectRoot, 'package.json')) && app('./package.json').main === 'expo-router/entry'
@@ -18,10 +25,14 @@ function transformer(projectRoot) {
   return path;
 }
 
-function withDevTools(config, { projectRoot }, worker) {
+function withDevTools(config, { projectRoot }, worker, scope) {
   const original = config.transformer?.babelTransformerPath;
   if (original === worker) return config;
   let supported = false;
+  if (scope && original) {
+    process.env[upstreamKey(worker)] = createRequire(join(projectRoot, 'package.json')).resolve(original);
+    return { ...config, transformer: { ...config.transformer, babelTransformerPath: worker } };
+  }
   try { supported = !!original && realpathSync(original) === transformer(projectRoot); } catch {}
   if (!supported) {
     console.warn('RNBox DevTools unavailable for a custom Metro transformer');
@@ -87,25 +98,33 @@ function transformerAPI(worker, scope) {
   const files = scope?.files ?? ['metro', 'babel', 'runtime', 'diagnostics', 'fiber', 'recorder', 'events'];
   return {
     withDevTools(config, options) {
-      const next = withDevTools(config, options, worker);
+      // Metro also accepts a promise or a function that extends its defaults.
+      if (scope && typeof config === 'function')
+        return async (...args) => this.withDevTools(await config(...args), options);
+      if (scope && typeof config?.then === 'function')
+        return config.then(value => this.withDevTools(value, options));
+      const next = withDevTools(config, options, worker, scope);
       return scope?.policy.networkInspector && next !== config
         ? withNetworkMap(next, options.projectRoot, scope.platform) : next;
     },
     getCacheKey(options) {
-      const original = transformer(options.projectRoot);
-      const hash = createHash('sha256').update(original).update(require(original).getCacheKey(options));
+      const original = transformer(options.projectRoot, scope && worker);
+      // Metro treats this export as optional. Fall back to the transformer source.
+      const { getCacheKey } = require(original);
+      const hash = createHash('sha256').update(original).update(getCacheKey ? getCacheKey(options) : readFileSync(original));
       if (scope) hash.update(readFileSync(worker));
       for (const file of files) hash.update(readFileSync(join(__dirname, file + '.cjs')));
       return hash.digest('hex');
     },
-    transform: args => transform(args, scope),
+    transform: args => transform(args, scope, worker),
+    original: projectRoot => transformer(projectRoot, scope && worker),
   };
 }
 Object.assign(exports, transformerAPI(__filename), { scoped: transformerAPI });
 
-function transform(args, scope) {
+function transform(args, scope, worker) {
   const { projectRoot, dev, platform } = args.options;
-  const original = require(transformer(projectRoot));
+  const original = require(transformer(projectRoot, scope && worker));
   if (!dev || (scope && scope.platform !== platform)) return original.transform(args);
   const allowed = op => !scope || scope.policy.capabilities.includes(op);
   const fiber = allowed('owners') || allowed('react') || allowed('profile');

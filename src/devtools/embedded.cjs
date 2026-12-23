@@ -74,7 +74,8 @@ exports.jsChanges = async function jsChanges({ project, adapter, installation })
       }
       for (const name of sources) add(name + '.cjs', readFileSync(join(__dirname, name + '.cjs'), 'utf8'));
       if (adapter.observers.length) add('devtools.cjs', template('devtools.js'));
-      const scope = { version: EMBEDDED_VERSION, platform, policy, files: adapter.observers.length ? [...sources, 'devtools'] : [...sources] };
+      const scope = { version: EMBEDDED_VERSION, platform, policy, ...(expo && { entry: adapter.js.entry }),
+        files: adapter.observers.length ? [...sources, 'devtools'] : [...sources] };
       add('worker.cjs', "module.exports = require('./" + (expo ? 'expo-embedded' : 'metro') + ".cjs').scoped(__filename, " + JSON.stringify(scope) + ");\n");
     }
     return changes;

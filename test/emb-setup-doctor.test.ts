@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { analyzeEmbedded, planEmbedded, type Report } from '../src/embedded-setup/index.js';
@@ -13,22 +13,26 @@ function blocked(report: Report, platform: 'ios' | 'android' = 'android') {
   assert.equal(plan.adapter, undefined);
 }
 
-test('entry requires an existing local component', async t => {
-  const { root } = fixture(t);
-  rmSync(join(root, 'Example.js'));
+test('entry follows the registered name and leaves component structure to the app', async t => {
+  const { root, file, read } = fixture(t);
+  const original = read('index.js');
+  const component = async () => (await analyzeEmbedded({ project: root })).js?.component;
+  for (const source of [
+    original.replace('./Example', '@app/root/Example'),
+    "import './polyfills';\nimport {AppRegistry} from 'react-native';\n// AppRegistry.registerComponent('Old', () => Old);\n" +
+      "AppRegistry.registerHeadlessTask('Sync', () => sync);\nAppRegistry.registerComponent('Example', () => withProviders(Example));",
+  ]) {
+    file('index.js', source);
+    assert.equal(await component(), 'Example');
+  }
+  for (const source of ["import './register';", original + "\nAppRegistry.registerComponent('Second', () => Second)"]) {
+    file('index.js', source);
+    blocked(await analyzeEmbedded({ project: root }));
+  }
+  // The native entry points still have to mount the registered component.
+  file('index.js', original.replace('registerComponent(component', "registerComponent('Other'"));
   blocked(await analyzeEmbedded({ project: root }));
-});
-
-test('component import cannot leave the project even via a symlink', async t => {
-  const { root, read, file } = fixture(t);
-  const other = fixture(t);
-  const entry = read('index.js');
-  file('index.js', entry.replace('./Example', './../Example'));
   blocked(await analyzeEmbedded({ project: root }), 'ios');
-  file('index.js', entry);
-  rmSync(join(root, 'Example.js'));
-  symlinkSync(join(other.root, 'Example.js'), join(root, 'Example.js'));
-  blocked(await analyzeEmbedded({ project: root }));
 });
 
 test('native and platform-specific entry points cannot shadow index.js', async t => {
@@ -69,8 +73,7 @@ test('read-only analysis never evaluates config or includes source text in error
   const before = snapshot(root);
   const report = await analyzeEmbedded({ project: root });
   assert.deepEqual(await analyzeEmbedded({ project: root }), report);
-  blocked(report);
-  blocked(report, 'ios');
+  assert.ok(report.js);
   assert.ok(!JSON.stringify(report).includes(marker));
   assert.deepEqual(snapshot(root), before);
 });
@@ -78,19 +81,54 @@ test('read-only analysis never evaluates config or includes source text in error
 test('Metro version comes from RN community plugin even when root version matches', async t => {
   const { root, file } = fixture(t);
   file('node_modules/@react-native/community-cli-plugin/node_modules/metro/package.json',
-    JSON.stringify({ name: 'metro', version: '0.88.0' }));
+    JSON.stringify({ name: 'metro', version: '0.89.0' }));
   const report = await analyzeEmbedded({ project: root });
   assert.equal(report.checks.find(c => c.name === 'metro')?.state, 'limited');
   blocked(report);
 });
 
-test('missing dependency and custom transformer are separate failures', async t => {
+test('custom Metro and Babel settings stay with the project, a missing dependency does not', async t => {
   const { root, file, read } = fixture(t);
-  rmSync(join(root, 'node_modules/react'), { recursive: true });
+  file('babel.config.js', "module.exports = api => ({ presets: [preset(api)], plugins: ['custom'] })");
   file('metro.config.js', read('metro.config.js').replace('options={}', "options={transformer:{babelTransformerPath:'custom'}}"));
+  assert.ok((await analyzeEmbedded({ project: root })).android.input);
+  rmSync(join(root, 'node_modules/react'), { recursive: true });
+  file('metro.config.js', 'export default {}');
   const report = await analyzeEmbedded({ project: root });
   assert.deepEqual(report.checks.filter(c => c.state === 'limited').map(c => c.name), ['react', 'transformer']);
   blocked(report);
+});
+
+test('patch releases and source specifiers match while other release lines stay blocked', async t => {
+  const { root, file, read } = fixture(t);
+  const pkg = JSON.parse(read('package.json'));
+  Object.assign(pkg.dependencies, { 'react-native': '~0.88.0', 'custom-native-module': 'workspace:*' });
+  file('package.json', JSON.stringify(pkg));
+  const manifest = JSON.parse(read('node_modules/react-native/package.json'));
+  const install = (version: string) => {
+    file('node_modules/react-native/package.json', JSON.stringify({ ...manifest, version }));
+    const lock = 'ios/Podfile.lock';
+    file(lock, read(lock).replace(/(- React-(?:Core|Fabric) \()[^)]*/g, '$1' + version));
+  };
+  install('0.88.5');
+  const report = await analyzeEmbedded({ project: root });
+  assert.ok(report.android.input && report.ios.input, JSON.stringify(report.ios.checks));
+  pkg.dependencies['react-native'] = '*';
+  file('package.json', JSON.stringify(pkg));
+  install('0.87.0');
+  blocked(await analyzeEmbedded({ project: root }));
+});
+
+test('template bundle identifier may derive from the product name', async t => {
+  const { root, file, read, project } = fixture(t);
+  const config = JSON.parse(read(project));
+  for (const id of ['debug', 'release'])
+    config.objects[id].buildSettings.PRODUCT_BUNDLE_IDENTIFIER = 'org.reactjs.native.example.$(PRODUCT_NAME:rfc1034identifier)';
+  file(project, JSON.stringify(config));
+  assert.ok((await analyzeEmbedded({ project: root })).ios.input);
+  config.objects.debug.buildSettings.PRODUCT_BUNDLE_IDENTIFIER = config.objects.release.buildSettings.PRODUCT_BUNDLE_IDENTIFIER = '$(UNKNOWN)';
+  file(project, JSON.stringify(config));
+  blocked(await analyzeEmbedded({ project: root }), 'ios');
 });
 
 test('unverified OS does not affect the other platform', async t => {

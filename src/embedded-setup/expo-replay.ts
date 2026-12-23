@@ -141,49 +141,66 @@ export async function replayExpoNative(root: string, platform: Platform) {
   const store = new Store(root);
   await store.exclusive(async state => {
     check(state?.expo && state.phase === 'installed' && state.installation.platform === platform);
-    clearReplayStage(store, state);
-    store.registration(state);
-    recover(store, state);
-    const previous = state.files.filter(item => nativeFile(state, item.path));
-    if (previous.some(item => item.before === null && inspectFile(root, item.path))) {
-      await verifyExpo(store, state, 'prebuild');
-      return;
-    }
-    const { adapter } = discover(store, state, true);
-    const installation = state.installation;
-    const connection = readConnection(installation.installationId, store.home);
-    const nativeChanges: NativeChanges = (await writer(platform)).nativeChanges;
-    const changes = await nativeChanges({ project: root, adapter, installation, connection });
-    const next = expoState(root, adapter, changes);
-    check(next.identity === state.expo.identity && next.project === state.expo.project);
-    const { files, directories } = describeFiles(root, changes, { version: EMBEDDED_VERSION, installation, connection });
-    check(isDeepStrictEqual(files.map(f => f.path).sort(), previous.map(f => f.path).sort()));
-    for (const item of files) if (secretFile(item.path)) {
-      check(previous.find(old => old.path === item.path)?.after === item.after, item.path);
-      protect(root, item.path, true);
-    }
-
-    state.files = [...state.files.filter(item => !nativeFile(state, item.path)), ...files];
-    state.directories = state.directories.filter(dir => !nativeFile(state, dir.path));
-    state.expo = { ...next, generation: platform === 'ios' ? null : next.generation, replaying: 0 };
-    store.save(state);
-    for (const path of directories) store.publishDirectory(state, path);
-    for (const [i, item] of files.entries()) {
-      const recheck = () => unchanged(root, item, item.before);
-      recheck();
-      state.expo.replaying = i + 1;
-      store.save(state);
-      if (secretFile(item.path)) protect(root, item.path, true);
-      const file = join(root, item.path);
-      const { after } = changes[i]!;
-      if (item.before === null) {
-        recheck();
-        create(file, after);
-      } else replace(file, after, item.mode, recheck);
-      unchanged(root, item);
-    }
-    state.expo.replaying = null;
-    await verifyExpo(store, state, 'prebuild');
-    store.save(state);
+    await replayNative(store, state);
   });
+}
+
+// Projects without the prebuild plugin replay from the next setup command. Act
+// only when every generated file is gone, which a user edit does not cause.
+export async function restoreRegenerated(store: Store, state: Journal) {
+  if (!state.expo?.manualReplay || state.phase !== 'installed') return false;
+  const created = state.files.filter(item => nativeFile(state, item.path) && item.before === null);
+  if (state.expo.replaying === null && created.some(item => inspectFile(store.root, item.path))) return false;
+  await replayNative(store, state);
+  return true;
+}
+
+async function replayNative(store: Store, state: Journal) {
+  const { root } = store;
+  const { platform } = state.installation;
+  check(state.expo);
+  clearReplayStage(store, state);
+  store.registration(state);
+  recover(store, state);
+  const previous = state.files.filter(item => nativeFile(state, item.path));
+  if (previous.some(item => item.before === null && inspectFile(root, item.path))) {
+    await verifyExpo(store, state, 'prebuild');
+    return;
+  }
+  const { adapter } = discover(store, state, true);
+  const installation = state.installation;
+  const connection = readConnection(installation.installationId, store.home);
+  const nativeChanges: NativeChanges = (await writer(platform)).nativeChanges;
+  const changes = await nativeChanges({ project: root, adapter, installation, connection });
+  const next = expoState(root, adapter, changes);
+  check(next.identity === state.expo.identity && next.project === state.expo.project);
+  const { files, directories } = describeFiles(root, changes, { version: EMBEDDED_VERSION, installation, connection });
+  check(isDeepStrictEqual(files.map(f => f.path).sort(), previous.map(f => f.path).sort()));
+  for (const item of files) if (secretFile(item.path)) {
+    check(previous.find(old => old.path === item.path)?.after === item.after, item.path);
+    protect(root, item.path, true);
+  }
+
+  state.files = [...state.files.filter(item => !nativeFile(state, item.path)), ...files];
+  state.directories = state.directories.filter(dir => !nativeFile(state, dir.path));
+  state.expo = { ...next, generation: platform === 'ios' ? null : next.generation, replaying: 0 };
+  store.save(state);
+  for (const path of directories) store.publishDirectory(state, path);
+  for (const [i, item] of files.entries()) {
+    const recheck = () => unchanged(root, item, item.before);
+    recheck();
+    state.expo.replaying = i + 1;
+    store.save(state);
+    if (secretFile(item.path)) protect(root, item.path, true);
+    const file = join(root, item.path);
+    const { after } = changes[i]!;
+    if (item.before === null) {
+      recheck();
+      create(file, after);
+    } else replace(file, after, item.mode, recheck);
+    unchanged(root, item);
+  }
+  state.expo.replaying = null;
+  await verifyExpo(store, state, 'prebuild');
+  store.save(state);
 }

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { analyzeEmbedded, planEmbedded } from '../src/embedded-setup/index.js';
 import { expoFixture } from './expo-setup-fixture.js';
@@ -23,9 +25,8 @@ for (const sdk of [58, 59] as const) test('Expo ' + sdk + ' recognizes Router de
 });
 
 for (const [path, source] of [
-  ['app.config.ts', 'throw Error("private")'], ['metro.config.js', 'module.exports = require("private")'],
-  ['babel.config.cjs', 'throw Error("private")'], ['.babelrc', '{}'],
-  ['node_modules/expo-router/entry.js', 'require("private")'], ['app.json', '{"expo":{},"expo":{}}'],
+  ['metro.config.js', 'export default "private"'], ['metro.config.mjs', 'export default "private"'],
+  ['app.json', '{"expo":{},"expo":{}}'],
   ['node_modules/react-native/package.json', '{"name":"react-native","version":"0.88.2"}'],
 ] as const) test('Expo rejects conflicting input ' + path, async t => {
   const { root: project, file } = expoFixture(t);
@@ -33,6 +34,60 @@ for (const [path, source] of [
   const report = await analyzeEmbedded({ project });
   assert.equal(report.js, undefined);
   assert.doesNotMatch(JSON.stringify(report), /private/);
+});
+
+test('Expo keeps custom Metro and Babel settings without evaluating them', async t => {
+  const { root: project, file } = expoFixture(t);
+  for (const [path, source] of [
+    ['metro.config.js', 'const config = require("private"); module.exports = config;'],
+    ['babel.config.cjs', 'throw Error("private")'], ['.babelrc', '{}'],
+  ] as const) file(path, source);
+  const report = await analyzeEmbedded({ project });
+  assert.equal(report.js?.metro, 'metro.config.js');
+  assert.equal(report.js.expo?.manualReplay, undefined);
+  assert.doesNotMatch(JSON.stringify(report), /private/);
+});
+
+test('Expo resolves the entry in the order used by Expo CLI', async t => {
+  const { root: project, file, read } = expoFixture(t);
+  const pkg = JSON.parse(read('package.json'));
+  // Router and the dev client are optional.
+  delete pkg.dependencies['expo-router'];
+  delete pkg.dependencies['expo-dev-client'];
+  const entry = async (main?: string) => {
+    file('package.json', JSON.stringify({ ...pkg, main }));
+    return (await analyzeEmbedded({ project })).js?.entry;
+  };
+  file('node_modules/expo/AppEntry.js', '');
+  file('src/main.tsx', '');
+  assert.equal(await entry('expo-router/entry'), 'node_modules/expo-router/entry.js');
+  assert.equal(await entry('node_modules/expo/AppEntry.js'), 'node_modules/expo/AppEntry.js');
+  assert.equal(await entry(), 'node_modules/expo/AppEntry.js');
+  file('index.ts', '');
+  assert.equal(await entry(), 'index.ts');
+  assert.equal(await entry('./index'), 'index.ts');
+  assert.equal(await entry('src/main'), 'src/main.tsx');
+  assert.equal(await entry('missing.js'), undefined);
+  assert.equal(await entry('../outside.js'), undefined);
+  file('index.ios.ts', '');
+  assert.equal(await entry('index.ts'), undefined);
+});
+
+for (const remove of [false, true]) test('Expo ' + (remove ? 'without app.json' : 'with dynamic config') + ' plans no plugin registration', async t => {
+  const { root: project, file } = expoFixture(t);
+  if (remove) rmSync(join(project, 'app.json'));
+  file('app.config.ts', 'throw Error("private")');
+  const report = await analyzeEmbedded({ project });
+  assert.equal(report.js?.expo?.manualReplay, true);
+  report.android.checks = [];
+  report.android.input = { platform: 'android', module: 'android/app', namespace: 'org.example.app',
+    applicationId: 'org.example.app', application: 'MainApplication.kt', activity: 'MainActivity.kt', debugSources: 'debug',
+    packageList: 'PackageList.apply', expo: report.js.expo, inputs: [] };
+  const plan = planEmbedded(report, { platform: 'android', operations: ['inspect'] });
+  const paths = plan.changes.map(c => c.path);
+  assert.ok(paths.includes('metro.config.js'));
+  for (const path of ['app.json', '.rnbox/embedded/expo-plugin.cjs']) assert.ok(!paths.includes(path));
+  assert.ok(plan.verify.some(step => step.includes('repeat this apply command')));
 });
 
 test('Expo plan registers a local plugin and Metro even without observers, never edits Router', async t => {

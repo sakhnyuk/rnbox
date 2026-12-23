@@ -1,9 +1,8 @@
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { satisfies } from 'semver';
 import { expoPluginPath, type ExpoProfile, type JSInput } from './contracts.js';
-import { type Files, requireMatch, syntax } from './project.js';
+import { commonJSConfig, type Files, matchesManifest, requireMatch, sourceFile } from './project.js';
 
 const plugin = './' + expoPluginPath;
 
@@ -71,20 +70,32 @@ export function unregister(text: string, block: string) {
   return result;
 }
 
-export const routerEntry = 'node_modules/expo-router/entry.js';
-export function expoInputs(files: Files) {
-  const pkg = JSON.parse(files.read('package.json'));
-  return [routerEntry, ...new Set([...Object.keys(pkg.dependencies), 'babel-preset-expo', '@expo/metro-config',
-    '@expo/metro', 'metro'].map(name => 'node_modules/' + name + '/package.json'))].sort();
+const packageFile = (name: string) => 'node_modules/' + name + '/package.json';
+const isPackage = /^(?:@[\w.-]+\/)?[\w.-]+$/;
+
+// Follow the order in @expo/config: main, then a root index, then expo/AppEntry.
+function expoEntry(files: Files, main: unknown) {
+  requireMatch(main === undefined || (typeof main === 'string' && main));
+  const path = String(main ?? (files.list('.').some(name => /^index\.[cm]?[jt]sx?$/.test(name)) ? 'index' : 'expo/AppEntry'))
+    .replace(/^\.\//, '');
+  const isModule = /^(?:expo|expo-router)\//.test(path) && !files.exists(path.split('/')[0]!);
+  return sourceFile(files, isModule ? 'node_modules/' + path : path);
 }
 
-export function expoJavascript(files: Files): JSInput {
+export function expoInputs(files: Files) {
   const pkg = JSON.parse(files.read('package.json'));
-  requireMatch(pkg.main === 'expo-router/entry' && !pkg.babel && !pkg.metro && pkg.type !== 'module');
-  for (const name of files.list('.')) {
-    if (/^(?:app\.config\.|app\.config$|\.babelrc|\.metro|metro\.config\.|babel\.config\.)/i.test(name))
-      requireMatch(name === 'babel.config.js' || name === 'metro.config.js');
-  }
+  return [expoEntry(files, pkg.main), ...new Set([...Object.keys(pkg.dependencies), 'babel-preset-expo', '@expo/metro-config',
+    '@expo/metro', 'metro'].map(packageFile))].sort();
+}
+
+// Detect dynamic config by name and never evaluate it. It can replace the
+// plugin list, so a registration in app.json would prove nothing.
+// Expo also accepts root-level fields in app.json, which have no plugin list to extend.
+const isDynamic = (files: Files) => !files.exists('app.json') || !JSON.parse(files.read('app.json')).expo ||
+  files.list('.').some(name => /^app\.config\.[cm]?[jt]s$/.test(name));
+
+function staticConfig(files: Files, profile: ExpoProfile) {
+  const { sdk } = profile;
   const { expo } = registration(files.read('app.json'));
   for (const config of [expo, expo.android, expo.ios]) {
     if (config === undefined) continue;
@@ -93,24 +104,6 @@ export function expoJavascript(files: Files): JSInput {
       (config.newArchEnabled === undefined || config.newArchEnabled === true));
   }
   requireMatch(!expo.experiments?.reactServerComponent && !expo.experiments?.reactServerFunctions);
-  const versions = new Map<string, string>();
-  for (const path of expoInputs(files)) {
-    if (path === routerEntry) continue;
-    const name = path.slice('node_modules/'.length, -'/package.json'.length);
-    requireMatch(/^(?:@[\w.-]+\/)?[\w.-]+$/.test(name));
-    const dep = JSON.parse(files.read(path));
-    const range = pkg.dependencies[name] ?? pkg.devDependencies?.[name] ?? '*';
-    requireMatch(dep.name === name && typeof range === 'string' && satisfies(dep.version, range));
-    versions.set(name, dep.version);
-  }
-  const sdk = Number(versions.get('expo')?.split('.')[0]);
-  requireMatch(sdk === 58 || sdk === 59);
-  for (const name of ['expo-router', 'expo-dev-client', '@expo/metro-config', 'babel-preset-expo'])
-    requireMatch(versions.get(name)?.startsWith(sdk + '.'));
-  const reactNative = versions.get('react-native');
-  requireMatch(reactNative && reactNative.startsWith(sdk === 58 ? '0.88.' : '0.89.') &&
-    versions.get('react')?.startsWith('19.3.') && versions.get('metro')?.startsWith('0.88.'));
-  const profile: ExpoProfile = { sdk, reactNative };
   if (expo.sdkVersion !== undefined) requireMatch(String(expo.sdkVersion).startsWith(sdk + '.'));
   if (expo.ios?.useCocoaPods !== undefined) {
     requireMatch(typeof expo.ios.useCocoaPods === 'boolean' && (sdk === 59 || expo.ios.useCocoaPods));
@@ -121,24 +114,40 @@ export function expoJavascript(files: Files): JSInput {
     requireMatch(typeof value === 'string' && /^[\w-]+(?:\.[\w-]+)+$/.test(value));
     profile[field] = value;
   }
-  const app = createRequire(join(files.root, 'package.json'));
-  requireMatch(app.resolve('expo-router/entry') === files.path(routerEntry) &&
-    /^import "expo-router\/entry-classic"(?: ;)?$/.test(syntax(files.read(routerEntry))));
+}
+
+export function expoJavascript(files: Files): JSInput {
+  const pkg = JSON.parse(files.read('package.json'));
+  requireMatch(!pkg.metro && pkg.type !== 'module');
+  const versions = new Map<string, string>();
+  for (const path of expoInputs(files)) {
+    if (!path.endsWith('/package.json')) continue;
+    const name = path.slice('node_modules/'.length, -'/package.json'.length);
+    requireMatch(isPackage.test(name));
+    versions.set(name, matchesManifest(JSON.parse(files.read(path)), name,
+      pkg.dependencies[name] ?? pkg.devDependencies?.[name] ?? '*'));
+  }
+  const sdk = Number(versions.get('expo')?.split('.')[0]);
+  requireMatch(sdk === 58 || sdk === 59);
+  for (const name of ['expo-router', 'expo-dev-client', '@expo/metro-config', 'babel-preset-expo'])
+    requireMatch((versions.get(name) ?? (name in pkg.dependencies ? '' : sdk + '.')).startsWith(sdk + '.'));
+  const reactNative = versions.get('react-native');
+  requireMatch(reactNative && reactNative.startsWith(sdk === 58 ? '0.88.' : '0.89.') &&
+    versions.get('react')?.startsWith('19.3.') && /^0\.8[78]\./.test(versions.get('metro') ?? ''));
+  const profile: ExpoProfile = { sdk, reactNative };
+  if (isDynamic(files)) {
+    profile.manualReplay = true;
+    // Without readable config, the generated project decides the manager.
+    if (sdk === 59 && files.exists('ios/ReactNativeSPM')) profile.useCocoaPods = false;
+  } else staticConfig(files, profile);
   const metro = 'metro.config.js';
-  if (files.exists(metro)) {
-    const source = syntax(files.read(metro));
-    requireMatch(/^const \{ getDefaultConfig(?: ,)? \} = require \( "expo\/metro-config" \)(?: ;)? (?:module \. exports = getDefaultConfig \( __dirname \)|const (\w+) = getDefaultConfig \( __dirname \)(?: ;)? module \. exports = \1)(?: ;)?$/.test(source));
-  }
-  if (files.exists('babel.config.js')) {
-    const source = syntax(files.read('babel.config.js'));
-    const body = source.replace(/^module \. exports = function \( api \) \{ api \. cache \( true \)(?: ;)? return (.*?)(?: ;)? \}(?: ;)?$/, 'module . exports = $1');
-    requireMatch(/^module \. exports = \{ presets : \[ "babel-preset-expo"(?: ,)? \](?: ,)? \}(?: ;)?$/.test(body));
-  }
-  const owner = app.resolve('expo/metro-config');
+  requireMatch(!files.list('.').some(name => /^(?:\.metro|metro\.config\.)/i.test(name) && name !== metro));
+  if (files.exists(metro)) commonJSConfig(files, metro);
+  const owner = createRequire(join(files.root, 'package.json')).resolve('expo/metro-config');
   requireMatch(owner === files.path('node_modules/expo/metro-config.js'));
   const transformer = relative(files.root, createRequire(owner).resolve('@expo/metro-config/babel-transformer'));
   requireMatch(transformer.startsWith('node_modules/@expo/metro-config/') && files.read(transformer));
-  return { entry: pkg.main, component: 'main', metro, transformer, expo: profile };
+  return { entry: expoEntry(files, pkg.main), component: 'main', metro, transformer, expo: profile };
 }
 
 export const expoMetro = "const { getDefaultConfig } = require('expo/metro-config');\n" +

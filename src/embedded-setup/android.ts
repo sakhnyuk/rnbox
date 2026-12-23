@@ -40,7 +40,9 @@ function gradle(files: Files, expo?: ExpoProfile) {
     }
     one(build.match(/\bbundleCommand\b/g) ?? []);
   } else requireMatch(/\bautolinkLibrariesFromCommand\s*\(\s*\)/.test(settings));
-  requireMatch(!/\b(?:productFlavors|sourceSets|projectDir|androidComponents|applicationVariants|debuggableVariants|entryFile|debuggable|applicationIdSuffix|bundleConfig|srcDirs?)\b|apply\s+from\s*:/.test([settings, root, build].join('\n')));
+  requireMatch(!/\b(?:productFlavors|sourceSets|projectDir|androidComponents|applicationVariants|debuggableVariants|entryFile|debuggable|applicationIdSuffix|bundleConfig|srcDirs?)\b/.test([settings, root, build].join('\n')) &&
+    // Expo config plugins commonly apply upload scripts. The Debug source set still excludes Release.
+    (expo || !/apply\s+from\s*:/.test([settings, root, build].join('\n'))));
   requireMatch(/\bautolinkLibrariesWithApp\s*\(\s*\)/.test(build));
   for (const [key, value] of Object.entries({
     compileSdkVersion: '37', targetSdkVersion: '36', buildToolsVersion: '37.0.0', ndkVersion: ndk,

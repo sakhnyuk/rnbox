@@ -5,7 +5,7 @@ description: Check platform coverage and native project requirements.
 
 ## Expo development builds
 
-Embedded works with local Expo Router development builds on an Android 16 arm64 emulator and an iOS 27 arm64 simulator. Use Hermes, Fabric, React 19.3, Metro 0.88, a flat npm installation, `expo-router/entry`, `expo-dev-client` and a static `app.json`. Keep the default Expo Metro and Babel settings. Both config files can be absent.
+RNBox 0.2.0 works with local Expo Router development builds on an Android 16 arm64 emulator and an iOS 27 arm64 simulator. Use Hermes, Fabric, React 19.3, Metro 0.88, a flat npm installation, `expo-router/entry`, `expo-dev-client` and a static `app.json`. Keep the default Expo Metro and Babel settings. Both config files can be absent.
 
 | Expo | React Native | Android | iOS |
 | --- | --- | --- | --- |
@@ -15,6 +15,17 @@ Embedded works with local Expo Router development builds on an Android 16 arm64 
 All five Debug builds passed native inspection, JSX lookup, navigation, a native localization call, Fast Refresh and reconnection after reload. Release scans found no bridge or credentials. The SDK 59 Android Release launch remains unverified. [Verify your own Release](/docs/remove/) before distributing it.
 
 Expo Go, dynamic app config, custom transformers, cloud builds and extended network tracing are outside this profile. A fetch can bypass the XHR journal. For iOS, keep the app's existing dependency manager. A Podfile can also exist in a SwiftPM project.
+
+### Custom projects after 0.2.0
+
+Versions after 0.2.0 also accept:
+
+- Any single entry file, with or without Expo Router and `expo-dev-client`
+- Custom Babel settings and Metro transformers
+- `app.config.js` and `app.config.ts`. Repeat the apply command after each prebuild
+- React Native 0.88.x patch releases and Metro 0.87 or 0.88
+
+Symlinked installations such as pnpm's default layout remain unsupported.
 
 ## Bare React Native
 

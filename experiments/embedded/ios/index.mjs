@@ -240,7 +240,7 @@ export async function nativeChanges({ project, adapter, installation, connection
     const { expo } = adapter.js;
     if (expo) {
       const { correlation, transport } = traceGrants(policy);
-      check(!correlation.routes && !transport.routes && adapter.js.entry === 'expo-router/entry');
+      check(!correlation.routes && !transport.routes);
       const fresh = ios(new Files(project), [], adapter.js.component, expo);
       check(fresh && isDeepStrictEqual(fresh, adapter.native));
     } else {

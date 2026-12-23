@@ -148,6 +148,52 @@ test('Expo installation survives clean generation with the same credentials and 
   assert.throws(() => read(secret));
 });
 
+test('dynamic config restores a regenerated project from apply or remove without a plugin', async t => {
+  const { root, read, file } = expoFixture(t);
+  const home = mkdtempSync(join(tmpdir(), 'expo-home-'));
+  const prior = process.env.RNBOX_HOME;
+  process.env.RNBOX_HOME = home;
+  t.after(() => {
+    if (prior) process.env.RNBOX_HOME = prior;
+    else delete process.env.RNBOX_HOME;
+    rmSync(home, { recursive: true, force: true });
+  });
+  const config = 'throw Error("Do not evaluate app config")';
+  const metro = 'module.exports = require("custom-config");\n';
+  const app = read('app.json');
+  file('app.config.ts', config);
+  file('metro.config.js', metro);
+  const generate = (source: string) => {
+    rmSync(join(root, 'android'), { recursive: true, force: true });
+    file(application, source);
+    file('android/gradle.properties', 'hermesEnabled=true\n');
+  };
+  generate('class Application\n');
+  const request = { platform: 'android' as const, operations: ['inspect' as const] };
+  const { digest, files } = await prepare(root, planEmbedded(await analyzeEmbedded({ project: root }), request), 14887);
+  assert.ok(!files.some(f => f.path === expoPluginPath || f.path === 'app.json'));
+  const options = { request, port: 14887, digest, networkFile: undefined, device: undefined };
+  const { targetId } = await apply(root, options, {});
+  const secret = output + 'RNBoxConnection.kt';
+  const credentials = read(secret);
+  assert.equal((await apply(root, options, {})).changed, false);
+  generate('class Regenerated\n');
+  const restored = await apply(root, options, {});
+  assert.deepEqual([restored.targetId, restored.changed], [targetId, true]);
+  assert.equal(read(secret), credentials);
+  assert.ok(read(application).startsWith('class Regenerated\n// RNBoxEmbedded'));
+  // Losing one of the generated files is a conflict, not a regeneration.
+  rmSync(join(root, output + 'RNBoxEmbedded.kt'));
+  await assert.rejects(apply(root, options, {}));
+  generate('class Again\n');
+  await remove(root, targetId);
+  assert.equal(read(application), 'class Again\n');
+  assert.equal(read('metro.config.js'), metro);
+  assert.equal(read('app.config.ts'), config);
+  assert.equal(read('app.json'), app);
+  assert.throws(() => read(secret));
+});
+
 for (const sdk of [58, 59] as const) test('Expo iOS ' + sdk + ' validates dependency rewrites before accepting a new generation', async t => {
   const { root, read, file } = expoFixture(t, sdk);
   const home = mkdtempSync(join(tmpdir(), 'expo-home-'));

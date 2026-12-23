@@ -44,7 +44,9 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
   function change(path: string, action: string, undo = 'Remove only the unchanged RNBox block.') {
     plan.changes.push({ path, action, undo });
   }
-  if (expo) {
+  if (expo?.manualReplay) {
+    plan.verify.push('After each native regeneration, repeat this apply command to restore the bridge.');
+  } else if (expo) {
     change('app.json', 'Register the local Expo prebuild plugin.');
     change(expoPluginPath, 'Replay the selected native integration after prebuild.', 'Remove the unchanged plugin.');
   } else change(report.js.entry, 'Enable the bridge only in Debug on ' + platform + '.');
@@ -61,12 +63,11 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
     change(native.scene, 'Connect the Debug module to the window and scene factory.');
     change(native.project + '/project.pbxproj', 'Enable the adapter in Debug.', 'Remove only the RNBox project entries.');
   }
-  plan.verify = [
+  plan.verify.push(
     'After rebuilding Debug, compare the private installation and platform with hello.',
     'Test each selected operation and confirm that requests for disabled capabilities fail.',
     'Verify that the full Release build contains no diagnostic tools and makes no connection.',
-    'After removal, stop your listener, revoke access and verify normal startup.',
-  ];
+    'After removal, stop your listener, revoke access and verify normal startup.');
   if (networkInspector) plan.verify.push(
     'Check status.networkInspector and available fields. Use network start separately to capture XHR details.');
   if (correlation.routes || transport.routes) plan.verify.push(

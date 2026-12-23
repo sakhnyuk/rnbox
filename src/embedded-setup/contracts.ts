@@ -33,6 +33,9 @@ export interface ExpoProfile {
   androidPackage?: string;
   iosBundleIdentifier?: string;
   useCocoaPods?: boolean;
+  // Dynamic app config cannot register the prebuild plugin. After native
+  // regeneration the original apply command restores the integration instead.
+  manualReplay?: true;
 }
 
 export interface ExpoNative {
@@ -84,9 +87,11 @@ export type NativeInput = AndroidInput | ExpoAndroidInput | IOSInput | ExpoIOSIn
 export type NativeDiscovery<T> = (files: Files, checks: Check[], component?: string, expo?: ExpoProfile) => T | undefined;
 
 export interface JSInput {
+  // Project-relative file that Metro evaluates first.
   entry: string;
   component: string;
   metro: string;
+  // Framework default, kept as evidence. The worker wraps the one Metro loads.
   transformer: string;
   expo?: ExpoProfile;
 }

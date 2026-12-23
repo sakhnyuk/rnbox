@@ -64,7 +64,8 @@ export const journal = z.strictObject({
   version: z.literal(1), phase: z.enum(['applying', 'installed', 'removing']),
   sourceRoot: z.string().startsWith('/'), installation,
   request: planRequest, port: z.int().min(1024).max(65535), device: z.string().optional(),
-  expo: z.strictObject({ identity: digest, project: digest, generation: digest.nullable(), replaying: z.int().nonnegative().nullable() }).optional(),
+  expo: z.strictObject({ identity: digest, project: digest, generation: digest.nullable(), replaying: z.int().nonnegative().nullable(),
+    manualReplay: z.literal(true).optional() }).optional(),
   digest, files: z.array(entry).nonempty(), directories: z.array(z.strictObject({ path: relativeFile, dev: z.string(), ino: z.string() })), connectionHash: digest,
   pending: z.int().nonnegative(), restored: z.record(relativeFile, digest.nullable()),
 }).refine(({ installation: { policy, platform }, request }) =>
@@ -72,7 +73,8 @@ export const journal = z.strictObject({
   .refine(({ phase, files, pending, restored, directories, installation, expo }) => {
     if (expo?.replaying != null && (phase === 'applying' ||
         expo.replaying > files.filter(item => item.path.startsWith(installation.platform + '/')).length)) return false;
-    if (expo && ![expoPluginPath, 'app.json', 'metro.config.js'].every(path => files.some(item => item.path === path))) return false;
+    if (expo && !(expo.manualReplay ? ['metro.config.js'] : [expoPluginPath, 'app.json', 'metro.config.js'])
+      .every(path => files.some(item => item.path === path))) return false;
     if (!files.every(item => managedEntry(item, installation.platform, !!expo)) ||
         files.filter(item => secretFile(item.path)).length !== 1 ||
         (installation.policy.networkInspector && !files.some(item => item.path === worker))) return false;
@@ -250,7 +252,7 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
   const changes: Change[] = await nativeChanges({ project: root, adapter, installation, connection });
   const expo = 'expo' in native ? expoState(root, adapter, changes) : undefined;
   changes.push(...await jsChanges({ project: root, adapter, installation }));
-  if (expo) {
+  if (expo && !expo.manualReplay) {
     const before = new Files(root).read('app.json');
     const plugin = readFileSync(source('src/embedded-setup/expo-plugin.cjs'), 'utf8')
       .replace('__PLATFORM__', platform).replace('__PLUGIN__', './' + expoPluginPath);
@@ -332,5 +334,6 @@ export function expoState(root: string, adapter: AdapterInput, changes: Change[]
   for (const [expected, create] of [[edits, false], [created, true]] as const)
     check(isDeepStrictEqual(changes.filter(c => (c.before === null) === create).map(c => c.path).sort(), expected.sort()));
   return { identity: expoIdentity(native), project: expoProject(root, adapter),
-    generation: fingerprint(root, native.inputs), replaying: null };
+    generation: fingerprint(root, native.inputs), replaying: null,
+    ...(native.expo.manualReplay && { manualReplay: true as const }) };
 }

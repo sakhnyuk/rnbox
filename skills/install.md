@@ -14,7 +14,7 @@ In the app root define `rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }`. K
 
 ## Plan a Debug bridge
 
-Use a trusted checkout with dependencies installed. For bare iOS run `pod install --deployment` in ios and review changes. Save the initial state and a clean Release baseline. The tested bare profile uses RN 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric.
+Use a trusted checkout with dependencies installed. For bare iOS run `pod install --deployment` in ios and review changes. Save the initial state and a clean Release baseline. The tested bare profile uses RN 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric. RN 0.88.x, React 19.3.x and Metro 0.87 or 0.88 are accepted. Verify each operation live.
 
 ```sh
 rnbox embedded doctor --json
@@ -24,11 +24,11 @@ If active, verify platform, policy and targetId. Continue to launch or migration
 
 ### Expo development builds
 
-Use RNBox 0.2.0 or later. Check for Expo SDK 58 or 59 beta, Router entry, dev client, Hermes, Fabric, static app.json and standard Expo Metro and Babel settings. Expo Go, dynamic app config, custom transformers and extended tracing are unsupported. Keep native modules and app dependencies intact. Verify XHR metadata with an actual request. Expo fetch calls can bypass XHR.
+Check for Expo SDK 58 or 59 beta, Hermes and Fabric. RNBox keeps the project's entry, Babel settings and Metro transformer. `metro.config.js` must assign `module.exports`. Expo Go, symlinked package layouts, platform-specific entry files and extended tracing are unsupported. With `app.config.*` or no `expo` object in app.json, RNBox registers no prebuild plugin. Keep native modules and app dependencies intact. Verify XHR metadata with an actual request. Expo fetch calls can bypass XHR.
 
 If native files are missing, review the app's config plugins and run the app's usual local Expo prebuild explicitly for the selected platform. Review the diff. Never run clean prebuild on a working project with native edits. For CocoaPods, install Pods in the generated project and confirm the manifest matches the lock. For SwiftPM on SDK 59, let Expo finish setup and check the generated Xcode package references. Rerun doctor before planning.
 
-Review the local plugin registration in app.json and the Metro changes. Keep the original tools installation and RNBOX_HOME available for prebuild. After regeneration finish dependency setup, repeat apply with the original flags and digest and confirm the same target and changed=false. Preserve the journal on conflicts. Rebuild the dev client, start Expo Metro with a clean cache and open the app through the launcher. Check the actual app tree and binding after every reload. Verify Release including the public app config. Removal should restore the original plugin list and Metro setup.
+Review the Metro changes and, for a static app.json, the local plugin registration. Keep the original tools installation and RNBOX_HOME available for prebuild. After regeneration finish dependency setup, repeat apply with the original flags and digest and confirm the same target. Expect changed=false when the plugin restored the bridge during prebuild, or changed=true when dynamic config left that to apply. Preserve the journal on conflicts. Rebuild the dev client, start Expo Metro with a clean cache and open the app through the launcher. Check the actual app tree and binding after every reload. Verify Release including the public app config. Removal should restore the original plugin list and Metro setup.
 
 ### Select operations
 

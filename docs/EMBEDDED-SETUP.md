@@ -24,19 +24,26 @@ The following local projects passed installation, native regeneration and remova
 | 58.1.4 | 0.88.2 | 58.1.1 | 58.0.23 | Gradle | CocoaPods |
 | 59.0.7 (beta) | 0.89.1 | 59.0.7 | 59.0.4 | Gradle | SwiftPM or CocoaPods |
 
-Use a flat npm installation with React 19.3, Metro 0.88, Hermes, Fabric, `expo-router/entry`, static `app.json` and the standard Expo Metro and Babel configuration. The config files can be absent. Dynamic app config, custom transformers, extended network tracing and cloud builds are outside this profile. Check the installed versions and generated files with the doctor before changing an existing app.
+Use React 19.3, Metro 0.87 or 0.88, Hermes, Fabric and packages installed as real directories in the app's `node_modules`. RNBox 0.2.0 also requires `expo-router/entry`, `expo-dev-client`, a static `app.json` and the standard Metro and Babel configuration. Later versions keep the project's own setup.
+
+- **Entry.** Any `package.json` main that Expo CLI resolves to one file, including `index.ts` and `expo/AppEntry`. Platform-specific entry files are unsupported. Router and the dev client are optional.
+- **Metro and Babel.** The worker wraps the Babel transformer selected by the loaded config, so custom transformers keep working. `metro.config.js` must assign `module.exports`. It can export an object, a promise or a function. Babel settings are never inspected.
+- **Dynamic app config.** RNBox does not evaluate or edit `app.config.*`, so no prebuild plugin is registered. After each native regeneration, finish dependency setup and repeat the original apply command. It restores the bridge with the same target and keys and returns `changed: true`.
+- **Native files.** Config plugins may add imports, statements and Gradle scripts. The doctor still requires the standard Expo factory and scene.
+
+Symlinked installations such as pnpm's default layout, extended network tracing and cloud builds are outside this profile. Check the installed versions and generated files with the doctor before changing an existing app.
 
 The network log covers XMLHttpRequest. On the SDK 58 iOS sample, an explicit XHR appeared in the log while a call to `fetch` did not. Confirm the app's request path before relying on this log.
 
 1. Choose one platform per checkout. If native files are missing, run the app's usual prebuild explicitly. For example, use `node_modules/.bin/expo prebuild --platform android --no-install`. Review any changes before continuing. Never use `--clean` on a working copy with native edits.
 2. For CocoaPods, run `pod install` in a freshly generated iOS project or `pod install --deployment` with a matching lockfile. SDK 59 with `ios.useCocoaPods: false` uses Swift Package Manager. Let Expo finish generating its local packages. A Podfile can exist in either layout.
-3. Rerun the doctor, save a clean Release baseline and follow [Choose operations](#choose-operations). Keep the same private `RNBOX_HOME` outside Git on the project volume. Apply registers a local plugin in `app.json`, creates or wraps `metro.config.js` and adds Debug files. Keep the tools installation and private home available for future prebuilds.
+3. Rerun the doctor, save a clean Release baseline and follow [Choose operations](#choose-operations). Keep the same private `RNBOX_HOME` outside Git on the project volume. Apply registers a local plugin in a static `app.json`, creates or wraps `metro.config.js` and adds Debug files. Keep the tools installation and private home available for future prebuilds.
 4. Rebuild the development client. Start Metro with `node_modules/.bin/expo start --dev-client --clear`. [Start the listener](#launch-and-verify), open the project in the client and verify the app after the launcher closes. Recheck the target and capabilities after reload.
-5. After native regeneration, complete dependency setup and repeat the original apply command with the same plan digest. Expect the same target and `changed: false`. On conflict preserve the journal and inspect changed files before retrying. [Remove the bridge](#release-and-removal) before switching SDKs, dependency managers or tools installations.
+5. After native regeneration, complete dependency setup and repeat the original apply command with the same plan digest. Expect the same target and `changed: false`, or `changed: true` with dynamic app config. On conflict preserve the journal and inspect changed files before retrying. [Remove the bridge](#release-and-removal) before switching SDKs, dependency managers or tools installations.
 
 ## Check a bare React Native project
 
-Relay was tested with React Native 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric. Other layouts need verification.
+Relay was tested with React Native 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric. RNBox 0.2.0 requires these exact versions. Later versions accept React Native 0.88.x, React 19.3.x and Metro 0.87 or 0.88 with custom Metro and Babel settings. Extended tracing still requires the pinned sources. Other layouts need verification.
 
 | Platform | Project shape | Test environment |
 | --- | --- | --- |
