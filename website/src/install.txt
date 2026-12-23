@@ -1,10 +1,12 @@
-Work in this trusted bare React Native project. [task]
+Work in this trusted React Native project. [task]
 
 [setup]
 
 Never use npx or a CLI from the app. Keep app dependencies unchanged. Stop and explain if a package is unavailable or conflicts with an existing installation.
 
 Run node "$RNBOX_SOURCE/bin/rnbox" skills --json, then read the install topic with node "$RNBOX_SOURCE/bin/rnbox" skills install. If the CLI is unavailable, consult docs/EMBEDDED-SETUP.md in that directory. Suggest a useful update once and wait for my decision before updating.
+
+For Expo, use RNBox 0.2.0 or later and a local development build. Check Expo Router, expo-dev-client, static app.json and SDK 58 or 59 beta. Preserve plugins and native edits. Never run clean prebuild in this checkout. Stop if the installed CLI lacks Expo support.
 
 Check dependencies, Metro, native entry points, available devices and limitations. Show the exact plan with the minimum capabilities needed and apply it only to Debug. Preserve normal app launch. [consent] If the target is ambiguous or unsupported, stop that step and explain why.
 

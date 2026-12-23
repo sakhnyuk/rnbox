@@ -3,9 +3,10 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { EMBEDDED_VERSION, config } from '@rnbox/client/embedded';
-import { analyzeEmbedded, planEmbedded, traceGrants } from '../../../dist/src/embedded-setup/index.js';
+import { traceGrants } from '../../../dist/src/embedded-setup/contracts.js';
+import { Files } from '../../../dist/src/embedded-setup/project.js';
 import { checkScene } from '../../../dist/src/build/ios/scene.js';
-import { checkTraceInputs } from '../../../dist/src/embedded-setup/ios.js';
+import { checkTraceInputs, ios } from '../../../dist/src/embedded-setup/ios.js';
 
 function check(ok) {
   if (!ok) throw Error('UNSUPPORTED_IOS_INPUT');
@@ -24,7 +25,7 @@ function parse(input) {
 
 // Preserve comments, whitespace and unrelated project records. Verify the entire
 // semantic diff after editing, including which target owns each configuration.
-function projectChange(before, { targetId }) {
+function projectChange(before, { targetId, expo }) {
   const expected = parse(before);
   const { objects } = expected;
   const target = objects[targetId];
@@ -32,7 +33,8 @@ function projectChange(before, { targetId }) {
   const configs = objects[target.buildConfigurationList].buildConfigurations;
   const file = '524E426F78456D6265640001';
   const build = '524E426F78456D6265640002';
-  check(!/RNBoxEmbedded|SWIFT_OBJC_BRIDGING_HEADER|EXCLUDED_SOURCE_FILE_NAMES/i.test(before));
+  check(!/RNBoxEmbedded|EXCLUDED_SOURCE_FILE_NAMES/i.test(before));
+  if (!expo) check(!/SWIFT_OBJC_BRIDGING_HEADER/i.test(before));
   check(!before.includes(file) && !before.includes(build));
   let after = before;
   function insert(pattern, addition) {
@@ -58,6 +60,20 @@ function projectChange(before, { targetId }) {
   insert(field(sourceId, 'files', '('), `\t\t\t\t${build} /* RNBoxEmbedded.mm in Sources */,`);
   for (const id of configs) {
     const { name, buildSettings } = objects[id];
+    if (expo) {
+      // xcodeproj serializes this list as an array during pod install and SwiftPM setup.
+      // Emit its canonical form so that the journal can still remove the exact block.
+      if (name === 'Release') {
+        buildSettings.EXCLUDED_SOURCE_FILE_NAMES = ['$(inherited)', 'RNBoxEmbedded.mm'];
+        insert(field(id, 'buildSettings', '{'), [
+          '\t\t\t\tEXCLUDED_SOURCE_FILE_NAMES = (',
+          '\t\t\t\t\t"$(inherited)",',
+          '\t\t\t\t\tRNBoxEmbedded.mm,',
+          '\t\t\t\t);',
+        ].join('\n'));
+      }
+      continue;
+    }
     const [key, value] = name === 'Debug'
       ? ['SWIFT_OBJC_BRIDGING_HEADER', 'RNBoxEmbedded/RNBoxEmbedded.h']
       : ['EXCLUDED_SOURCE_FILE_NAMES', '$(inherited) RNBoxEmbedded.mm'];
@@ -66,6 +82,62 @@ function projectChange(before, { targetId }) {
   }
   check(isDeepStrictEqual(parse(after), expected));
   return after;
+}
+
+// Validate the entire final graph again after dependency tools reserialize it.
+export function checkExpoProject(before, after, native) {
+  try {
+    check(native.expo && native.platform === 'ios');
+    check(isDeepStrictEqual(parse(after), parse(projectChange(before, native))));
+  } catch {
+    throw Error('UNSUPPORTED_IOS_INPUT');
+  }
+}
+
+function expoHeader(before) {
+  check(!/RNBoxEmbedded|RNBoxConnection/.test(before));
+  const eol = before.includes('\r\n') ? '\r\n' : '\n';
+  return before + ['', '#if DEBUG', '#import "../RNBoxEmbedded/RNBoxEmbedded.h"', '#endif', ''].join(eol);
+}
+
+function bridgeSource(name, native) {
+  let source = withoutTrace(template(name));
+  if (native.expo && name.endsWith('.mm')) {
+    const condition = '!surface || !RCTSurfaceStageIsRunning(surface.stage)';
+    check(source.split(condition).length === 2);
+    source = source.replace(condition, condition + ' || ![surface.moduleName isEqualToString:@"main"]');
+    if (native.expo.sdk === 59) {
+      const selector = 'componentSelector = @selector(didMoveToWindow)';
+      check(source.split(selector).length === 2);
+      source = source.replace(selector, 'componentSelector = @selector(willMoveToWindow:)');
+    }
+    if (native.manager === 'swiftpm') source = source.replaceAll('<React-RCTAppDelegate/', '<React_RCTAppDelegate/');
+  }
+  return source;
+}
+
+function expoScene(before) {
+  const end = one([...before.matchAll(/^}[ \t]*\r?$/gm)]).index;
+  const eol = before.includes('\r\n') ? '\r\n' : '\n';
+  const block = [
+    '  #if DEBUG',
+    '  override func scene(_ scene: UIScene, willConnectTo session: UISceneSession,',
+    '                      options connectionOptions: UIScene.ConnectionOptions) {',
+    '    super.scene(scene, willConnectTo: session, options: connectionOptions)',
+    '    guard let windowScene = scene as? UIWindowScene, let window,',
+    '          let app = UIApplication.shared.delegate as? AppDelegate, app.window === window,',
+    '          let factory = app.reactNativeFactory else { return }',
+    '    RNBoxEmbeddedAttach(windowScene, window, factory)',
+    '  }',
+    '  override func sceneDidDisconnect(_ scene: UIScene) {',
+    '    RNBoxEmbeddedDetach(scene)',
+    '    super.sceneDidDisconnect(scene)',
+    '  }',
+    '  #endif',
+    '',
+  ].join(eol);
+  const imports = ['#if DEBUG', 'import UIKit', 'import React', '#endif', ''].join(eol);
+  return imports + before.slice(0, end) + block + before.slice(end);
 }
 
 function sceneChange(before) {
@@ -163,17 +235,28 @@ export async function nativeChanges({ project, adapter, installation, connection
   try {
     check(realpathSync(project) === project && installation.projectRoot === project && installation.platform === 'ios');
     const { policy } = config.parse({ version: EMBEDDED_VERSION, installation, connection }).installation;
-    check(connection.token !== connection.serverToken && isDeepStrictEqual(adapter.policy, policy));
-    const plan = planEmbedded(await analyzeEmbedded({ project }), {
-      platform: 'ios', operations: policy.capabilities, testData: policy.testData,
-      ...(policy.networkInspector && { networkInspector: policy.networkInspector }),
-    });
-    check(plan.adapter && isDeepStrictEqual(adapter, plan.adapter));
+    check(connection.token !== connection.serverToken);
+    check(adapter.build === 'Debug' && isDeepStrictEqual(adapter.policy, policy));
+    const { expo } = adapter.js;
+    if (expo) {
+      const { correlation, transport } = traceGrants(policy);
+      check(!correlation.routes && !transport.routes && adapter.js.entry === 'expo-router/entry');
+      const fresh = ios(new Files(project), [], adapter.js.component, expo);
+      check(fresh && isDeepStrictEqual(fresh, adapter.native));
+    } else {
+      const { analyzeEmbedded } = await import('../../../dist/src/embedded-setup/doctor.js');
+      const { planEmbedded } = await import('../../../dist/src/embedded-setup/plan.js');
+      const plan = planEmbedded(await analyzeEmbedded({ project }), {
+        platform: 'ios', operations: policy.capabilities, testData: policy.testData,
+        ...(policy.networkInspector && { networkInspector: policy.networkInspector }),
+      });
+      check(plan.adapter && isDeepStrictEqual(adapter, plan.adapter));
+    }
     const { correlation, transport } = traceGrants(policy);
     const tracing = transport.routes > 0 || (correlation.routes > 0 && !correlation.missing.length);
     if (tracing) checkTraceInputs(project, transport.routes > 0);
     const sources = tracing ? traceSources(policy) : undefined;
-    const native = plan.adapter.native;
+    const native = adapter.native;
     check(native.pods !== 'drift' && !lstatSync(join(project, 'ios/RNBoxEmbedded'), { throwIfNoEntry: false }));
     function edit(path, transform) {
       const file = join(project, path);
@@ -182,10 +265,11 @@ export async function nativeChanges({ project, adapter, installation, connection
       return { path, before, after: transform(before, native) };
     }
     return [
-      edit(native.scene, sources ? before => traceScene(before, adapter.js.component) : sceneChange),
+      edit(native.scene, expo ? expoScene : sources ? before => traceScene(before, adapter.js.component) : sceneChange),
       edit(native.project + '/project.pbxproj', projectChange),
+      ...(expo ? [edit(native.bridgingHeader, expoHeader)] : []),
       ...['RNBoxEmbedded.h', 'RNBoxEmbedded.mm'].map((name, i) => ({ path: 'ios/RNBoxEmbedded/' + name,
-        before: null, after: sources?.[i] ?? withoutTrace(template(name)) })),
+        before: null, after: sources?.[i] ?? bridgeSource(name, native) })),
       { path: 'ios/RNBoxEmbedded/RNBoxConnection.h', before: null, after: header({ ...installation, policy }, connection) },
     ];
   } catch {

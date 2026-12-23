@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+RNBox Embedded now works in local [Expo Router development builds](https://rnbox.dev/docs/compatibility/) on SDK 58. SDK 59 beta support is experimental.
+
+- Use the existing installer with Android Gradle, iOS CocoaPods or SDK 59 Swift Package Manager. A local Expo config plugin reapplies the Debug bridge during prebuild.
+- Inspect native views, trace JSX and exercise app handlers in your development client. Metro instrumentation stays on the selected Debug platform.
+- Start with a static `app.json`, `expo-dev-client` and standard Expo Metro and Babel settings. Expo Go, custom transformers and extended network tracing are outside this profile.
+
+[Install RNBox](https://rnbox.dev/docs/install/) with Node 26 and npm 11. Keep the original tools and private home for removal before switching an existing installation.
+
 ## 0.1.0
 
 First public release of the RNBox CLI and TypeScript SDKs. Start with the [install prompt](https://rnbox.dev/#install) in a trusted bare React Native project. Use Node 26 and npm 11.

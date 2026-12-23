@@ -88,7 +88,7 @@ export default function Landing({ prompt: template }) {
             <h2>Set up your agent.</h2>
             <p>
               Choose a task and paste the prompt into your coding agent in a
-              trusted bare React Native project. Your agent installs RNBox
+              trusted React Native or Expo Router project. Your agent installs RNBox
               from npm outside the app and checks the Debug build.
             </p>
             <p>
@@ -114,7 +114,7 @@ export default function Landing({ prompt: template }) {
               id="sourcePath"
               value={options.path}
               onChange={(e) => update({ path: e.target.value })}
-              placeholder="/Users/you/.rnbox-tools/0.1.0/node_modules/rnbox"
+              placeholder="/Users/you/.rnbox-tools/0.2.0/node_modules/rnbox"
               autoComplete="off"
               aria-invalid={!!invalid}
               aria-describedby="pathHelp"
@@ -178,7 +178,7 @@ export default function Landing({ prompt: template }) {
         </button>
         <h2>Install RNBox</h2>
         <p>
-          Paste this prompt into your agent in a bare React Native project. The
+          Paste this prompt into your agent in a React Native or Expo Router project. The
           bridge runs in Debug only.
         </p>
         <textarea

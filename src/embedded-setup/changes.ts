@@ -7,7 +7,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { installation } from '@rnbox/client';
 import { EMBEDDED_VERSION, config } from '@rnbox/client/embedded';
-import { planRequest, traceGrants, type AdapterInput, type InstallPlan } from './contracts.js';
+import { Files } from './project.js';
+import { expoInputs, expoMetro, registration, unregister } from './expo-project.js';
+import { expoPluginPath, planRequest, traceGrants, type AdapterInput, type InstallPlan, type NativeChange, type NativeInput } from './contracts.js';
 
 export class SetupError extends Error {
   constructor(readonly code: string, readonly hint: string, readonly file?: string) { super(code); }
@@ -34,7 +36,13 @@ const entry = z.strictObject({
 export type Entry = z.infer<typeof entry>;
 // A journal can authorize removal only within the generated layout. Never
 // treat a user file as a newly created file just because its bytes match.
-function managedEntry({ path, before, insertions }: Entry, platform: 'android' | 'ios') {
+function managedEntry({ path, before, after, insertions }: Entry, platform: 'android' | 'ios', expo: boolean) {
+  if (expo && path === 'metro.config.js' && before === null) return !insertions.length && after === hash(expoMetro);
+  if (expo && path === 'app.json') return before !== null && insertions.length === 1 &&
+    ['', ',', ',"plugins":['].some(prefix => insertions[0] === prefix + JSON.stringify('./' + expoPluginPath) +
+      (prefix.endsWith('[') ? ']' : ''));
+  if (expo && platform === 'ios' && /^ios\/[\w.-]+\/[\w.-]+-Bridging-Header\.h$/.test(path))
+    return before !== null && insertions.length > 0;
   if (path === '.gitignore') return insertions.length === 1;
   if (before !== null) {
     if (!insertions.length) return false;
@@ -56,12 +64,16 @@ export const journal = z.strictObject({
   version: z.literal(1), phase: z.enum(['applying', 'installed', 'removing']),
   sourceRoot: z.string().startsWith('/'), installation,
   request: planRequest, port: z.int().min(1024).max(65535), device: z.string().optional(),
+  expo: z.strictObject({ identity: digest, project: digest, generation: digest.nullable(), replaying: z.int().nonnegative().nullable() }).optional(),
   digest, files: z.array(entry).nonempty(), directories: z.array(z.strictObject({ path: relativeFile, dev: z.string(), ino: z.string() })), connectionHash: digest,
   pending: z.int().nonnegative(), restored: z.record(relativeFile, digest.nullable()),
 }).refine(({ installation: { policy, platform }, request }) =>
   platform === request.platform && isDeepStrictEqual(request.networkInspector, policy.networkInspector))
-  .refine(({ phase, files, pending, restored, directories, installation }) => {
-    if (!files.every(item => managedEntry(item, installation.platform)) ||
+  .refine(({ phase, files, pending, restored, directories, installation, expo }) => {
+    if (expo?.replaying != null && (phase === 'applying' ||
+        expo.replaying > files.filter(item => item.path.startsWith(installation.platform + '/')).length)) return false;
+    if (expo && ![expoPluginPath, 'app.json', 'metro.config.js'].every(path => files.some(item => item.path === path))) return false;
+    if (!files.every(item => managedEntry(item, installation.platform, !!expo)) ||
         files.filter(item => secretFile(item.path)).length !== 1 ||
         (installation.policy.networkInspector && !files.some(item => item.path === worker))) return false;
     const paths = new Set(files.map(item => item.path.toLowerCase()));
@@ -74,7 +86,7 @@ export const journal = z.strictObject({
       directories.every(dir => files.some(item => item.path.startsWith(dir.path + '/')));
   });
 export type Journal = z.infer<typeof journal>;
-export type Change = { path: string, before: string | null, after: string };
+export type Change = NativeChange;
 export const exists = (file: string) => lstatSync(file, { throwIfNoEntry: false });
 
 export function inspectFile(root: string, path: string, missing?: Set<string>) {
@@ -101,6 +113,7 @@ export function inspectFile(root: string, path: string, missing?: Set<string>) {
 // The generators only insert. Save their additions, never a copy of the user's file.
 function additions({ before, after, path }: Change): string[] {
   if (before === null) return path === '.gitignore' ? [after] : [];
+  if (path === 'app.json') return [registration(before).block];
   if (after.startsWith(before)) return [after.slice(before.length)];
   if (path.endsWith('.kt')) {
     const marker = after.indexOf('// RNBoxEmbedded begin');
@@ -124,6 +137,9 @@ function additions({ before, after, path }: Change): string[] {
 }
 
 export function subtract(text: string, item: Entry) {
+  if (item.path === 'app.json') {
+    try { return unregister(text, item.insertions[0]!); } catch { check(false, item.path); }
+  }
   for (const block of item.insertions) {
     const at = text.indexOf(block);
     check(at >= 0 && at === text.lastIndexOf(block), item.path);
@@ -187,8 +203,12 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
   actual?: z.infer<typeof setupConfig>, standalone?: string) {
   const { adapter, request } = plan;
   if (!adapter) throw new SetupError('BLOCKED', 'Resolve the issues reported by embedded doctor and rerun plan.');
-  if (adapter.native.platform === 'ios' && adapter.native.pods !== 'installed')
-    throw new SetupError('PODS_REQUIRED', 'Run pod install --deployment in ios and generate a new plan.');
+  if (adapter.native.platform === 'ios' && 'manager' in adapter.native && adapter.native.manager === 'swiftpm') {
+    if (adapter.native.resolution !== 'resolved')
+      throw new SetupError('SWIFTPM_REQUIRED', 'Complete Expo Swift package setup and generate a new plan.');
+  } else if (adapter.native.platform === 'ios' && adapter.native.pods !== 'installed')
+    throw new SetupError('PODS_REQUIRED', adapter.js.expo ?
+      'Finish CocoaPods installation in ios and generate a new plan.' : 'Run pod install --deployment in ios and generate a new plan.');
   const { platform } = request;
   check(isDeepStrictEqual(adapter.policy.networkInspector, request.networkInspector));
   // Fixed all-zero credentials can also be valid literal segments in a profile.
@@ -226,10 +246,17 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
   }
   const { nativeChanges } = await import(source('experiments/embedded/' + platform + '/index.mjs').href);
   const { jsChanges } = (await import(source('src/devtools/embedded.cjs').href)).default;
-  const changes: Change[] = [
-    ...await nativeChanges({ project: root, adapter, installation, connection }),
-    ...await jsChanges({ project: root, adapter, installation }),
-  ];
+  const native = adapter.native;
+  const changes: Change[] = await nativeChanges({ project: root, adapter, installation, connection });
+  const expo = 'expo' in native ? expoState(root, adapter, changes) : undefined;
+  changes.push(...await jsChanges({ project: root, adapter, installation }));
+  if (expo) {
+    const before = new Files(root).read('app.json');
+    const plugin = readFileSync(source('src/embedded-setup/expo-plugin.cjs'), 'utf8')
+      .replace('__PLATFORM__', platform).replace('__PLUGIN__', './' + expoPluginPath);
+    changes.push({ path: expoPluginPath, before: null, after: plugin },
+      { path: 'app.json', before, after: registration(before).after });
+  }
   const secrets = changes.filter(c => secretFile(c.path));
   check(secrets.length === 1 && secrets[0]!.before === null);
   const ignore = inspectFile(root, '.gitignore')?.text ?? null;
@@ -243,6 +270,21 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
     const guide = readFileSync(source('src/embedded-setup/SKILL.md'), 'utf8');
     changes.push({ path: skill, before: null, after: guide });
   }
+  const { files, directories } = describeFiles(root, changes, input);
+  const normalized = files.map(item => secretFile(item.path) ? { ...item, after: hash(secrets[0]!.after
+    .replace(connection.token, '<token>').replace(connection.serverToken, '<server>').replace(installation.installationId, '<id>')) } : item);
+  const inputs = ['package.json', 'app.json', 'babel.config.js', 'metro.config.js', adapter.js.transformer,
+    ...('expo' in native ? native.inputs : native.platform === 'android' ? ['android/settings.gradle', 'android/build.gradle', 'android/gradle.properties',
+      native.module + '/build.gradle', native.module + '/src/main/AndroidManifest.xml',
+      native.module + '/src/debug/AndroidManifest.xml', native.activity] :
+      ['ios/Podfile', 'ios/Podfile.lock', 'ios/Pods/Manifest.lock', native.plist,
+        native.workspace + '/contents.xcworkspacedata', native.project + '/xcshareddata/xcschemes/' + native.scheme + '.xcscheme'])];
+  const fingerprints = inputs.map(path => [path, hash(JSON.stringify(inspectFile(root, path)))]);
+  const digest = hash(JSON.stringify({ version: 1, root, request, port, device, adapter, fingerprints, expo, ...(templates.length && { templates }), files: normalized, directories, standalone }));
+  return { changes, files, directories, digest, expo };
+}
+
+export function describeFiles(root: string, changes: Change[], { connection, installation }: z.infer<typeof setupConfig>) {
   const missing = new Set<string>();
   const names = new Set<string>();
   const files = changes.map(change => {
@@ -257,17 +299,38 @@ export async function prepare(root: string, plan: InstallPlan, port: number, dev
     check((current?.text ?? null) === before, path);
     return describe(change, current?.mode ?? 0o600);
   });
-  const directories = [...missing];
+  return { files, directories: [...missing] };
+}
+
+type ExpoInput = Extract<NativeInput, { expo: unknown }>;
+
+export function expoIdentity(native: ExpoInput) {
+  // Dependency installation can change readiness and the evidence list.
+  return hash(JSON.stringify(native, (key, value) => ['inputs', 'resolution', 'pods'].includes(key) ? undefined : value));
+}
+
+export function fingerprint(root: string, paths: string[]) {
+  return hash(JSON.stringify(paths.map(path => [path, inspectFile(root, path)])));
+}
+
+export function expoProject(root: string, adapter: AdapterInput) {
+  const platform = adapter.native.platform;
+  const inputs = ['package.json', 'babel.config.js', adapter.js.transformer, ...expoInputs(new Files(root))];
+  const templates = ['index.mjs', ...(platform === 'android' ? ['RNBoxEmbedded.kt'] : ['RNBoxEmbedded.mm', 'RNBoxEmbedded.h'])];
+  return hash(JSON.stringify([adapter.js, adapter.observers, fingerprint(root, inputs),
+    fingerprint(sourceRoot, templates.map(name => 'experiments/embedded/' + platform + '/' + name))]));
+}
+
+export function expoState(root: string, adapter: AdapterInput, changes: Change[]) {
   const native = adapter.native;
-  const inputs = ['package.json', 'app.json', 'babel.config.js', 'metro.config.js', adapter.js.transformer,
-    ...(native.platform === 'android' ? ['android/settings.gradle', 'android/build.gradle', 'android/gradle.properties',
-      native.module + '/build.gradle', native.module + '/src/main/AndroidManifest.xml',
-      native.module + '/src/debug/AndroidManifest.xml', native.activity] :
-      ['ios/Podfile', 'ios/Podfile.lock', 'ios/Pods/Manifest.lock', native.plist,
-        native.workspace + '/contents.xcworkspacedata', native.project + '/xcshareddata/xcschemes/' + native.scheme + '.xcscheme'])];
-  const fingerprints = inputs.map(path => [path, hash(JSON.stringify(inspectFile(root, path)))]);
-  const normalized = files.map(item => secretFile(item.path) ? { ...item, after: hash(secrets[0]!.after
-    .replace(connection.token, '<token>').replace(connection.serverToken, '<server>').replace(installation.installationId, '<id>')) } : item);
-  const digest = hash(JSON.stringify({ version: 1, root, request, port, device, adapter, fingerprints, ...(templates.length && { templates }), files: normalized, directories, standalone }));
-  return { changes, files, directories, digest };
+  check('expo' in native && isDeepStrictEqual(native.expo, adapter.js.expo));
+  const edits = native.platform === 'android' ? [native.application] :
+    [native.scene, native.bridgingHeader, native.project + '/project.pbxproj'];
+  const created = native.platform === 'android' ? ['RNBoxEmbedded.kt', 'RNBoxConnection.kt'].map(name =>
+    native.debugSources + '/' + native.namespace.replaceAll('.', '/') + '/' + name) :
+    ['RNBoxEmbedded.mm', 'RNBoxEmbedded.h', 'RNBoxConnection.h'].map(name => 'ios/RNBoxEmbedded/' + name);
+  for (const [expected, create] of [[edits, false], [created, true]] as const)
+    check(isDeepStrictEqual(changes.filter(c => (c.before === null) === create).map(c => c.path).sort(), expected.sort()));
+  return { identity: expoIdentity(native), project: expoProject(root, adapter),
+    generation: fingerprint(root, native.inputs), replaying: null };
 }

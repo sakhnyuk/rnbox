@@ -198,7 +198,7 @@ function Embedded() {
         </p>
         <ul>
           {[
-            "Tested on iOS and Android with bare React Native 0.88.2, Hermes and Fabric.",
+            "Tested on iOS and Android with bare React Native and Expo Router development builds.",
             "Check live capabilities before running commands.",
             "Verify the bridge is absent from Release.",
           ].map((line) => (

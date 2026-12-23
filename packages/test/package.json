@@ -1,6 +1,6 @@
 {
   "name": "@rnbox/test",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run repeatable React Native UI checks with RNBox and diagnose failed assertions.",
   "homepage": "https://rnbox.dev/",
   "repository": {
@@ -20,6 +20,6 @@
     "skills/catalog.json", "skills/e2e.md"
   ],
   "scripts": { "build": "tsc -p tsconfig.json" },
-  "dependencies": { "@rnbox/client": "0.1.0" },
+  "dependencies": { "@rnbox/client": "0.2.0" },
   "engines": { "node": ">=26" }
 }

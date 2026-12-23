@@ -8,7 +8,7 @@ import type { Platform } from '../protocol.js';
 import { android } from './android.js';
 import { ios } from './ios.js';
 import { checked, Files, javascript } from './project.js';
-import { capabilities, type Check, type Observations, type PlatformReport, type Report } from './contracts.js';
+import { capabilities, type Check, type NativeDiscovery, type NativeInput, type Observations, type PlatformReport, type Report } from './contracts.js';
 
 export interface AnalyzeOptions {
   project: string;
@@ -47,16 +47,24 @@ function javaVersion() {
 
 // No probing a device, spawning build tools or starting a listener on behalf of doctor.
 export async function analyzeEmbedded(options: AnalyzeOptions, observations: Observations = {}): Promise<Report> {
-  const files = new Files(realpathSync(options.project));
+  return analyzeFiles(new Files(realpathSync(options.project)), options, observations);
+}
+
+export function analyzeFiles(files: Files, options: AnalyzeOptions, observations: Observations = {}): Report {
   const checks: Check[] = [];
   const js = javascript(files, checks);
   const { tools } = observations;
   const npm = tools?.npm ?? /^npm\/([\d.]+)\b/.exec(process.env.npm_config_user_agent ?? '')?.[1];
   const environment = [tool('node', process.versions.node, profile.node), tool('npm', npm, profile.npm)];
-  function platform<T>(os: Platform, read: (files: Files, checks: Check[], component?: string) => T | undefined,
+  function platform<T extends NativeInput>(os: Platform, read: NativeDiscovery<T>,
     environment: Check[]): PlatformReport<T> {
     const checks: Check[] = [];
-    const input = read(files, checks, js?.component);
+    const expo = js?.expo;
+    if (expo && !files.exists(os)) checks.push({ name: 'prebuild', state: 'limited',
+      reason: 'The native project has not been generated.', hint: 'Run expo prebuild --platform ' + os + ' explicitly, then rerun doctor.' });
+    const input = checks.length ? undefined : read(files, checks, js?.component, expo);
+    if (expo && input && !('expo' in input)) checks.push({ name: 'expo', state: 'limited',
+      reason: 'Unrecognized Expo native layout.', hint: 'Check the generated project.' });
     return {
       checks, environment, ...(input && { input }),
       device: device(options.devices?.[os], observations.devices?.[os]),
@@ -72,11 +80,15 @@ export async function analyzeEmbedded(options: AnalyzeOptions, observations: Obs
     checkSdk(sdk);
     nativeTools(sdk);
   });
-  const iosEnv = [tool('xcode', tools?.xcode), tool('cocoaPods', tools?.cocoaPods)];
-  const apple = platform('ios', ios, iosEnv);
-  if (apple.input && apple.input.pods !== 'installed') {
+  const iosEnv = [tool('xcode', tools?.xcode)];
+  const apple: Report['ios'] = platform('ios', ios, iosEnv);
+  if (apple.input && 'manager' in apple.input && apple.input.manager === 'swiftpm') {
+    if (apple.input.resolution !== 'resolved') iosEnv.push({ name: 'swiftpm', state: 'limited',
+      reason: 'Swift package linkage is incomplete.', hint: 'Finish Expo Swift package setup before applying.' });
+  } else iosEnv.push(tool('cocoaPods', tools?.cocoaPods));
+  if (apple.input?.pods && apple.input.pods !== 'installed') {
     iosEnv.push({ name: 'pods-install', state: 'limited', reason: apple.input.pods === 'pending' ?
-      'Pods are not installed yet.' : 'Manifest.lock differs from Podfile.lock.', hint: 'Check pod install --deployment in the copy.' });
+      'Pods are not installed yet.' : 'Manifest.lock differs from Podfile.lock.', hint: js?.expo ? 'Check CocoaPods installation in the copy.' : 'Check pod install --deployment in the copy.' });
   }
   return { version: 1, checks, environment, ...(js && { js }), android: platform('android', android, androidEnv), ios: apple };
 }

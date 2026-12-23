@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { traceChanges } from './trace.mjs';
 import { EMBEDDED_VERSION, config } from '@rnbox/client/embedded';
-import { analyzeEmbedded, planEmbedded, traceGrants } from '../../../dist/src/embedded-setup/index.js';
+import { traceGrants } from '../../../dist/src/embedded-setup/contracts.js';
+import { android } from '../../../dist/src/embedded-setup/android.js';
+import { Files } from '../../../dist/src/embedded-setup/project.js';
 
 function check(condition) {
   if (!condition) throw Error('INVALID_ANDROID_INPUT');
@@ -53,11 +55,22 @@ export async function nativeChanges(input) {
     check(realpathSync(project) === project && installation.projectRoot === project);
     check(installation.platform === 'android' && connection.token !== connection.serverToken);
     const { capabilities, testData } = policy;
-    const plan = planEmbedded(await analyzeEmbedded({ project }), {
-      platform: 'android', operations: capabilities, testData,
-      ...(policy.networkInspector && { networkInspector: policy.networkInspector }),
-    });
-    check(plan.adapter && isDeepStrictEqual(plan.adapter, adapter) && isDeepStrictEqual(adapter.policy, policy));
+    check(adapter.build === 'Debug' && isDeepStrictEqual(adapter.policy, policy));
+    const { expo } = adapter.js;
+    if (expo) {
+      const { correlation, transport } = traceGrants(policy);
+      check(!correlation.routes && !transport.routes && adapter.js.entry === 'expo-router/entry');
+      const fresh = android(new Files(project), [], adapter.js.component, expo);
+      check(fresh && isDeepStrictEqual(fresh, adapter.native));
+    } else {
+      const { analyzeEmbedded } = await import('../../../dist/src/embedded-setup/doctor.js');
+      const { planEmbedded } = await import('../../../dist/src/embedded-setup/plan.js');
+      const plan = planEmbedded(await analyzeEmbedded({ project }), {
+        platform: 'android', operations: capabilities, testData,
+        ...(policy.networkInspector && { networkInspector: policy.networkInspector }),
+      });
+      check(plan.adapter && isDeepStrictEqual(plan.adapter, adapter));
+    }
     const { application, namespace, debugSources } = adapter.native;
     check(!namespace.split('.').some(s => /^(as|break|class|continue|do|else|false|for|fun|if|in|interface|is|null|object|package|return|super|this|throw|true|try|typealias|typeof|val|var|when|while)$/.test(s)));
     const path = join(project, application);
@@ -68,6 +81,11 @@ export async function nativeChanges(input) {
     const dir = debugSources + '/' + namespace.replaceAll('.', '/') + '/';
     let bridge = readFileSync(new URL('./RNBoxEmbedded.kt', import.meta.url), 'utf8')
       .replace(/^package rnbox.template\n/, 'package ' + namespace + '\n');
+    if (expo) {
+      const active = 'view.currentReactContext === context';
+      check(bridge.split(active).length === 2);
+      bridge = bridge.replace(active, active + ' && view.getJSModuleName() == "main" && context.currentActivity is MainActivity');
+    }
     // Keep even a 32 KiB profile in a single ASCII constant. Emitting one
     // initializer per route/field can overflow the JVM method size limit.
     const inspector = policy.networkInspector ? `

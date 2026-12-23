@@ -1,4 +1,5 @@
-import { capabilities, planRequest, traceGrants, type AdapterInput, type InstallPlan, type PlanRequest, type Report } from './contracts.js';
+import { isDeepStrictEqual } from 'node:util';
+import { capabilities, expoPluginPath, planRequest, traceGrants, type AdapterInput, type InstallPlan, type PlanRequest, type Report } from './contracts.js';
 
 export function planEmbedded(report: Report, request: PlanRequest): InstallPlan {
   const parsed = planRequest.safeParse(request);
@@ -19,6 +20,17 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
   const native = target.input;
   if (blockers.length || !report.js || !native || native.platform !== platform) return plan;
 
+  const expo = report.js.expo;
+  if (expo || 'expo' in native) {
+    if (!expo || !('expo' in native) || !isDeepStrictEqual(native.expo, expo) ||
+        (native.platform === 'ios' && (native.manager === 'swiftpm' ? native.resolution : native.pods) === 'drift'))
+      blockers.push({ name: 'expo', state: 'limited', reason: 'Inconsistent Expo project or dependency manager.' });
+    const trace = traceGrants({ capabilities: selected, testData: false, ...(networkInspector && { networkInspector }) });
+    if (trace.correlation.routes || trace.transport.routes)
+      blockers.push({ name: 'trace', state: 'limited', reason: 'Extended network tracing is unavailable for Expo.' });
+    if (blockers.length) return plan;
+  }
+
   const observers: AdapterInput['observers'] = [];
   if (selected.some(op => op === 'owners' || op === 'react' || op === 'profile')) observers.push('fiber', 'jsx');
   if (selected.includes('network')) observers.push('xhr');
@@ -32,8 +44,12 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
   function change(path: string, action: string, undo = 'Remove only the unchanged RNBox block.') {
     plan.changes.push({ path, action, undo });
   }
-  change(report.js.entry, 'Enable the bridge only in Debug on ' + platform + '.');
-  if (observers.length) change(report.js.metro, 'Restrict development sources and transformation to the selected platform.');
+  if (expo) {
+    change('app.json', 'Register the local Expo prebuild plugin.');
+    change(expoPluginPath, 'Replay the selected native integration after prebuild.', 'Remove the unchanged plugin.');
+  } else change(report.js.entry, 'Enable the bridge only in Debug on ' + platform + '.');
+  if (expo || observers.length) change(report.js.metro, 'Restrict development sources and transformation to the selected platform.',
+    'Remove the owned block or unchanged generated config.');
   const { correlation, transport } = traceGrants(policy);
   if (native.platform === 'android') {
     if (transport.routes || (correlation.routes && !correlation.missing.length))
@@ -41,6 +57,7 @@ export function planEmbedded(report: Report, request: PlanRequest): InstallPlan 
     change(native.application, 'Register the Debug module in PackageList.');
     change(native.debugSources, 'Add the adapter sources.', 'Verify hashes and remove only the generated files.');
   } else {
+    if ('expo' in native) change(native.bridgingHeader, 'Import the bridge only in Debug.');
     change(native.scene, 'Connect the Debug module to the window and scene factory.');
     change(native.project + '/project.pbxproj', 'Enable the adapter in Debug.', 'Remove only the RNBox project entries.');
   }

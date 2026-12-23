@@ -4,7 +4,7 @@ Measure React commits during a repeatable interaction in a running React Native 
 
 ## Measure one interaction
 
-Use Node 26. In a separate tools directory, run `npm install --ignore-scripts --save-exact rnbox@0.1.0 @rnbox/performance@0.1.0`. [Connect your Debug app](https://rnbox.dev/docs/install/) with profiling, inspection, press and wait enabled.
+Use Node 26. In a separate tools directory, run `npm install --ignore-scripts --save-exact rnbox@0.2.0 @rnbox/performance@0.2.0`. [Connect your Debug app](https://rnbox.dev/docs/install/) with profiling, inspection, press and wait enabled.
 
 Save this as `measure.mts` beside the tools directory's `package.json`. From the app root, run `node /path/to/tools/measure.mts` with the verified binding. Start on the Relay list or substitute your own test IDs.
 
