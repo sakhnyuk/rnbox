@@ -5,10 +5,12 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { gunzipSync } from 'node:zlib';
 
 export const names = ['@rnbox/client', 'rnbox', '@rnbox/test', '@rnbox/performance'];
 const registry = 'https://registry.npmjs.org/';
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
+const sha512 = bytes => 'sha512-' + createHash('sha512').update(bytes).digest('base64');
 const output = (key, value) => appendFileSync(process.env.GITHUB_OUTPUT, key + '=' + value + '\n');
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -41,7 +43,7 @@ export function checkPackages(packages, version) {
   }
 }
 
-function pack(dir) {
+function pack(dir, rehearsal) {
   const manifests = names.map(name => read(name === 'rnbox' ? 'package.json' : 'packages/' + name.slice(7) + '/package.json'));
   const { version } = read('package.json');
   checkPackages(manifests, version);
@@ -55,19 +57,23 @@ function pack(dir) {
     const filename = name.replace('@', '').replace('/', '-') + '-' + version + '.tgz';
     assert.equal(pkg.filename, filename);
     const bytes = readFileSync(join(dir, filename));
-    const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+    const integrity = sha512(bytes);
     assert.equal(integrity, pkg.integrity);
-    return { name, version, filename, integrity, shasum: pkg.shasum };
+    const archive = { name, version, filename, integrity, shasum: pkg.shasum };
+    if (!rehearsal) return archive;
+    const tar = gunzipSync(bytes);
+    return { ...archive, tarIntegrity: sha512(tar), tarSize: tar.length };
   });
   output('packages', JSON.stringify(packages));
   output('version', version);
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
-    '## RNBox ' + version, '', '| Package | SHA-1 shown by npm |', '| --- | --- |',
+    '## RNBox ' + version, '',
+    rehearsal ? '| Package | Rebuilt archive SHA-1 |' : '| Package | SHA-1 shown by npm |', '| --- | --- |',
     ...packages.map(pkg => '| ' + pkg.name + ' | ' + pkg.shasum + ' |'), '',
   ].join('\n'));
 }
 
-export async function published(pkg, request = fetch) {
+export async function published(pkg, request = fetch, { rehearsal = false } = {}) {
   const url = new URL(pkg.name.replace('/', '%2f'), registry);
   const options = { signal: AbortSignal.timeout(20000), redirect: 'error' };
   const metadata = await request(url, options);
@@ -78,7 +84,7 @@ export async function published(pkg, request = fetch) {
   if (!entry) return false;
   assert.equal(entry.name, pkg.name);
   assert.equal(entry.version, pkg.version);
-  assert.equal(entry.dist.integrity, pkg.integrity, 'Unexpected registry integrity for ' + pkg.name);
+  if (!rehearsal) assert.equal(entry.dist.integrity, pkg.integrity, 'Unexpected registry integrity for ' + pkg.name);
   if (data['dist-tags']?.latest !== pkg.version) return false;
   const tarball = new URL(entry.dist.tarball);
   assert.equal(tarball.origin, new URL(registry).origin);
@@ -86,17 +92,27 @@ export async function published(pkg, request = fetch) {
   if (response.status === 404) return false;
   assert(response.ok, 'Archive returned ' + response.status);
   const bytes = Buffer.from(await response.arrayBuffer());
-  assert.equal('sha512-' + createHash('sha512').update(bytes).digest('base64'), pkg.integrity);
-  return true;
+  const integrity = sha512(bytes);
+  assert.equal(integrity, entry.dist.integrity, 'Unexpected download integrity for ' + pkg.name);
+  if (rehearsal) {
+    // Different zlib builds can compress the same tar stream differently.
+    const tar = gunzipSync(bytes, { maxOutputLength: pkg.tarSize });
+    assert.equal(sha512(tar), pkg.tarIntegrity, 'Unexpected tar contents for ' + pkg.name);
+  }
+  return { ...pkg, integrity };
 }
 
-async function verify(packages) {
+async function verify(packages, rehearsal) {
   assert.deepEqual(packages.map(pkg => pkg.name), names);
   const end = Date.now() + 30 * 60_000;
   for (;;) {
-    const ready = await Promise.all(packages.map(pkg => published(pkg)));
+    const ready = await Promise.all(packages.map(pkg => published(pkg, fetch, { rehearsal })));
     const missing = names.filter((_, i) => !ready[i]);
-    if (!missing.length) break;
+    if (!missing.length) {
+      packages = ready;
+      break;
+    }
+    assert(!rehearsal, 'Missing current npm release for ' + missing.join(', '));
     assert(Date.now() < end, 'Still waiting for ' + missing.join(', ') + '. Re-run failed jobs after approval.');
     console.log('Waiting for approval or registry availability of ' + missing.join(', '));
     await delay(30000);
@@ -123,14 +139,15 @@ async function verify(packages) {
 }
 
 if (import.meta.main) {
+  const rehearsal = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   switch (process.argv[2]) {
     case 'changed': {
       const previous = JSON.parse(execFileSync('git', ['show', 'HEAD^:package.json'])).version;
       output('changed', versionChanged(previous, read('package.json').version));
       break;
     }
-    case 'pack': pack(process.argv[3]); break;
-    case 'verify': await verify(JSON.parse(process.env.PACKAGES)); break;
+    case 'pack': pack(process.argv[3], rehearsal); break;
+    case 'verify': await verify(JSON.parse(process.env.PACKAGES), rehearsal); break;
     case 'notes': console.log(releaseNotes(readFileSync('CHANGELOG.md', 'utf8'), read('package.json').version)); break;
     default: throw Error('Unknown release command');
   }

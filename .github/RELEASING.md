@@ -19,4 +19,5 @@ The workflow waits up to 30 minutes for all four versions to become public. It c
 - If a staging job fails, check the npm queue before retrying. Re-run only failed jobs for missing submissions. Never approve a mismatched archive.
 - If the wait expires, finish approval and re-run failed jobs in the original Release run. This preserves the approved commit and digests.
 - If deployment fails after the release was created, re-run the failed deployment job. Avoid repeating the entire workflow.
-- A manual **Run workflow** on main rebuilds and compares the current checkout with npm. It cannot submit packages, create a release or deploy the site. Unreleased changes to packaged files will cause a mismatch.
+- A manual **Run workflow** on main rebuilds and compares the current checkout with npm. It cannot submit packages, create a release or deploy the site. The rehearsal verifies the downloaded archive against npm, compares the full decompressed tar stream with the rebuild and checks both installs against the downloaded archive's integrity. This allows gzip compression to vary across Node.js builds. Unreleased changes to packaged files will cause a mismatch.
+- Automatic releases always require the exact staged `.tgz` bytes, including compression.
