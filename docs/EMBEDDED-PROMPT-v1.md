@@ -3,14 +3,19 @@
 Replace the task, then paste this into the agent working in your app.
 
 ```text
-My task is [describe the bug or check]. Work in this trusted bare React Native app.
+My task is [describe the bug or check]. Work in this trusted React Native app.
+For Expo, require RNBox 0.2.0 or later. Check SDK 58 or 59 beta, Expo Router,
+dev client and the native project with the install topic. Preserve existing
+plugins and native edits. Never run clean prebuild in this checkout.
+
 Use Node 26 and npm 11. Reuse my trusted RNBOX_SOURCE if configured. Otherwise
-install rnbox@0.1.0 from npm in a separate private tools directory outside the app
-at "$HOME/.rnbox-tools/0.1.0" with --ignore-scripts --save-exact. Add @rnbox/test@0.1.0
-for joint assertions or @rnbox/performance@0.1.0 for measurements as needed.
+install rnbox@0.2.0 from npm in a separate private tools directory outside the app
+at "$HOME/.rnbox-tools/0.2.0" with --ignore-scripts --save-exact. Add @rnbox/test@0.2.0
+for joint assertions or @rnbox/performance@0.2.0 for measurements as needed.
 Set RNBOX_SOURCE to the absolute path of node_modules/rnbox in that directory.
 If a package is unavailable or there is an installation conflict, stop and explain.
-Never use npx or a CLI found in the app. Keep the app dependencies unchanged.
+For either layout, never resolve RNBox from npx or a CLI found in the app.
+Keep the app dependencies unchanged.
 
 Run node "$RNBOX_SOURCE/bin/rnbox" skills --json and read the install topic with the
 same CLI. Suggest useful updates once. Wait for my approval before updating anything.

@@ -18,25 +18,27 @@ RNBox gives your agent a CLI and a TypeScript API for a running app. It can trac
 
 ## Installation
 
-Use Node 26 and npm 11. [Copy the install prompt](https://rnbox.dev/#install) into your coding agent in a trusted bare React Native app. The agent checks your project, plans the Debug changes and verifies the running app. [Check compatibility](https://rnbox.dev/docs/compatibility/) before building.
+For **Expo Router**, use a local development build on SDK 58 or try the experimental SDK 59 beta profile. See the [Expo setup guide](https://github.com/sakhnyuk/rnbox/blob/v0.2.0/docs/EMBEDDED-SETUP.md#expo-development-builds) for prerequisites. Expo Go cannot load the native bridge.
 
-To install the CLI yourself, use a separate tools directory outside the app. Run the following from the app root once version 0.1.0 is available on npm.
+Use Node 26 and npm 11. [Copy the install prompt](https://rnbox.dev/#install) into your coding agent in a trusted React Native app. The agent checks your project, plans the Debug changes and verifies the running app. [Check compatibility](https://rnbox.dev/docs/compatibility/) before building.
+
+To install the CLI yourself, use a separate tools directory outside the app. Run the following from the app root.
 
 ```sh
-tools="$HOME/.rnbox-tools/0.1.0"
+tools="$HOME/.rnbox-tools/0.2.0"
 mkdir -p -m 700 "$tools"
-npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0
+npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.2.0
 export RNBOX_SOURCE="$tools/node_modules/rnbox"
 rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }
 rnbox skills install
 rnbox embedded doctor --json
 ```
 
-The CLI includes `@rnbox/client`. For joint assertions or React measurements, add `@rnbox/test@0.1.0` or `@rnbox/performance@0.1.0` to the same install command. Follow the [Debug setup guide](https://rnbox.dev/docs/install/) to connect your app.
+The CLI includes `@rnbox/client`. For joint assertions or React measurements, add `@rnbox/test@0.2.0` or `@rnbox/performance@0.2.0` to the same install command. Follow the [Debug setup guide](https://rnbox.dev/docs/install/) to connect your app.
 
 ## Compatibility and limits
 
-**Embedded** adds a Debug bridge to your app and keeps your runtime, native modules and storage. The tested setup uses React Native 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric on an Android 16 emulator and an iOS 27 simulator.
+**Embedded** adds a Debug bridge to your app and keeps your runtime, native modules and storage. The tested bare setup uses React Native 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric on an Android 16 emulator and an iOS 27 simulator.
 
 - Use synthetic data. Keep Debug builds and connection keys private. Detailed XHR capture requires an explicit policy and a separate recording.
 - Programmatic actions invoke app handlers. Verify physical gestures, keyboard behavior and system dialogs on a device.

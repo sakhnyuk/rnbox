@@ -14,16 +14,18 @@ for (const [task, instruction] of Object.entries(tasks)) {
     () => {
       const prompt = buildPrompt(template, { task, path: "" });
       assert.ok(prompt.includes(instruction));
-      assert.ok(prompt.includes('npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0'));
+      assert.ok(prompt.includes('npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.2.0'));
       assert.ok(prompt.includes('export RNBOX_SOURCE="$tools/node_modules/rnbox"'));
       assert.equal(
-        prompt.includes("@rnbox/performance@0.1.0"),
+        prompt.includes("@rnbox/performance@0.2.0"),
         ["Performance", "All"].includes(task),
       );
       assert.doesNotMatch(prompt, /\[(setup|task|path|consent)\]/);
       assert.match(prompt, /Keep text access off/);
       assert.doesNotMatch(prompt, /I authorize/);
       assert.match(prompt, /skills install/);
+      assert.match(prompt, /Expo Router, expo-dev-client/);
+      assert.match(prompt, /Never run clean prebuild/);
       assert.match(prompt, /Release build/);
     },
   );

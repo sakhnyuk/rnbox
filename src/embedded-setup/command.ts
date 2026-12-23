@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { AppError } from '@rnbox/client';
 import { installations } from '../app/registry.js';
 import { apply, remove, verify } from './lifecycle.js';
-import { planRequest, type Observations } from './contracts.js';
+import { installedExpoReport } from './expo-replay.js';
+import { expoPluginPath, planRequest, type Observations } from './contracts.js';
 import { analyzeEmbedded } from './doctor.js';
 import { planEmbedded } from './plan.js';
 import { standaloneState } from './meta.js';
@@ -62,10 +63,18 @@ export async function setupCommand(args: string[], observations: Observations = 
   try {
     const project = realpathSync(await resolveProject(options.project));
     if (options.command === 'doctor') {
-      const report = await analyzeEmbedded({ project }, observations);
+      let report = await analyzeEmbedded({ project }, observations);
       const active = installations().filter(i => i.projectRoot === project)
         .map(({ installationId: targetId, policy, platform }) => ({ targetId, ...publicPolicy(policy), platform }));
-      const trace = { android: traceSites(project, 'android'), ios: traceSites(project, 'ios') };
+      const installedExpo = active.length > 0 && exists(join(project, expoPluginPath));
+      if (installedExpo) {
+        try { report = await installedExpoReport(project, observations); }
+        catch {
+          report.checks.push({ name: 'installation', state: 'limited', reason: 'Could not verify the managed Expo files.',
+            hint: 'Check the installation and any interrupted prebuild before rebuilding.' });
+        }
+      }
+      const trace = installedExpo || report.js?.expo ? { android: [], ios: [] } : { android: traceSites(project, 'android'), ios: traceSites(project, 'ios') };
       return print({ ...report, active, trace }, active.length || report.android.input || report.ios.input ? 0 : 1);
     }
     if ('target' in options) {

@@ -1,6 +1,8 @@
 import { networkPolicy, operation, type Policy } from '@rnbox/client';
+import type { Config } from '@rnbox/client/embedded';
 import { z } from 'zod';
 import type { Platform } from '../protocol.js';
+import type { Files } from './project.js';
 
 export const capabilities = operation.options;
 export type Capability = typeof capabilities[number];
@@ -23,6 +25,22 @@ export interface Check {
   hint?: string;
 }
 
+export const expoPluginPath = '.rnbox/embedded/expo-plugin.cjs' as const;
+
+export interface ExpoProfile {
+  sdk: 58 | 59;
+  reactNative: string;
+  androidPackage?: string;
+  iosBundleIdentifier?: string;
+  useCocoaPods?: boolean;
+}
+
+export interface ExpoNative {
+  expo: ExpoProfile;
+  // Sorted project-relative evidence paths, including expected missing files.
+  inputs: string[];
+}
+
 export interface AndroidInput {
   platform: 'android';
   module: string;
@@ -33,6 +51,8 @@ export interface AndroidInput {
   debugSources: string;
   packageList: 'PackageList.apply';
 }
+export type ExpoAndroidInput = AndroidInput & ExpoNative;
+
 export interface IOSInput {
   platform: 'ios';
   project: string;
@@ -46,11 +66,29 @@ export interface IOSInput {
   entry: 'SceneDelegate.startReactNative';
   pods: 'installed' | 'pending' | 'drift';
 }
+
+// Prebuild may run the plugin before installing Pods or generating local Swift
+// packages. Only installed or resolved dependencies qualify for apply and verify.
+export type ExpoIOSDependencies =
+  | { manager: 'cocoapods'; workspace: string; pods: IOSInput['pods'] }
+  | { manager: 'swiftpm'; workspace?: never; pods?: never; resolution: 'resolved' | 'pending' | 'drift' };
+
+export type ExpoIOSInput = Omit<IOSInput, 'entry' | 'workspace' | 'pods'> & ExpoNative & ExpoIOSDependencies & {
+  entry: 'ExpoAppSceneDelegate';
+  appDelegate: string;
+  // Existing target header for an insertion guarded by DEBUG.
+  bridgingHeader: string;
+};
+
+export type NativeInput = AndroidInput | ExpoAndroidInput | IOSInput | ExpoIOSInput;
+export type NativeDiscovery<T> = (files: Files, checks: Check[], component?: string, expo?: ExpoProfile) => T | undefined;
+
 export interface JSInput {
   entry: string;
   component: string;
   metro: string;
   transformer: string;
+  expo?: ExpoProfile;
 }
 export interface OperationEvidence {
   operation: Capability | 'wait';
@@ -79,17 +117,23 @@ export interface Report {
   checks: Check[];
   environment: Check[];
   js?: JSInput;
-  android: PlatformReport<AndroidInput>;
-  ios: PlatformReport<IOSInput>;
+  android: PlatformReport<AndroidInput | ExpoAndroidInput>;
+  ios: PlatformReport<IOSInput | ExpoIOSInput>;
 }
 
 export interface AdapterInput {
   build: 'Debug';
-  native: AndroidInput | IOSInput;
+  native: NativeInput;
   js: JSInput;
   policy: Policy;
   observers: ('fiber' | 'jsx' | 'xhr' | 'console' | 'exceptions' | 'recorder')[];
 }
+
+export type NativeChange = { path: string; before: string | null; after: string };
+export type NativeChanges = (input: Pick<Config, 'installation' | 'connection'> & {
+  project: string;
+  adapter: AdapterInput;
+}) => Promise<NativeChange[]>;
 
 export interface InstallPlan {
   version: 1;

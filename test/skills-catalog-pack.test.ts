@@ -26,7 +26,10 @@ function pack(cwd: string, destination?: string): Archive[] {
     assert.deepEqual(list.filter(path => /node_modules|\.xcode\.env\.local|\.keystore|private|\.npmrc|\.pem$|\.env$|^dist\/test\//i
       .test(path) && path !== 'host/ios/.xcode.env'), [], pkg.name);
     if (pkg.name === 'rnbox') {
-      for (const name of ['app-cli/network', 'app-cli/network-output', 'embedded-setup/network']) {
+      for (const name of [
+        'app-cli/network', 'app-cli/network-output', 'embedded-setup/network',
+        'embedded-setup/expo-ios', 'embedded-setup/expo-project', 'embedded-setup/expo-replay',
+      ]) {
         for (const ext of ['.js', '.d.ts']) {
           const file = 'dist/src/' + name + ext;
           assert(list.includes(file), file);
@@ -47,6 +50,7 @@ function pack(cwd: string, destination?: string): Archive[] {
       }
       for (const path of [
         'bin/rnbox', 'dist/src/cli.js', 'src/devtools/embedded.cjs', 'src/embedded-setup/SKILL.md',
+        'src/devtools/expo-embedded.cjs', 'src/embedded-setup/expo-plugin.cjs',
         'experiments/embedded/android/index.mjs', 'experiments/embedded/android/RNBoxEmbedded.kt',
         'experiments/embedded/ios/index.mjs', 'experiments/embedded/ios/RNBoxEmbedded.h',
         'experiments/embedded/ios/RNBoxEmbedded.mm', 'experiments/embedded/devtools.js', 'experiments/embedded/probe.js',
@@ -114,6 +118,7 @@ test('release tarballs exclude unrelated files and work together outside the wor
       'host/android/app/build/generated/key.kt', 'host/ios/Private.m', 'dist/src/private.js',
       'src/devtools/private.cjs', 'src/devtools/network-private.cjs', 'packages/client/dist/network-private.js',
       'dist/src/app-cli/network-private.js', 'dist/src/embedded-setup/network-private.js',
+      'dist/src/embedded-setup/expo-private.js', 'src/embedded-setup/expo-private.cjs', 'src/devtools/expo-private.cjs',
       'skills/private.md', 'dist/test/key.js', 'key.pem',
       'packages/test/dist/private.js', 'packages/client/skills/private.md', 'packages/performance/.npmrc.backup',
     ]) put(join(dirty, file), canary);

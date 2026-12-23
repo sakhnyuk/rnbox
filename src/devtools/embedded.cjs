@@ -41,13 +41,20 @@ exports.jsChanges = async function jsChanges({ project, adapter, installation })
     }
     // Metro resolves the empty fallback on the unselected platform, even in
     // development where a Platform.OS condition alone may still bundle probe.
-    append(adapter.js.entry, "if (__DEV__) require('./" + dir + "/probe');");
-    add('probe.js', '// No bridge for this platform.\n');
+    const expo = !!adapter.js.expo;
+    if (!expo) append(adapter.js.entry, "if (__DEV__) require('./" + dir + "/probe');");
+    if (!expo) add('probe.js', '// No bridge for this platform.\n');
     const template = name => readFileSync(join(__dirname, '../../experiments/embedded', name), 'utf8');
     add('probe.' + platform + '.js', template('probe.js'));
-    if (adapter.observers.length) {
-      append(adapter.js.metro, "module.exports = require('./" + dir + "/worker.cjs').withDevTools(module.exports, { projectRoot: __dirname });");
-      const sources = new Set(['metro', 'runtime']);
+    if (expo || adapter.observers.length) {
+      if (expo && !stat(adapter.js.metro)) {
+        const { expoMetro } = await import('../../dist/src/embedded-setup/expo-project.js');
+        changes.push({ path: adapter.js.metro, before: null, after: expoMetro });
+      } else
+        append(adapter.js.metro, "module.exports = require('./" + dir + "/worker.cjs').withDevTools(module.exports, { projectRoot: __dirname });");
+      const sources = new Set(['metro']);
+      if (expo) sources.add('expo-embedded');
+      if (adapter.observers.length) sources.add('runtime');
       const has = name => adapter.observers.includes(name);
       if (has('fiber')) sources.add('fiber');
       if (has('jsx') || has('xhr')) sources.add('babel');
@@ -66,9 +73,9 @@ exports.jsChanges = async function jsChanges({ project, adapter, installation })
         if (press) sources.add('network-correlation');
       }
       for (const name of sources) add(name + '.cjs', readFileSync(join(__dirname, name + '.cjs'), 'utf8'));
-      add('devtools.cjs', template('devtools.js'));
-      const scope = { version: EMBEDDED_VERSION, platform, policy, files: [...sources, 'devtools'] };
-      add('worker.cjs', "module.exports = require('./metro.cjs').scoped(__filename, " + JSON.stringify(scope) + ");\n");
+      if (adapter.observers.length) add('devtools.cjs', template('devtools.js'));
+      const scope = { version: EMBEDDED_VERSION, platform, policy, files: adapter.observers.length ? [...sources, 'devtools'] : [...sources] };
+      add('worker.cjs', "module.exports = require('./" + (expo ? 'expo-embedded' : 'metro') + ".cjs').scoped(__filename, " + JSON.stringify(scope) + ");\n");
     }
     return changes;
   } catch {

@@ -1,6 +1,6 @@
 {
   "name": "rnbox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Debug and test React Native apps with AI coding agents using the RNBox CLI and TypeScript API.",
   "homepage": "https://rnbox.dev/",
   "repository": {
@@ -35,7 +35,7 @@
     "dist/src/diagnostics-ios/simulators.{js,d.ts}",
     "dist/src/diagnostics-js/{maps,reporter,symbolicate}.{js,d.ts}",
     "dist/src/embedded-cli/{control,index,listener}.{js,d.ts}",
-    "dist/src/embedded-setup/{android,changes,command,contracts,doctor,index,ios,lifecycle,meta-command,meta,network,plan,project,storage}.{js,d.ts}",
+    "dist/src/embedded-setup/{android,changes,command,contracts,doctor,expo-ios,expo-project,expo-replay,index,ios,lifecycle,meta-command,meta,network,plan,project,storage}.{js,d.ts}",
     "dist/src/skills/{index,installation,schema}.{js,d.ts}",
     "dist/src/updates/{cache,command,evaluate,index,service,source,worker}.{js,d.ts}",
     "dist/src/visual/{artifacts,diff,index,panel,png}.{js,d.ts}",
@@ -93,9 +93,9 @@
     "host/ios/Injected/Scene.swift",
     "host/ios/RNBox.xcodeproj/project.pbxproj",
     "host/ios/RNBox.xcodeproj/xcshareddata/xcschemes/RNBox.xcscheme",
-    "src/devtools/{babel,diagnostics,embedded,events,fiber,metro,recorder,runtime}.cjs",
+    "src/devtools/{babel,diagnostics,embedded,events,expo-embedded,fiber,metro,recorder,runtime}.cjs",
     "src/devtools/network-{body,correlation,history,inspector,policy,stack,transforms,trace,trace-wire,wire}.cjs",
-    "src/embedded-setup/{SKILL.md,legacy-skill-v1.txt}"
+    "src/embedded-setup/{SKILL.md,expo-plugin.cjs,legacy-skill-v1.txt}"
   ],
   "engines": {
     "node": ">=26"
@@ -114,7 +114,7 @@
     "typescript": "6.0.3"
   },
   "dependencies": {
-    "@rnbox/client": "0.1.0",
+    "@rnbox/client": "0.2.0",
     "semver": "7.8.6",
     "ws": "8.23.3",
     "zod": "4.6.7"

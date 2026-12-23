@@ -7,7 +7,7 @@ RNBox lets a coding agent inspect a running React Native app, trace a native fie
 
 ## Start with your own app
 
-1. [Install with your agent](/docs/install/) in a trusted bare React Native checkout.
+1. [Install with your agent](/docs/install/) in a trusted React Native or Expo Router checkout.
 2. [Run your first check](/docs/first-check/) against a Debug build.
 3. [Verify the fix](/docs/verify/) by repeating the same steps from the same initial state.
 

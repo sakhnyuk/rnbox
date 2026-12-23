@@ -9,6 +9,7 @@ import { connect } from '../app/index.js';
 import { forgetEmbeddedState, installations } from '../app/registry.js';
 import { withListenerStopped } from '../embedded-cli/index.js';
 import { traceGrants, type Observations, type PlanRequest } from './contracts.js';
+import { clearReplayStage, verifyExpo } from './expo-replay.js';
 import { analyzeEmbedded } from './doctor.js';
 import { planEmbedded } from './plan.js';
 import { check, exists, hash, inspectFile, journal, overlap, prepare, protectedFile, setupConfig, SetupError, skill, sourceRoot, subtract,
@@ -29,8 +30,9 @@ function matches(root: string, item: Entry, expected: string | null) {
   check(current ? current.mode === item.mode && hash(current.text) === expected : expected === null, item.path);
 }
 
-function installed(store: Store, state: Journal) {
+async function installed(store: Store, state: Journal) {
   store.registration(state);
+  await verifyExpo(store, state);
   for (const item of state.files) {
     matches(store.root, item, item.after);
     checkEmbeddedSkill(store, state, item);
@@ -45,6 +47,10 @@ function installed(store: Store, state: Journal) {
 function inverse(store: Store, state: Journal, item: Entry) {
   const current = inspectFile(store.root, item.path);
   const value = current ? hash(current.text) : null;
+  if (state.expo?.replaying != null && item.path.startsWith(state.installation.platform + '/')) {
+    const native = state.files.filter(file => file.path.startsWith(state.installation.platform + '/'));
+    if (native.indexOf(item) >= state.expo.replaying || value === item.before) return;
+  }
   if (value === state.restored[item.path] || (state.phase === 'applying' && value === item.before)) return;
   check(current && current.mode === item.mode, item.path);
   checkEmbeddedSkill(store, state, item);
@@ -111,7 +117,7 @@ export function apply(root: string, options: Apply, observations: Observations) 
       if (prior.digest !== digest || prior.port !== port || prior.device !== device ||
           !isDeepStrictEqual(prior.request, request)) overlap();
       if (prior.phase === 'installed' || exists(store.record(prior))) {
-        installed(store, prior);
+        await installed(store, prior);
         return summary(prior, false);
       }
       revert(store, prior);
@@ -127,7 +133,7 @@ export function apply(root: string, options: Apply, observations: Observations) 
         platform: request.platform, policy: plan.adapter.policy },
       connection: { token: secret(), serverToken: secret(), port },
     });
-    const { changes, files, directories, digest: actual } = await prepare(root, plan, port, device, input, standaloneState(store)?.identity);
+    const { changes, files, directories, digest: actual, expo } = await prepare(root, plan, port, device, input, standaloneState(store)?.identity);
     if (actual !== digest) throw new SetupError('PLAN_CHANGED', 'Inputs changed. Review the new plan before applying it.');
     for (const item of files) {
       matches(root, item, item.before);
@@ -137,7 +143,7 @@ export function apply(root: string, options: Apply, observations: Observations) 
       throw new SetupError('PLAN_CHANGED', 'The profile changed. Review the new plan before applying it.');
     const credentials = JSON.stringify(input.connection);
     const state = journal.parse({ version: 1, phase: 'applying', sourceRoot, installation: input.installation,
-      request, port, device, files, digest, directories: [], pending: 0, restored: {}, connectionHash: hash(credentials) });
+      request, port, device, files, digest, expo, directories: [], pending: 0, restored: {}, connectionHash: hash(credentials) });
     const stage = store.stage(state);
     store.available(state.installation.installationId);
     check(!exists(stage) && !exists(stage + '.dir') && !exists(stage + '.skill') && !exists(stage + '.skill-stage') &&
@@ -164,8 +170,10 @@ export function apply(root: string, options: Apply, observations: Observations) 
         matches(root, item, item.after);
       }
       for (const item of files) matches(root, item, item.after);
+      // Validate the reconstructed project before making a new installation visible.
+      if (expo) await verifyExpo(store, state);
       store.publish(state);
-      installed(store, state);
+      await installed(store, state);
       return summary(state, true);
     } catch (error) {
       if (!exists(store.record(state))) revert(store, state);
@@ -185,7 +193,10 @@ export function remove(root: string, target: string) {
       else if (state.phase === 'removing') finishRemoval(store, state);
       else throw new AppError('MISSING_STATE');
     } else {
+      clearReplayStage(store, state);
       store.registration(state);
+      if (state.expo?.generation === null && state.expo.replaying === null)
+        await verifyExpo(store, state, 'remove');
       for (const item of state.files) inverse(store, state, item);
       await withListenerStopped(state.installation, () => {
         store.registration(state);
@@ -206,7 +217,7 @@ export function verify(root: string, target: string) {
   return store.exclusive(async state => {
     if (!state || state.installation.installationId !== target || state.phase === 'removing')
       throw new AppError('STALE_TARGET');
-    installed(store, state);
+    await installed(store, state);
     const app = await connect({ project: root, targetId: target });
     try {
       const status = await app.status();

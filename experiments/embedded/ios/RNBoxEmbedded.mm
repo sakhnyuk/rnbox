@@ -82,27 +82,50 @@ static BOOL secret(UIView<UITextInput> *field) {
 // same parent between two snapshots. Never replace an existing implementation.
 // The two process-lifetime blocks capture only a selector and a function pointer.
 static char attachmentKey;
-static IMP observeMoves(Class type) {
-  SEL selector = @selector(didMoveToWindow);
+static void invalidateAttachment(UIView *view) {
+  if (objc_getAssociatedObject(view, &attachmentKey))
+    objc_setAssociatedObject(view, &attachmentKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static IMP observeMoves(Class type, SEL selector = @selector(didMoveToWindow)) {
   Method inherited = class_getInstanceMethod(class_getSuperclass(type), selector);
-  if (!inherited) return nullptr;
-  auto original = (void (*)(id, SEL))method_getImplementation(inherited);
-  IMP observer = imp_implementationWithBlock(^(UIView *view) {
-    if (objc_getAssociatedObject(view, &attachmentKey))
-      objc_setAssociatedObject(view, &attachmentKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    original(view, selector);
-  });
+  if (!inherited || class_getInstanceMethod(type, selector) != inherited) return nullptr;
+  IMP observer;
+  if (selector == @selector(willMoveToWindow:)) {
+    // RN 0.89 adds its own didMoveToWindow for safe area updates. Both stock
+    // component classes must still inherit willMoveToWindow: from UIView.
+    if (type != RCTViewComponentView.class || class_getSuperclass(type) != UIView.class ||
+        class_getSuperclass(RCTTextInputComponentView.class) != type ||
+        class_getInstanceMethod(RCTTextInputComponentView.class, selector) != inherited ||
+        class_getInstanceMethod(type, @selector(didMoveToWindow)) ==
+            class_getInstanceMethod(UIView.class, @selector(didMoveToWindow))) return nullptr;
+    auto original = (void (*)(id, SEL, UIWindow *))method_getImplementation(inherited);
+    observer = imp_implementationWithBlock(^(UIView *view, UIWindow *window) {
+      invalidateAttachment(view);
+      original(view, selector, window);
+    });
+  } else if (selector == @selector(didMoveToWindow)) {
+    auto original = (void (*)(id, SEL))method_getImplementation(inherited);
+    observer = imp_implementationWithBlock(^(UIView *view) {
+      invalidateAttachment(view);
+      original(view, selector);
+    });
+  } else {
+    return nullptr;
+  }
   if (class_addMethod(type, selector, observer, method_getTypeEncoding(inherited))) return observer;
   imp_removeBlock(observer);
   return nullptr;
 }
 
 static BOOL observingMoves() {
-  static IMP component = observeMoves(RCTViewComponentView.class);
+  static SEL const componentSelector = @selector(didMoveToWindow);
+  static IMP component = observeMoves(RCTViewComponentView.class, componentSelector);
   static IMP root = observeMoves(RCTSurfaceHostingProxyRootView.class);
-  SEL selector = @selector(didMoveToWindow);
-  return component && root && class_getMethodImplementation(RCTViewComponentView.class, selector) == component &&
-      class_getMethodImplementation(RCTSurfaceHostingProxyRootView.class, selector) == root;
+  return component && root && class_getMethodImplementation(RCTViewComponentView.class, componentSelector) == component &&
+      (componentSelector != @selector(willMoveToWindow:) ||
+       class_getMethodImplementation(RCTTextInputComponentView.class, componentSelector) == component) &&
+      class_getMethodImplementation(RCTSurfaceHostingProxyRootView.class, @selector(didMoveToWindow)) == root;
 }
 
 static NSString *attachment(UIView *view) {
@@ -188,7 +211,7 @@ static BOOL collect(Snapshot &s, UIView *view, int depth, BOOL hidden, BOOL bloc
   entry.visible = visible;
   entry.parent = view.superview;
   entry.input = input;
-  // Only the stock classes have a verified didMoveToWindow super chain.
+  // Only the stock classes have a verified window callback chain.
   if (fabric && (view.class == RCTViewComponentView.class || view.class == RCTTextInputComponentView.class)) {
     entry.attachment = attachment(view);
     entry->emitter = [(RCTViewComponentView *)view touchEventEmitterAtPoint:CGPointZero];

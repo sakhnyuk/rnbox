@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
 import { z } from 'zod';
 import { checkEntry, checkScene } from '../build/ios/scene.js';
+import { expoIOS } from './expo-ios.js';
 import { profile } from '../project.js';
-import type { Check, IOSInput } from './contracts.js';
+import type { Check, ExpoIOSInput, ExpoProfile, IOSInput } from './contracts.js';
 import { checked, Files, one, requireMatch } from './project.js';
 
 function plist(input: string) {
@@ -18,14 +19,20 @@ function plist(input: string) {
 }
 
 const projectSchema = z.object({
+  rootObject: z.string().optional(),
   objects: z.record(z.string(), z.object({
     isa: z.string(), name: z.string().optional(), productType: z.string().optional(),
     buildPhases: z.array(z.string()).optional(), buildConfigurationList: z.string().optional(),
     buildConfigurations: z.array(z.string()).optional(), buildSettings: z.record(z.string(), z.unknown()).optional(),
+    mainGroup: z.string().optional(), targets: z.array(z.string()).optional(), baseConfigurationReference: z.string().optional(),
+    packageReferences: z.array(z.string()).optional(), packageProductDependencies: z.array(z.string()).optional(),
+    productRef: z.string().optional(), package: z.string().optional(), productName: z.string().optional(), relativePath: z.string().optional(),
     files: z.array(z.string()).optional(), fileRef: z.string().optional(), sourceTree: z.string().optional(),
     path: z.string().optional(), children: z.array(z.string()).optional(),
   })),
 });
+
+export type XcodeProject = z.infer<typeof projectSchema>;
 
 function xcode(files: Files) {
   const root = one(files.list('ios').filter(name => name.endsWith('.xcodeproj')));
@@ -71,7 +78,7 @@ function xcode(files: Files) {
     bundleId: PRODUCT_BUNDLE_IDENTIFIER, plist: 'ios/' + INFOPLIST_FILE };
 }
 
-function schemeFor(files: Files, app: ReturnType<typeof xcode>) {
+function schemeFor(files: Files, app: Pick<IOSInput, 'project' | 'targetId' | 'target'>) {
   const dir = app.project + '/xcshareddata/xcschemes';
   const file = one(files.list(dir).filter(name => name.endsWith('.xcscheme')));
   const source = files.read(dir + '/' + file).replace(/<!--[\s\S]*?-->/g, '');
@@ -97,7 +104,21 @@ function podsFor(files: Files, target: string): IOSInput['pods'] {
   return files.read('ios/Pods/Manifest.lock') === lock ? 'installed' : 'drift';
 }
 
-export function ios(files: Files, checks: Check[], component?: string): IOSInput | undefined {
+function sceneInfo(text: string, expo: boolean) {
+  const info = plist(text);
+  const manifest = info.UIApplicationSceneManifest;
+  const roles = manifest.UISceneConfigurations;
+  const scenes = roles.UIWindowSceneSessionRoleApplication;
+  if (expo) requireMatch(info.CFBundleIdentifier === '$(PRODUCT_BUNDLE_IDENTIFIER)');
+  requireMatch((info.RCTNewArchEnabled === true || (expo && info.RCTNewArchEnabled === undefined)) &&
+    manifest.UIApplicationSupportsMultipleScenes === false &&
+    Object.keys(roles).length === 1 && Array.isArray(scenes) && scenes.length === 1 &&
+    scenes[0].UISceneDelegateClassName === '$(PRODUCT_MODULE_NAME).SceneDelegate' && !scenes[0].UISceneStoryboardFile);
+}
+
+export function ios(files: Files, checks: Check[], component?: string, expo?: ExpoProfile): IOSInput | ExpoIOSInput | undefined {
+  if (expo) return expoIOS(files, checks, component, expo, text => projectSchema.parse(plist(text)),
+    text => sceneInfo(text, true), schemeFor);
   const app = checked(checks, 'target', 'Could not verify a single app target with Debug and Release.',
     'Check the workspace, project.pbxproj, Sources, configurations and AppDelegate.', () => xcode(files));
   if (!app) return;
@@ -108,13 +129,7 @@ export function ios(files: Files, checks: Check[], component?: string): IOSInput
   if (!component) return;
   const scene = checked(checks, 'scene', 'Could not verify React Native startup in a single scene.',
     'Check Info.plist, the window and the SceneDelegate factory.', () => {
-      const info = plist(files.read(app.plist));
-      const manifest = info.UIApplicationSceneManifest;
-      const roles = manifest.UISceneConfigurations;
-      const scenes = roles.UIWindowSceneSessionRoleApplication;
-      requireMatch(info.RCTNewArchEnabled === true && manifest.UIApplicationSupportsMultipleScenes === false &&
-        Object.keys(roles).length === 1 && Array.isArray(scenes) && scenes.length === 1 &&
-        scenes[0].UISceneDelegateClassName === '$(PRODUCT_MODULE_NAME).SceneDelegate' && !scenes[0].UISceneStoryboardFile);
+      sceneInfo(files.read(app.plist), false);
       checkScene(files.read(app.scene), component);
       return true;
     });

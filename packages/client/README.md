@@ -1,6 +1,6 @@
 # @rnbox/client
 
-The RNBox CLI and SDKs share this package for application types, Embedded schemas and the local channel. Installing `rnbox@0.1.0` brings in the matching client automatically. Use Node 26 and [connect from rnbox](https://rnbox.dev/docs/typescript/) in a separate tools directory.
+The RNBox CLI and SDKs share this package for application types, Embedded schemas and the local channel. Installing `rnbox@0.2.0` brings in the matching client automatically. Use Node 26 and [connect from rnbox](https://rnbox.dev/docs/typescript/) in a separate tools directory.
 
 ## Read a traced request from Embedded Debug
 

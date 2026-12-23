@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import { satisfies } from 'semver';
 import { installedVersion, profile } from '../project.js';
+import { expoJavascript } from './expo-project.js';
 import type { Check, JSInput } from './contracts.js';
 
 export function requireMatch(condition: unknown): asserts condition {
@@ -53,7 +54,7 @@ export class Files {
 }
 
 // Recognize a small JS grammar without loading the app's Babel or Metro config.
-function syntax(source: string) {
+export function syntax(source: string) {
   const token = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/|'[^'\\\r\n]*'|"[^"\\\r\n]*"|[\w$]+|=>|[.,():={};\[\]]/y;
   const result: string[] = [];
   while (token.lastIndex < source.length) {
@@ -105,10 +106,14 @@ export function javascript(files: Files, checks: Check[]): JSInput | undefined {
   const pkg = checked(checks, 'project', 'Could not verify a bare project.', 'Check package.json and the entry point.', () => {
     const pkg = JSON.parse(files.read('package.json'));
     requireMatch(pkg?.dependencies && typeof pkg.dependencies === 'object' && !Array.isArray(pkg.dependencies));
+    if (pkg.dependencies.expo) return pkg;
     requireMatch((pkg.main === undefined || pkg.main === 'index.js') && !pkg.dependencies?.expo && !pkg.babel && !pkg.metro);
     return pkg;
   });
   if (!pkg) return;
+  if (pkg.dependencies.expo) return checked(checks, 'expo', 'Could not verify an Expo development build.',
+    'Check installed SDK 58 or 59, Router entry, dev client, Hermes, Fabric, static app.json and standard Expo Metro and Babel settings.',
+    () => expoJavascript(files));
   const rn = profile['react-native'];
   const versions = { 'react-native': rn, react: profile.react, metro: profile.metro,
     '@react-native/metro-config': rn, '@react-native/babel-preset': rn };

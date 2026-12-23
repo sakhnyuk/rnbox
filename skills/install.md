@@ -6,7 +6,7 @@ Choose Embedded for the app's own Debug runtime and native modules. For separate
 
 Use Node 26 and npm 11. Export an absolute RNBOX_SOURCE from a trusted location. Never resolve an arbitrary app executable or use npx.
 
-- For a fresh npm installation use a private directory outside the app. Set `tools="$HOME/.rnbox-tools/0.1.0"`, run `mkdir -p -m 700 "$tools"` and `npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.1.0`. Add `@rnbox/test@0.1.0` for assertions or `@rnbox/performance@0.1.0` for measurements as needed. Export `RNBOX_SOURCE="$tools/node_modules/rnbox"`. Reuse an existing trusted installation. Confirm any changes to it first.
+- For a fresh installation from npm use a private directory outside the app. Set `tools="$HOME/.rnbox-tools/0.2.0"`, run `mkdir -p -m 700 "$tools"` and `npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.2.0`. Add `@rnbox/test@0.2.0` for assertions or `@rnbox/performance@0.2.0` for measurements as needed. Export `RNBOX_SOURCE="$tools/node_modules/rnbox"`. Reuse an existing trusted installation. Confirm any changes to it first.
 - For sources run `npm ci && npm run build` in the checkout and use its root.
 - For verified archives use a private directory with package.json and a populated dependency cache. Run `npm install --offline --ignore-scripts --no-audit --no-fund ./archives/*.tgz` and set `RNBOX_SOURCE="$PWD/node_modules/rnbox"`. Include rnbox and @rnbox/client. Add @rnbox/test for joint assertions and @rnbox/performance for measure and analyze.
 
@@ -14,13 +14,23 @@ In the app root define `rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }`. K
 
 ## Plan a Debug bridge
 
-Use a trusted checkout with dependencies installed. Before a fresh iOS install run `pod install --deployment` in ios and review changes. Save the initial state and a clean Release baseline. The tested profile uses bare RN 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric.
+Use a trusted checkout with dependencies installed. For bare iOS run `pod install --deployment` in ios and review changes. Save the initial state and a clean Release baseline. The tested bare profile uses RN 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric.
 
 ```sh
 rnbox embedded doctor --json
 ```
 
-If active, verify platform, policy and targetId. Continue to launch or migration. Remove the bridge before reinstalling Pods. Each checkout supports one installation. For a new one verify the project layout, tools and device. Investigate unknown results. Choose a free loopback port. Substitute ios as needed.
+If active, verify platform, policy and targetId. Continue to launch or migration. Remove the bare bridge before reinstalling Pods. Each checkout supports one installation. For a new one verify the project layout, tools and device. Investigate unknown results. Choose a free loopback port. Substitute ios as needed.
+
+### Expo development builds
+
+Use RNBox 0.2.0 or later. Check for Expo SDK 58 or 59 beta, Router entry, dev client, Hermes, Fabric, static app.json and standard Expo Metro and Babel settings. Expo Go, dynamic app config, custom transformers and extended tracing are unsupported. Keep native modules and app dependencies intact. Verify XHR metadata with an actual request. Expo fetch calls can bypass XHR.
+
+If native files are missing, review the app's config plugins and run the app's usual local Expo prebuild explicitly for the selected platform. Review the diff. Never run clean prebuild on a working project with native edits. For CocoaPods, install Pods in the generated project and confirm the manifest matches the lock. For SwiftPM on SDK 59, let Expo finish setup and check the generated Xcode package references. Rerun doctor before planning.
+
+Review the local plugin registration in app.json and the Metro changes. Keep the original tools installation and RNBOX_HOME available for prebuild. After regeneration finish dependency setup, repeat apply with the original flags and digest and confirm the same target and changed=false. Preserve the journal on conflicts. Rebuild the dev client, start Expo Metro with a clean cache and open the app through the launcher. Check the actual app tree and binding after every reload. Verify Release including the public app config. Removal should restore the original plugin list and Metro setup.
+
+### Select operations
 
 ```sh
 rnbox embedded plan --platform android --operations press,fill,wait,owners --port 18473 --json
@@ -56,7 +66,7 @@ For any version or profile change agree on removal first. Stop and clear your ca
 
 For blocked plans resolve blockers. For candidate review prerequisites, files, reasons and adapter.policy. After review set digest to the plan digest and run `rnbox embedded apply --platform android --operations press,fill,wait,owners --port 18473 --plan "$digest" --json` for the original example. Repeat all plan flags exactly, including device, policy and test-data if supplied. Replan on PLAN_CHANGED. Save targetId as TARGET. Verify `.agents/skills/rnbox/SKILL.md`. An identical apply should return changed=false.
 
-1. Verify Git exclusions. Disable shared caching and publication of Debug products. They contain two private keys. On Android use JDK 21, SDK 37 and NDK 27.1.12297006. Build `:app:assembleDebug`, install the APK and reverse the Metro and listener ports with adb on the selected device. On iOS build Debug from the workspace with dedicated DerivedData and install on Simulator.
+1. Verify Git exclusions. Disable shared caching and publication of Debug products. They contain two private keys. The bare Android profile uses JDK 21, SDK 37 and NDK 27.1.12297006. Preserve Expo's toolchain. Build `:app:assembleDebug`, install the APK and reverse the Metro and listener ports with adb on the selected device. On iOS build Debug from the CocoaPods workspace or SwiftPM project with dedicated DerivedData and install on Simulator.
 2. Start app services and Metro with a clean cache. Run `rnbox embedded start --target "$TARGET" --json`, open the app and wait for JS. Expect ready=true from `rnbox embedded verify --target "$TARGET" --json`. Run `rnbox status --target "$TARGET" --json`. Check connected, mode, targetId, runtime, connectionId, testData, capabilities and limitations. Recheck the target and tree after reload.
 3. For multiple processes export TARGET and run `RNBOX_CONTEXT=$(node --input-type=module -e 'import {pathToFileURL} from "node:url"; const {bind}=await import(pathToFileURL(process.env.RNBOX_SOURCE+"/dist/src/index.js")); console.log(await bind({targetId:process.env.TARGET}))') && export RNBOX_CONTEXT` from the app. Stop on failure. Recheck `rnbox status --json`. Verify each authorized operation. On a fresh Relay list with press and inspect, run `rnbox press --test-id create --json` then `rnbox wait --test-id title --json`. For profile, bracket the scenario with `rnbox profile start --json` and `rnbox profile stop --json`. Inspect uncertain outcomes before retrying.
 4. Build a full Release while the integration is installed. Compare the manifest, DEX or Mach-O, resources and JS bundle with the baseline. Confirm the scanner detects both keys and instrumentation in Debug without printing values. Verify their absence in Release and launch it without a listener connection.
