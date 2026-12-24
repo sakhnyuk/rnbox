@@ -1,5 +1,4 @@
-import { networkPolicy } from './network-policy.js';
-import type { NetworkInspector, NetworkStatus } from './network.js';
+import type { NetworkInspector, NetworkStatus, SessionNetworkResult } from './network-local.js';
 import { z } from 'zod';
 import { evidence, owner, results, source } from './devtools.js';
 
@@ -19,20 +18,8 @@ export const capabilities = z
   .array(operation)
   .max(operation.options.length)
   .refine((a) => new Set(a).size === a.length);
-export const EMBEDDED_VERSION = 5;
-export const policy = z.strictObject({
-  capabilities, testData: z.boolean(), networkInspector: networkPolicy.optional(),
-}).refine(p => !p.networkInspector || p.capabilities.includes('network'));
-export type Policy = z.infer<typeof policy>;
+export const SESSION_VERSION = 7;
 export const platform = z.enum(['android', 'ios']);
-export const installation = z.strictObject({
-  version: z.literal(EMBEDDED_VERSION),
-  projectRoot: z.string().startsWith('/'),
-  installationId: z.uuid(),
-  platform,
-  policy,
-});
-export type Installation = z.infer<typeof installation>;
 export const label = z.string().min(1).max(256).regex(/\S/);
 export const selector = z.strictObject({ testID: label });
 export const condition = selector
@@ -71,6 +58,7 @@ export const eventPage = z
           source: z.string().regex(/^[a-z_-]{1,32}$/),
           level: z.enum(['info', 'warning', 'error', 'fatal']),
           location: source.optional(),
+          message: z.string().max(2048).optional(),
           dropped: z.int().nonnegative().optional(),
           recovered: z.boolean().optional(),
         }),
@@ -124,15 +112,18 @@ export const profileResult = results.profile
 export type Profile = z.infer<typeof profileResult>;
 export type EventPage = z.infer<typeof eventPage>;
 export type ReactResult = z.infer<typeof results.react>;
-export type NetworkResult = z.infer<typeof results.network>;
+export type NetworkResult = z.infer<typeof results.network> | SessionNetworkResult;
 export type OwnerChain = z.infer<typeof ownerChain>;
 export type PageOptions = z.infer<typeof pageOptions>;
 export type ProfileMode = 'start' | 'read' | 'stop';
 export type NetworkMode = 'read' | 'clear';
 export type Timeout = { timeoutMs?: number };
 export type AppStatus = {
-  /** Embedded protocol, independent of capture permissions. */
-  bridgeVersion?: typeof EMBEDDED_VERSION;
+  bridgeVersion?: typeof SESSION_VERSION;
+  appId?: string;
+  bundleRevision?: string;
+  networkSources?: Record<'xhr' | 'fetch', 'ready' | 'missing' | 'unavailable'>;
+  inspectorReason?: 'missing' | 'unavailable';
   networkInspector?: NetworkStatus;
   connected: boolean;
   mode: 'embedded' | 'hosted';
@@ -140,7 +131,7 @@ export type AppStatus = {
   targetId: string;
   runtime: string;
   connectionId: string;
-  testData: boolean;
+  testData?: boolean;
   capabilities: Record<Operation, boolean>;
   limitations: Partial<Record<Operation, 'disabled' | 'missing' | 'unavailable'>>;
 };
@@ -183,16 +174,16 @@ export class AppError extends Error {
     readonly code: string,
     readonly outcome: 'rejected' | 'unknown' = 'rejected',
     readonly targets?: string[],
+    readonly choices?: { targetId: string; platform: string; appId: string }[],
   ) {
     super(code);
     this.reason = outcome === 'unknown' ? 'Command outcome unconfirmed.' : code;
     const hints: Record<string,string> = {
-      VERSION_MISMATCH: 'Update the client and Debug bridge to matching versions and restart the listener.',
+      VERSION_MISMATCH: 'Update the client and Debug bridge to matching versions and restart Metro.',
       EVENTS_LOST: 'The recording is incomplete. Check the loss counters and get a new cursor.',
       AMBIGUOUS_TARGET: 'Specify targetId or session.',
       UNSUPPORTED: 'Check available operations in status.',
       NO_TARGET: 'Connect the app in the current project.',
-      NO_LISTENER: 'Run rnbox embedded start for this installation.',
       DISCONNECTED: 'Check the Debug app connection.',
       CONTEXT_REQUIRED: 'Restore RNBOX_CONTEXT or select the target explicitly.',
       CONTEXT_LOST: 'Check the project and RNBOX_CONTEXT or select the target explicitly.',

@@ -30,7 +30,9 @@ function networkDelta(before: NetworkResult, after: NetworkResult) {
   const last = before.requests.at(-1)?.id ?? 0;
   const fresh = after.requests.filter(r => r.id > last);
   const dropped = Math.max(0, evicted - before.requests.length);
-  const complete = evicted >= 0 && !before.reason && !after.reason && !dropped &&
+  const continuous = 'generation' in before ? 'generation' in after && before.generation === after.generation
+    : !('generation' in after);
+  const complete = continuous && evicted >= 0 && !before.reason && !after.reason && !dropped &&
     !after.pendingRequests && !fresh.some(r => r.state === 'pending') &&
     retained.length + fresh.length === after.requests.length &&
     retained.every((r,i) => after.requests[i]?.id === r.id) &&
@@ -72,7 +74,8 @@ export async function measure(app: ProfileClient, options: MeasureOptions, scena
   async function verify() {
     const s = await app.status({ timeoutMs: remainingMs() });
     if (!s.connected || s.targetId !== expected.targetId || s.runtime !== expected.runtime ||
-        s.connectionId !== expected.connectionId || s.mode !== expected.mode || s.platform !== expected.platform)
+        s.connectionId !== expected.connectionId || s.bridgeVersion !== expected.bridgeVersion ||
+        s.mode !== expected.mode || s.platform !== expected.platform)
       throw new AppError('STALE_TARGET');
     remainingMs();
   }

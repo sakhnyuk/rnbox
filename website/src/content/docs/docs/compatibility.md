@@ -1,39 +1,23 @@
 ---
 title: Compatibility
-description: Check platform coverage and native project requirements.
+description: Check the local Debug requirements and evidence for each platform.
 ---
 
-## Expo development builds
+Use a local Hermes and Fabric Debug build. Check the live operations with `rnbox status --json`. A successful build alone cannot confirm inspection, actions or timing support.
 
-Embedded works with local Expo Router development builds on an Android 16 arm64 emulator and an iOS 27 arm64 simulator. Use Hermes, Fabric, React 19.3, Metro 0.88, a flat npm installation, `expo-router/entry`, `expo-dev-client` and a static `app.json`. Keep the default Expo Metro and Babel settings. Both config files can be absent.
+## Current build evidence
 
-| Expo | React Native | Android | iOS |
-| --- | --- | --- | --- |
-| SDK 58 (58.1.4) | 0.88.2 | Gradle | CocoaPods |
-| SDK 59 beta (59.0.7, experimental) | 0.89.1 | Gradle | SwiftPM or CocoaPods |
-
-All five Debug builds passed native inspection, JSX lookup, navigation, a native localization call, Fast Refresh and reconnection after reload. Release scans found no bridge or credentials. The SDK 59 Android Release launch remains unverified. [Verify your own Release](/docs/remove/) before distributing it.
-
-Expo Go, dynamic app config, custom transformers, cloud builds and extended network tracing are outside this profile. A fetch can bypass the XHR journal. For iOS, keep the app's existing dependency manager. A Podfile can also exist in a SwiftPM project.
-
-## Bare React Native
-
-The tested bare profile uses React Native 0.88.2, React 19.3.0, Hermes, Fabric and Metro 0.87.3. The checks below describe Relay runs. Recheck your own app on each platform.
-
-| Platform | Project shape | Tested environment |
+| Project | Android | iOS |
 | --- | --- | --- |
-| Android | Kotlin, one `:app`, standard PackageList | Android 16 emulator, arm64 |
-| iOS | Swift scene, one app scheme and target, Debug and Release | iOS 27 simulator, arm64 |
+| Bare RN 0.88.2 | Debug and Release APK checks | Final local Metro validation pending |
+| Expo SDK 58 with RN 0.88.2 | Debug and Release APK checks | Final CocoaPods validation pending |
+| Bare RN 0.88.1 and 0.89.1 | Core builds without the pinned native timing hooks | Unverified |
+| Expo SDK 59 | Unverified | Check CocoaPods and SwiftPM separately |
 
-Both platforms exercised inspection, programmatic input, XHR, logs, error recovery and Fast Refresh. The same draft check caught a missing reset button and passed after the fix. Component samples were incomplete in typing profiles.
+The Android checks compared uncompressed Release files to clean builds. They used local package overlays. Confirm launch, reload, startup requests and the operations you need using your installed package. Check measured transport support on each runtime.
 
-### Bare build tools
+## Project setup
 
-- Android used JDK 21, SDK 37 and NDK 27.1.12297006. The SDK version describes the build tools. The emulator OS is a separate choice.
-- On iOS, run `pod install --deployment` from `ios` and review changes before taking the baseline. [Remove the bridge](/docs/remove/) before a later Pods reinstall.
+Use the [final Metro wrapper](/docs/install/) in bare React Native or an Expo development build. Preserve Expo Router, existing wrappers and dynamic app config. Doctor cannot verify arbitrary config composition. Keep the project’s native dependency manager. Expo Go, remote Metro and cloud builds are outside this workflow.
 
-## Before installation
-
-Keep the project and private `RNBOX_HOME` on the same filesystem. One checkout supports one Embedded installation. Use another checkout for a second platform.
-
-Run `rnbox embedded doctor --json` for a static check. Treat unknown project layouts as unverified. A successful build alone cannot confirm that a particular operation works. Check [live capabilities](/docs/capabilities/) and test the operation.
+Check [Release output](/docs/remove/) with the development dependency installed. If a project requires zero SwiftPM linker inputs, inspect the link separately. An empty object can be present without adding executable code.

@@ -5,8 +5,8 @@ import { networkOptions, profileOptions } from '@rnbox/client/devtools';
 import { z } from 'zod';
 
 // Include the value-taking options of the legacy parser. Values may themselves be verbs.
-const inspectorStrings = ['capture', 'policy', 'duration-ms', 'limit', 'method', 'status', 'url', 'slower-than', 'select', 'extensions', 'action'];
-const inspectorFlags = ['failed', 'pending', 'payload', 'response', 'headers', 'initiator', 'timing', 'correlation', 'transport', 'details'];
+const inspectorStrings = ['duration-ms', 'limit', 'method', 'status', 'url', 'slower-than', 'extensions', 'action'];
+const inspectorFlags = ['failed', 'pending', 'payload', 'response', 'headers', 'initiator', 'timing', 'correlation', 'transport'];
 const strings = [
   ...inspectorStrings,
   'project', 'platform', 'host', 'device', 'session', 'target', 'host-run-id', 'session-id', 'generation',
@@ -74,13 +74,7 @@ export function parse(args: string[]) {
     const common = op === 'embedded' ? ['platform'] : ['session', 'test-data', 'timeout-ms'];
     if (names.some(k => !['json', 'project', 'target', ...common, ...extras].includes(k))) invalid();
   }
-  if (op === 'embedded') {
-    allow();
-    if (positionals.length !== 2 || (suffix !== 'start' && suffix !== 'stop')) invalid();
-    const platform = values.platform;
-    if (platform !== undefined && platform !== 'android' && platform !== 'ios') invalid();
-    return { op, action: suffix, platform, selection } as const;
-  }
+  if (op === 'embedded') invalid();
   if (!inspector && suffix !== undefined && !possibleMode) invalid();
   const budget = text('timeout-ms');
   if (budget !== undefined && (!/^\d+$/.test(budget) || Number(budget) < 1 || Number(budget) > 120000)) invalid();
@@ -99,24 +93,21 @@ export function parse(args: string[]) {
     }
     switch (action) {
       case 'start': {
-        allow('capture', 'policy', 'duration-ms', 'extensions');
+        allow('duration-ms', 'extensions');
         const extensions = text('extensions')?.split(',');
         const options = valid(networkStart, {
           ...(extensions && { extensions }),
-          capture: text('capture'), policy: text('policy'), durationMs: numeric('duration-ms'),
+          durationMs: numeric('duration-ms'),
         });
         return { ...base, action, options } as const;
       }
       case 'get': {
         const fields = ['payload', 'response', 'headers', 'initiator', 'timing', 'correlation', 'transport'];
-        allow(...fields, 'select');
+        allow(...fields);
         const ref = positionals[2];
         if (!ref || networkOptions.mode.safeParse(ref).success) invalid();
         const include = fields.filter(k => values[k]).map(k => k === 'payload' ? 'request' : k);
-        const select = text('select');
-        if (select !== undefined && include.length !== 1) invalid();
-        const options = valid(networkSelection, select !== undefined ? { section: include[0], select }
-          : include.length ? { include } : {});
+        const options = valid(networkSelection, include.length ? { include } : {});
         return { ...base, action, options, ref } as const;
       }
       case 'list': case 'watch': case 'wait': case 'waterfall': {
@@ -136,10 +127,6 @@ export function parse(args: string[]) {
         return { ...base, action, options } as const;
       }
       case 'stop': allow(); return { ...base, action } as const;
-      case 'clear':
-        allow('details');
-        if (!values.details) invalid();
-        return { ...base, action } as const;
       default: return invalid();
     }
   }

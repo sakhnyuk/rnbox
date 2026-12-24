@@ -7,17 +7,14 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  readdirSync,
   realpathSync,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import { AppError, installation, type Installation } from '@rnbox/client';
-import { connection, EMBEDDED_VERSION, type InspectorOwner } from '@rnbox/client/embedded';
+import { AppError, type Destination } from '@rnbox/client';
+import { binding as metroBinding } from '@rnbox/client/session';
 import { address, type Address } from '../commands.js';
 
 export function appHome() {
@@ -58,7 +55,8 @@ function directory(home: string, keys: string[], create = false) {
   }
   return path;
 }
-function read<T>(path: string, schema: z.ZodType<T>, expectedVersion?: number): T {
+function read<T>(path: string, schema: z.ZodType<T>,
+  { expectedVersion, maxBytes = 65536 }: { expectedVersion?: number; maxBytes?: number } = {}): T {
   if (!safe(path, true)) throw new AppError('MISSING_STATE');
   let fd: number | undefined;
   try {
@@ -67,7 +65,7 @@ function read<T>(path: string, schema: z.ZodType<T>, expectedVersion?: number): 
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
-      info.size > 65536 ||
+      info.size > maxBytes ||
       info.uid !== process.getuid!() ||
       (info.mode & 0o777) !== 0o600
     )
@@ -84,24 +82,6 @@ function read<T>(path: string, schema: z.ZodType<T>, expectedVersion?: number): 
     if (fd !== undefined) closeSync(fd);
   }
 }
-export function installations(home = appHome()) {
-  const root = directory(home, ['embedded', 'installations']);
-  if (!root) return [];
-  return readdirSync(root).map(id => {
-    const path = join(root, id);
-    if (!z.uuid().safeParse(id).success || !safe(path)) throw new AppError('INVALID_STATE');
-    const item = read(join(path, 'installation.json'), installation, EMBEDDED_VERSION);
-    if (item.installationId !== id) throw new AppError('INVALID_STATE');
-    return item;
-  });
-}
-export function readConnection(id: string, home = appHome()) {
-  const item = installations(home).find(i => i.installationId === id);
-  if (!item) throw new AppError('NO_TARGET');
-  const dir = join(installationDirectory(home), id);
-  if (!safe(dir)) throw new AppError('NO_TARGET');
-  return read(join(dir, 'connection.json'), connection);
-}
 export const key = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function profilePath(home: string, root: string, target: string) {
   const dir = directory(home, ['profiles'], true)!;
@@ -116,18 +96,8 @@ export function profilePath(home: string, root: string, target: string) {
   for (const suffix of ['-journal', '-shm', '-wal']) safe(path + suffix, true);
   return path;
 }
-export function embeddedSocket(item: Pick<Installation, 'installationId' | 'platform'>, home = appHome()) {
-  const name = key([home, item.installationId, item.platform]).slice(0, 32);
-  const dir =
-    Buffer.byteLength(join(home, 'embedded', 'run', name + '.sock')) < 104
-      ? directory(home, ['embedded', 'run'], true)!
-      : '/tmp/rnbox-embedded-' + process.getuid!();
-  if (!safe(dir, false, true)) throw new AppError('UNSAFE_STATE');
-  return join(dir, name + '.sock');
-}
-
 export type Target =
-  | { mode: 'embedded'; item: Installation }
+  | { mode: 'embedded'; item: Destination }
   | { mode: 'hosted'; address: Address; name: string; platform: 'android' | 'ios' | 'unknown' };
 export type ConnectOptions = {
   project?: string;
@@ -135,30 +105,25 @@ export type ConnectOptions = {
   targetId?: string;
   session?: string;
   testData?: boolean;
-  networkInspector?: boolean;
 };
 const binding = z.strictObject({
   version: z.literal(1),
   contextId: z.uuid(),
-  networkProfile: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   projectRoot: z.string(),
-  testData: z.boolean(),
+  testData: z.boolean().optional(),
   target: z.discriminatedUnion('mode', [
-    z.strictObject({ mode: z.literal('embedded'), installationId: z.uuid(), platform: installation.shape.platform }),
+    z.strictObject({ mode: z.literal('embedded'), binding: metroBinding }),
     z.strictObject({ mode: z.literal('hosted'), address }),
   ]),
 });
 function identity(t: Target): z.infer<typeof binding>['target'] {
   if (t.mode === 'hosted') return { mode: t.mode, address: address.parse(t.address) };
-  return { mode: t.mode, installationId: t.item.installationId, platform: t.item.platform };
+  return { mode: t.mode, binding: t.item.peer.binding };
 }
 export function targetId(t: Target) {
-  return t.mode === 'embedded' ? t.item.installationId : 'hosted-' + key(identity(t)).slice(0, 32);
+  return t.mode === 'embedded' ? t.item.peer.binding.targetId : 'hosted-' + key(identity(t)).slice(0, 32);
 }
-function fingerprint(item: Installation) {
-  if (item.policy.networkInspector) return key(item.policy.networkInspector);
-}
-export function bindTarget(home: string, root: string, target: Target, testData?: boolean, inspector = true) {
+export function bindTarget(home: string, root: string, target: Target, testData?: boolean) {
   const contextId = randomUUID();
   const dir = directory(home, ['contexts', key(root)], true)!;
   const data = binding.parse({
@@ -166,8 +131,7 @@ export function bindTarget(home: string, root: string, target: Target, testData?
     contextId,
     projectRoot: root,
     target: identity(target),
-    ...(inspector && target.mode === 'embedded' && { networkProfile: fingerprint(target.item) }),
-    testData: target.mode === 'embedded' ? target.item.policy.testData && testData !== false : testData === true,
+    ...(target.mode === 'hosted' && { testData: testData === true }),
   });
   writeFileSync(join(dir, contextId + '.json'), JSON.stringify(data), { mode: 0o600, flag: 'wx' });
   return contextId;
@@ -184,85 +148,33 @@ function lookupBinding(home: string, root: string, contextId: string | undefined
   } else if (!explicit && dir) throw new AppError('CONTEXT_REQUIRED');
 }
 
-// Verify the stored grant at the listener, including calls made by another process.
-export function authorizeInspector(home: string, item: Installation, owner: InspectorOwner) {
-  const current = installations(home).find(i => i.installationId === item.installationId);
-  if (!current || current.projectRoot !== item.projectRoot || current.platform !== item.platform ||
-      !fingerprint(item) || key(current.policy) !== key(item.policy)) throw new AppError('STALE_TARGET');
-  if (owner.kind === 'temporary') return;
-  const bound = lookupBinding(home, item.projectRoot, owner.id, false);
-  if (!bound || bound.networkProfile !== fingerprint(item) ||
-      key(bound.target) !== key(identity({ mode: 'embedded', item }))) throw new AppError('SECURE');
-}
-
 // Lifecycle commands must be able to check a binding without contacting either server.
 export function boundMode(contextId: string) {
   return lookupBinding(appHome(), projectRoot(), contextId, false)?.target.mode;
-}
-
-// Run after unpublishing this installation under its lifecycle lock. Keep the
-// context directory: even a lost environment must not fall through to Hosted.
-export function forgetEmbeddedState(home: string, root: string, installationId: string): void {
-  if (!z.uuid().safeParse(installationId).success) throw new AppError('INVALID_OPTIONS');
-  if (directory(home, ['embedded', 'installations', installationId])) throw new AppError('BUSY');
-  const dir = directory(home, ['contexts', key(root)]);
-  const files: string[] = [];
-  if (dir) {
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith('.json') || !z.uuid().safeParse(name.slice(0, -5)).success) continue;
-      const file = join(dir, name);
-      const data = read(file, binding);
-      if (data.contextId + '.json' !== name || data.projectRoot !== root) throw new AppError('INVALID_STATE');
-      if (data.target.mode === 'embedded' && data.target.installationId === installationId) files.push(file);
-    }
-  }
-  const profiles = directory(home, ['profiles']);
-  if (profiles && safe(join(profiles, key([root, installationId]) + '.db'), true)) {
-    const path = profilePath(home, root, installationId);
-    let db: DatabaseSync | undefined;
-    try {
-      db = new DatabaseSync(path, { timeout: 0 });
-      db.exec('PRAGMA trusted_schema=OFF; BEGIN IMMEDIATE');
-      if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='recording'").get())
-        db.exec('DELETE FROM recording');
-      db.exec('COMMIT');
-    } catch (e) {
-      throw new AppError((e as { errcode?: number }).errcode === 5 ? 'BUSY' : 'INVALID_STATE');
-    } finally {
-      db?.close();
-    }
-  }
-  for (const file of files) unlinkSync(file);
 }
 
 export function choose(home: string, root: string, options: ConnectOptions, targets: Target[]) {
   const { session, targetId: id, contextId } = options;
   if (session !== undefined && id !== undefined) throw new AppError('INVALID_OPTIONS');
   const explicit = session !== undefined || id !== undefined;
-  const bound = lookupBinding(home, root, contextId, explicit);
+  const hasEmbedded = targets.some(t => t.mode === 'embedded');
+  const bound = lookupBinding(home, root, contextId, explicit || (contextId === undefined && hasEmbedded));
 
   const candidates = targets.filter((t) => {
     if (session !== undefined) return t.mode === 'hosted' && t.name === session;
     if (id !== undefined) return targetId(t) === id;
     return !bound || key(identity(t)) === key(bound.target);
   });
-  if (!candidates.length) throw new AppError(bound && !explicit ? 'STALE_TARGET' : 'NO_TARGET');
-  if (candidates.length !== 1) throw new AppError('AMBIGUOUS_TARGET', 'rejected', candidates.map(targetId));
+  if (!candidates.length) throw new AppError(id || (bound && !explicit) ? 'STALE_TARGET' : 'NO_TARGET');
+  if (candidates.length !== 1) throw new AppError('AMBIGUOUS_TARGET', 'rejected', candidates.map(targetId),
+    candidates.map(t => ({ targetId: targetId(t), ...(t.mode === 'hosted'
+      ? { platform: t.platform, appId: t.name } : { platform: t.item.peer.platform, appId: t.item.peer.appId }) })));
   const target = candidates[0]!;
-  // A one-off selector changes only the address. It never transfers a grant to another address.
-  const permitted =
-    target.mode === 'embedded'
-      ? target.item.policy.testData
-      : options.testData === true || (!!bound && key(identity(target)) === key(bound.target));
-  return {
-    target,
-    networkInspector: target.mode === 'embedded' && !!fingerprint(target.item) && options.networkInspector !== false &&
-      (contextId === undefined || (!!bound && key(bound.target) === key(identity(target)) &&
-        bound.networkProfile === fingerprint(target.item))),
-    testData: permitted && options.testData !== false && (contextId === undefined || bound?.testData === true),
-  };
-}
-
-export function installationDirectory(home: string) {
-  return join(home, 'embedded', 'installations');
+  if (target.mode === 'embedded') {
+    if (options.testData !== undefined) throw new AppError('INVALID_OPTIONS');
+    return { target, testData: false };
+  }
+  const grant = bound && key(bound.target) === key(identity(target)) ? bound : undefined;
+  const permitted = options.testData === true || !!grant;
+  return { target, testData: permitted && options.testData !== false && (contextId === undefined || grant?.testData === true) };
 }

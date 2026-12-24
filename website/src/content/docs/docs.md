@@ -18,7 +18,7 @@ RNBox lets a coding agent inspect a running React Native app, trace a native fie
 | Question | Start here |
 | --- | --- |
 | Which component rendered this input? | [Native views](/docs/native/) → [JSX source](/docs/jsx/) |
-| Why did Save fail? | [XHR requests](/docs/network/) and [runtime errors](/docs/logs/) |
+| Why did Save fail? | [Network requests](/docs/network/) and [runtime errors](/docs/logs/) |
 | Why does the editor keep updating? | [React tree](/docs/react/) and [commit profiles](/docs/performance/) |
 | Did the fix work? | [Actions](/docs/actions/) and [joint assertions](/docs/verify/) |
 
@@ -26,4 +26,4 @@ The examples use Relay, a task editor. Replace its test IDs with IDs from your a
 
 ## Give the agent context
 
-Use **Copy for agent** to copy a page as Markdown. The [agent index](/llms.txt) links to every guide. For version-specific instructions, use the trusted CLI from the installed project skill and read the relevant topic with `rnbox skills debug`, `rnbox skills e2e` or `rnbox skills performance`.
+Use **Copy for agent** to copy a page as Markdown. The [agent index](/llms.txt) links to every guide. For version-specific instructions, use the local CLI (`./node_modules/.bin/rnbox` from the app root) and read the relevant topic with `rnbox skills debug`, `rnbox skills e2e` or `rnbox skills performance`.

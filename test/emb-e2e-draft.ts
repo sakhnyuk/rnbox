@@ -43,7 +43,7 @@ export async function discardDraft(app: AppClient) {
   await run.wait(list);
 }
 
-// From a fresh Relay project with an explicit RNBOX_CONTEXT and test data enabled:
+// From a fresh Relay checkout with the local Debug app running:
 // node /path/to/rnbox/dist/test/emb-e2e-draft.js
 if (import.meta.main) {
   const { connect } = await import('../src/index.js');

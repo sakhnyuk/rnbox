@@ -10,7 +10,7 @@
     },
     {
       "id": "network",
-      "summary": "Inspect XHR fields and call sites, check press attribution and read available native timings.",
+      "summary": "Inspect startup requests, masked fields and callers. Trace presses and native timings where available.",
       "modes": ["embedded", "hosted"],
       "requires": ["network"],
       "optional": ["inspect", "press", "react"]

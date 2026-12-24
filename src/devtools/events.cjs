@@ -1,6 +1,6 @@
 'use strict';
 
-module.exports = function createEvents({ global, recorder, inspector, now, fail }) {
+module.exports = function createEvents({ global, recorder, inspector, now, fail, session }) {
   let armed, active, fetchSite;
   function reset() {
     if (armed) global.clearTimeout(armed.timer);
@@ -92,7 +92,6 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
   }
 
   let available = false;
-  let ready = () => false;
   let requests = [], dropped = 0, pending = 0, serial = 0, generation = 0;
   function network(q) {
     if (!available) fail('UNSUPPORTED', 'XMLHttpRequest unavailable');
@@ -103,8 +102,7 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
     }
     return { source: 'xhr', dropped, pendingRequests: pending, requests };
   }
-  let detailsReady = () => false;
-  function observeNetwork(details) {
+  function observeNetwork() {
     const prototype = global.XMLHttpRequest?.prototype;
     if (!prototype || available) return;
     const { open, send } = prototype;
@@ -112,19 +110,6 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
     const attempts = new WeakMap();
     const failures = ['abort', 'timeout', 'error'];
 
-    function revoke() {
-      const previous = details;
-      details = undefined;
-      try { previous?.disconnect(); } catch {}
-    }
-    function notify(name, ...args) {
-      // Metadata has its own lifetime. While capture is off there is no
-      // detail to collect or to authorize, even if a stopped history exists.
-      // Starts, reads, readiness checks and active callbacks still revalidate.
-      try {
-        if (details?.active() && detailsReady()) details[name](...args);
-      } catch { revoke(); }
-    }
     function observedOpen(...args) {
       if (!this || (typeof this !== 'object' && typeof this !== 'function')) return Reflect.apply(open, this, args);
       const previous = attempts.get(this);
@@ -135,7 +120,6 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
       let result;
       try { result = Reflect.apply(open, this, args); }
       catch (error) {
-        // A failed open can have changed the URL. Never revive a permission.
         if (attempts.get(this) === attempt) attempts.delete(this);
         else previous?.finish?.('abort');
         throw error;
@@ -145,12 +129,9 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
       const verb = typeof args[0] === 'string' && args[0].length < 8 ? args[0].toUpperCase() : '';
       const method = /^(GET|HEAD|POST|DELETE|PUT|PATCH|OPTIONS)$/.test(verb) ? verb : 'OTHER';
       attempt.method = method;
-      if (details) notify('open', this, method, args[1]);
       return result;
     }
 
-    // Listener closures never capture the arguments to send. Only the optional
-    // observer sees the body, synchronously, before calling the original method.
     function begin(xhr, attempt) {
       const { method } = attempt;
       const action = fetchSite ? fetchSite.action : active;
@@ -187,12 +168,6 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
           recorder?.mark({ type: 'response', requestId: id, status: row.status, state: row.state,
             durationMs: row.durationMs, actionId: row.actionId });
         }
-        if (details) {
-          // A failed reopen can leave an old listener attached. Its loadend
-          // is no longer evidence that the response belongs to this profile.
-          if (attempts.get(xhr) === attempt) notify('finish', xhr, id, row.state, row.status, row.durationMs);
-          else notify('finish', xhr, id, 'abort', undefined, row.durationMs);
-        }
       }
       try {
         for (const type of failures) xhr.addEventListener(type, note);
@@ -226,10 +201,7 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
           if (this.readyState === 1) {
             const row = begin(this, attempt);
             if (!row) dropped++;
-            else {
-              finish = attempt.finish;
-              if (details) notify('send', this, row.id, row.method, row.ms, row.source, args[0]);
-            }
+            else finish = attempt.finish;
           }
         } catch {
           // An unobservable request is a loss, not a network failure.
@@ -245,25 +217,9 @@ module.exports = function createEvents({ global, recorder, inspector, now, fail 
 
     prototype.open = observedOpen;
     prototype.send = observedSend;
-    ready = () => global.XMLHttpRequest?.prototype === prototype &&
-      prototype.open === observedOpen && prototype.send === observedSend;
     available = true;
-    if (!details) return;
-    const header = prototype.setRequestHeader;
-    if (typeof header !== 'function') return revoke();
-    function observedHeader(...args) {
-      const attempt = attempts.get(this);
-      const result = Reflect.apply(header, this, args);
-      if (details && attempt?.method && attempts.get(this) === attempt) notify('header', this, args[0], args[1]);
-      return result;
-    }
-    prototype.setRequestHeader = observedHeader;
-    detailsReady = () => {
-      if (details && (!ready() || prototype.setRequestHeader !== observedHeader || details.matches?.() === false)) revoke();
-      return !!details;
-    };
   }
 
-  return { command, deferEnd, network, observeNetwork, ready: () => ready(), detailsReady: () => detailsReady(),
-    helpers: { call, site, enter, leave } };
+  return { command, deferEnd, network, observeNetwork,
+    helpers: { call, site, enter, leave, ...(session && { networkHooks: {} }) } };
 };

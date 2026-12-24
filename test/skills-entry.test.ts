@@ -51,8 +51,9 @@ test('reading a topic, help, app commands and failed starts never schedule a che
   run(['skills', 'debug', '--help']);
   for (const args of [
     ['status'], ['inspect'], ['press', '--test-id', 'item'], ['fill', '--test-id', 'item', '--text', 'a'],
-    ['wait', '--test-id', 'item'], ['profile', 'read'], ['embedded', 'start'],
+    ['wait', '--test-id', 'item'], ['profile', 'read'],
   ]) assert.equal(run(args, 1).ok, false);
+  assert.equal(run(['embedded', 'start'], 2).code, 'INVALID_OPTIONS');
   assert(!existsSync(cache));
 });
 
@@ -80,12 +81,11 @@ for (const mode of ['embedded', 'hosted'] as const) {
     delete process.env.RNBOX_NO_UPDATE_CHECK;
     delete process.env.RNBOX_UPDATE_CHANNEL;
     if (mode === 'embedded') {
-      const listener = await install(t, root);
-      const started = await cli(root, ['embedded', 'start']);
-      assert(started.result.started && !('updates' in started));
+      assert(!existsSync(cache));
+      await install(t, root);
+      const started = await cli(root, ['status']);
+      assert(started.result.connected && !('updates' in started));
       assert(existsSync(cache));
-      assert.equal((await cli(root, ['updates', '--connected'])).result.bridge, 'unknown');
-      await listener.attach();
     } else {
       await hosted(t, home, root);
       assert(!existsSync(cache));
@@ -97,7 +97,7 @@ for (const mode of ['embedded', 'hosted'] as const) {
     assert.equal((await cli(root, ['updates'])).result.bridge, 'unknown');
     const { result } = await cli(root, ['updates', '--connected']);
     assert.equal(result.bridge.mode, mode);
-    assert.equal(result.bridge.protocol, mode === 'embedded' ? 5 : 1);
+    assert.equal(result.bridge.protocol, mode === 'embedded' ? 7 : 1);
     assert.equal(result.bridge.state, 'compatible');
     process.env.RNBOX_UPDATE_CHANNEL = 'next';
     const before = readdirSync(cache);

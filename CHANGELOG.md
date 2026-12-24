@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+**Breaking change for Embedded.** [Install RNBox](https://rnbox.dev/docs/install/) as a dev dependency in your Expo or React Native app. Wrap your final Metro config with `withRNBox` from `rnbox/metro`, sync native dependencies and rebuild Debug. The native bridge autolinks. The old patch installer and its `apply` and `remove` commands are gone.
+
+- Start your usual local Metro server and launch Debug. The CLI and SDK connect automatically. Use `--target` to choose between running apps.
+- Keep your own entry point, dynamic Expo config and Metro wrappers. Running `expo prebuild --clean` no longer requires a separate RNBox repair step.
+- Inspect recent fetch and XHR requests from startup, including masked URLs, available body fields and application callers. Expo fetch response details appear when the app reads the body as text or JSON.
+- Trace a press to an XHR request and inspect native network timings where supported. Ordinary request history works without a recording or network policy.
+
+Use a trusted local environment and synthetic data. Keep Debug builds and output private. [Check compatibility](https://rnbox.dev/docs/compatibility/) and verify Release separately.
+
 ## 0.2.0
 
 RNBox Embedded now works in local [Expo Router development builds](https://rnbox.dev/docs/compatibility/) on SDK 58. SDK 59 beta support is experimental.

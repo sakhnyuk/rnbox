@@ -1,11 +1,9 @@
 'use strict';
 
-// Closed Hermes projection of the supported subset of the trace schemas.
-// Control responses have already been parsed from JSON. The WebSocket boundary
-// additionally checks own data descriptors before calling these predicates.
-module.exports = function traceWire(platform, measures) {
+// Validate native transport evidence before copying it into the app history.
+module.exports = function traceWire(platform) {
   const reasons = ['notObserved', 'notApplicable', 'reused', 'cache', 'unsupported', 'ambiguous',
-    'clockInvalid', 'dropped', 'cancelled', 'timeout', 'policy', 'contextLost', 'missingHandler', 'conflict',
+    'clockInvalid', 'dropped', 'cancelled', 'timeout', 'contextLost', 'missingHandler', 'conflict',
     'stale', 'interrupted', 'disabled', 'unavailable'];
   const intervals = {
     okhttp: {
@@ -27,9 +25,6 @@ module.exports = function traceWire(platform, measures) {
       responseDecoded: 'countOfResponseBodyBytesAfterDecoding', requestHeaders: 'countOfRequestHeaderBytesSent',
       responseHeaders: 'countOfResponseHeaderBytesReceived' },
   };
-  const names = ['correlation', 'transport'];
-  const extensions = a => Array.isArray(a) && a.length && a.length <= 2 &&
-    new Set(a).size === a.length && a.every(k => names.includes(k));
   const count = n => Number.isSafeInteger(n) && n >= 0;
   const time = n => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
   const exact = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o) &&
@@ -44,15 +39,11 @@ module.exports = function traceWire(platform, measures) {
   }
   function absent(o) {
     return count(o?.dropped) && (o.state === 'pending' ? !o.dropped && exact(o, ['state','dropped']) :
-      exact(o, ['state','reason','dropped']) && (o.state === 'denied' ? !o.dropped && o.reason === 'policy' :
-        ['partial','unavailable','interrupted'].includes(o.state) && reasons.includes(o.reason)));
+      exact(o, ['state','reason','dropped']) &&
+        ['partial','unavailable','interrupted'].includes(o.state) && reasons.includes(o.reason));
   }
-  function metric(m, rule, row) {
-    if (!m || m.source !== source || !supported(m.name) || (measures && !measures.includes(m.name))) return false;
-    const side = m.name.startsWith('request') ? 'request' :
-      m.name.startsWith('response') && m.name !== 'response' ? 'response' : undefined;
-    if (side && (!rule[side].pointers.length || ['denied','notRequested'].includes(row[side].state) ||
-        (m.name.endsWith('Headers') && !rule[side].headers.length))) return false;
+  function metric(m) {
+    if (!m || m.source !== source || !supported(m.name)) return false;
     const keys = ['name','state','source'];
     if (m.state === 'unavailable') return exact(m, [...keys,'reason']) && reasons.includes(m.reason);
     if (m.state !== 'ready') return false;
@@ -66,9 +57,9 @@ module.exports = function traceWire(platform, measures) {
       typeof m.from === 'string' && typeof m.to === 'string' &&
       !!intervals[source][m.name]?.includes(m.from + '/' + m.to);
   }
-  function transport(o, rule, row) {
+  function transport(o) {
     if (absent(o)) return true;
-    if (!observation(o, ['connections','transactions']) || o.reason === 'policy' ||
+    if (!observation(o, ['connections','transactions']) ||
         !list(o.connections,8) || !list(o.transactions,8)) return false;
     const used = new Set();
     let marks = 0;
@@ -93,7 +84,7 @@ module.exports = function traceWire(platform, measures) {
         } else if (!exact(t, keys)) return false;
         const seen = new Set(), spans = {};
         for (const m of t.metrics) {
-          if (!metric(m, rule, row) || seen.has(m.name) || ['dns','connect','tls'].includes(m.name) === exchange) return false;
+          if (!metric(m) || seen.has(m.name) || ['dns','connect','tls'].includes(m.name) === exchange) return false;
           seen.add(m.name);
           marks++;
           if (m.unit === 'ms') { marks++; spans[m.name] = m; }
@@ -112,71 +103,5 @@ module.exports = function traceWire(platform, measures) {
     return marks > 0 && marks <= 64;
   }
 
-  // J emits only proven synchronous edges and temporal commit observations.
-  function correlation(o, row) {
-    if (absent(o)) return true;
-    if (!observation(o,['clock','observedThroughMs','nodes','edges','gaps']) ||
-        o.clock !== 'jsPerformance' || !time(o.observedThroughMs) || !list(o.nodes,32) ||
-        !list(o.edges,48) || !list(o.gaps,48) || o.edges.length + o.gaps.length > 48 ||
-        (o.state === 'ready' && o.gaps.length)) return false;
-    const ids = new Map(), unique = new Map();
-    let seq = 0, ms = 0;
-    for (const n of o.nodes) {
-      const keys = ['id','kind','source','ms'];
-      if (!count(n?.id) || !n.id || ids.has(n.id) || !time(n.ms) || n.ms > o.observedThroughMs) return false;
-      ids.set(n.id,n);
-      if (n.kind === 'commit') {
-        if (!exact(n,[...keys,'commitSeq']) || n.source !== 'react' || !count(n.commitSeq) ||
-            n.commitSeq <= seq || n.ms < ms) return false;
-        seq = n.commitSeq;
-        ms = n.ms;
-      } else {
-        if (unique.has(n.kind)) return false;
-        unique.set(n.kind,n);
-        if (n.kind === 'action') {
-          if (!exact(n,[...keys,'actionId']) || n.source !== 'press' || typeof n.actionId !== 'string' ||
-              !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(n.actionId)) return false;
-        } else if (!exact(n,keys) || (n.kind === 'handler' ? n.source !== 'fabric' :
-            !['send','loadend'].includes(n.kind) || n.source !== 'xhr')) return false;
-      }
-    }
-    if (unique.get('send')?.ms !== row.ms || (unique.has('loadend') && (row.durationMs === undefined ||
-        Math.abs(unique.get('loadend').ms - (row.ms + row.durationMs)) > 1e-6))) return false;
-    const start = unique.get('action') || unique.get('handler') || unique.get('send');
-    if (o.nodes.some(n => n.ms < start.ms)) return false;
-    const pairs = new Set(), direct = new Set();
-    for (const e of o.edges) {
-      const from = ids.get(e?.from), to = ids.get(e?.to);
-      if (!from || !to || from.ms > to.ms || pairs.has(e.from + '/' + e.to)) return false;
-      pairs.add(e.from + '/' + e.to);
-      const pair = from.kind + '/' + to.kind;
-      const keys = ['from','to','level','basis'];
-      if (e.level === 'direct') {
-        if (!exact(e,keys) || !['action/handler/pressTicket','handler/send/synchronousHandler',
-          'send/loadend/sameXhrAttempt'].includes(pair + '/' + e.basis) || typeof e.basis !== 'string') return false;
-        direct.add(pair);
-      } else if (!exact(e,[...keys,'reason']) || e.level !== 'temporal' || !reasons.includes(e.reason) ||
-          e.basis !== 'sameClock' || !['send/commit','loadend/commit'].includes(pair)) return false;
-    }
-    const gaps = new Set();
-    for (const g of o.gaps) {
-      if (!exact(g,['fromKind','toKind','reason']) || !reasons.includes(g.reason) ||
-          typeof g.fromKind !== 'string' || typeof g.toKind !== 'string') return false;
-      const pair = g.fromKind + '/' + g.toKind;
-      if (!['action/handler','handler/send','send/loadend','loadend/dispatch'].includes(pair) ||
-          direct.has(pair) || gaps.has(pair)) return false;
-      gaps.add(pair);
-    }
-    return (!unique.has('action') || (direct.has('action/handler') && direct.has('handler/send'))) &&
-      (!unique.has('loadend') || direct.has('send/loadend')) &&
-      (o.reason !== 'policy' || (!seq && !unique.has('loadend') &&
-        o.gaps.some(g => g.fromKind === 'send' && g.toKind === 'loadend' && g.reason === 'policy')));
-  }
-  function sections(s, rule, row) {
-    return names.every(k => !(k in s) || (rule?.extensions?.includes(k) && row.request.state !== 'denied' &&
-      (row.response.state !== 'denied' || s[k]?.state === 'denied' ||
-        (k === 'correlation' && s[k]?.state === 'partial' && s[k]?.reason === 'policy')) &&
-      (k === 'transport' ? transport(s[k],rule,row) : correlation(s[k],row))));
-  }
-  return { names, source, extensions, supported, sections, transport, exact };
+  return { source, transport, measures: [...Object.keys(intervals[source]), ...Object.keys(sizes[source])] };
 };

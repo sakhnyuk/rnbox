@@ -1,13 +1,11 @@
-Work in this trusted React Native project. [task]
+Set up RNBox in this React Native app and use it to complete the task below.
 
-[setup]
+Use Node 26 or newer and this app’s package manager. Add rnbox as a devDependency if needed. [sdk] Check that the installed build exports rnbox/metro. Use the local executable from the app root, normally ./node_modules/.bin/rnbox. Read skills --json and skills install.
 
-Never use npx or a CLI from the app. Keep app dependencies unchanged. Stop and explain if a package is unavailable or conflicts with an existing installation.
+Wrap the final Metro config once with withRNBox from rnbox/metro. Keep existing wrappers. If the config is missing, start with the normal React Native or Expo default. If production omits development dependencies, guard resolution before loading RNBox. Preserve the app entry, native sources, plugins and unrelated edits. Do not run a clean prebuild in this checkout.
 
-Run node "$RNBOX_SOURCE/bin/rnbox" skills --json, then read the install topic with node "$RNBOX_SOURCE/bin/rnbox" skills install. If the CLI is unavailable, consult docs/EMBEDDED-SETUP.md in that directory. Suggest a useful update once and wait for my decision before updating.
+Sync native dependencies normally, restart local Metro, rebuild Debug once and launch in the foreground. For Expo use a local development build. Run status --json and check the live target and capabilities. Select the intended target explicitly if ambiguous. Stop on a lost binding. Use synthetic data, protect sensitive inputs and keep app output private.
 
-For Expo, use RNBox 0.2.0 or later and a local development build. Check Expo Router, expo-dev-client, static app.json and SDK 58 or 59 beta. Preserve plugins and native edits. Never run clean prebuild in this checkout. Stop if the installed CLI lacks Expo support.
+[task]
 
-Check dependencies, Metro, native entry points, available devices and limitations. Show the exact plan with the minimum capabilities needed and apply it only to Debug. Preserve normal app launch. [consent] If the target is ambiguous or unsupported, stop that step and explain why.
-
-Check the binding, live capabilities and actual effects in the app. For a bug, reproduce it before editing, find the JSX and run the same test after the fix. Compare a full Release build with a clean build and confirm there is no instrumentation, key or connection. Leave a project skill for the next session and explain how to disable and remove RNBox. Separate verified results from limitations. Do not publish sources, keys or Debug builds.
+Check the result independently. Report what you verified, any changes and remaining limits. Inspect uncertain outcomes before repeating an action.

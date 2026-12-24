@@ -9,14 +9,22 @@ module.exports = ({ types: t }) => ({
       const file = relative(state.opts.projectRoot, state.filename).split(sep).join('/');
       if (/[\0\r\n]/.test(file) || file.length > 512 || /[\\?#]/.test(file) || file.startsWith('../') || isAbsolute(file) || file.split('/').includes('node_modules')) return;
 
+      function api(name) {
+        const tools = t.memberExpression(t.identifier('globalThis'), t.identifier('__RNBoxDevTools'));
+        if (!state.opts.optional) return t.memberExpression(tools, t.identifier(name));
+        // Some auxiliary graphs omit React Native setup. Preserve the original
+        // element, hook pair or callable even when the observer is absent.
+        const value = t.identifier('value');
+        return t.logicalExpression('??', t.optionalMemberExpression(tools, t.identifier(name), false, true),
+          t.arrowFunctionExpression([value], t.cloneNode(value)));
+      }
+
       // Traverse before JSX lowering. Return the same object, including frozen
       // React 19 elements. Never extend props or replace setter identities.
       function mark(p, method, extra = []) {
         const loc = p.node.loc?.start;
         if (!loc || p.scope.hasBinding('globalThis', true)) return;
-        const api = t.memberExpression(t.identifier('globalThis'), t.identifier('__RNBoxDevTools'));
-        const helper = t.memberExpression(api, t.identifier(method));
-        const call = t.callExpression(helper, [
+        const call = t.callExpression(api(method), [
           p.node, t.stringLiteral(file), t.numericLiteral(loc.line),
           t.numericLiteral(loc.column + 1), ...extra,
         ]);
@@ -27,8 +35,6 @@ module.exports = ({ types: t }) => ({
 
       const setters = new Set();
       const captures = new Map();
-      const api = name => t.memberExpression(
-        t.memberExpression(t.identifier('globalThis'), t.identifier('__RNBoxDevTools')), t.identifier(name));
       program.traverse({
         Function: {
           exit(p) {

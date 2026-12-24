@@ -31,8 +31,8 @@ const layers = [
   [
     Globe,
     "Network",
-    "Follow XHR and fetch over XHR. Native clients and WebSockets may be missing. Request bodies stay out of the log.",
-    "rnbox network --json",
+    "Read masked startup requests and verified caller frames. Check live XHR and fetch coverage. Native clients and WebSockets may be missing.",
+    "rnbox network list --json",
     "PATCH     503",
     "PATCH     200",
   ],
@@ -130,7 +130,7 @@ const rows = [
   ["Pixels and alignment", "Screenshot", "Compare screenshots"],
   ["Labels and roles", "Accessibility tree", "Accessibility audit"],
   ["React owner of a native view", null, "inspect · owners"],
-  ["XHR methods and status codes", null, "network"],
+  ["Masked requests and responses", null, "network"],
   ["JS exceptions and console output", null, "errors · logs"],
   ["React commits", null, "profile"],
 ];
@@ -198,7 +198,7 @@ function Embedded() {
         </p>
         <ul>
           {[
-            "Tested on iOS and Android with bare React Native and Expo Router development builds.",
+            "Use local Metro with a bare React Native or Expo development build.",
             "Check live capabilities before running commands.",
             "Verify the bridge is absent from Release.",
           ].map((line) => (

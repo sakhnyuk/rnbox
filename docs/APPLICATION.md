@@ -6,24 +6,24 @@ Run from the app directory after [installing the bridge](EMBEDDED-SETUP.md) or [
 
 Read `rnbox skills --json` and the relevant [topics](SKILLS.md). With one unbound target use `await connect()`. With several, pass `targetId` or the Hosted `session` name. The CLI accepts `--target <id>` or `--session A`. Ambiguous status returns `connected: false`, `AMBIGUOUS_TARGET` and candidates in `targets`. Selection is independent of capabilities.
 
-For multiple processes call `await bind({targetId})` once and pass the result in `RNBOX_CONTEXT`. For synthetic Hosted data use `await bind({session: 'A', testData: true})`. Embedded must allow text at installation. Context can restrict that permission further.
+To pin a target across processes optionally call `await bind({targetId})` once and pass the result in `RNBOX_CONTEXT`. For synthetic Hosted data use `await bind({session: 'A', testData: true})`. Embedded shows ordinary text and protects sensitive inputs.
 
 | Error | Recovery |
 | --- | --- |
 | NO_TARGET | Check the working directory and installation or session. |
-| CONTEXT_REQUIRED or CONTEXT_LOST | Restore the task environment and verify the original target. |
+| CONTEXT_LOST | Restore the task environment and verify the original target. |
 | STALE_TARGET | Review the replacement address and bind explicitly. |
 | STALE_REF | Read a fresh tree and resolve the node again. |
 
 ## Keep a recording with its owner
 
-Use the same bound context across the CLI and TypeScript processes. Check `targetId`, `runtime` and `connectionId` before and after the action. A second context can use its own permitted actions without acquiring the recording. After reconnecting, discard stale references and cursors. Never switch to a different target to recover a lost binding.
+Keep the same target across the CLI and TypeScript processes. Check `targetId`, `runtime` and `connectionId` before and after the action. After reconnecting, discard stale references and cursors. Never switch to a different target to recover a lost binding.
 
-For [request attribution](INSPECTION.md#did-this-press-start-the-request), check the installed route permissions and live measures. An ordinary press or fill may succeed without an action ID. After an unknown outcome, verify the UI and server state before considering another write.
+For [request attribution](INSPECTION.md#did-this-press-start-the-request), check the live extensions and measures. An ordinary press or fill may succeed without an action ID. After an unknown outcome, verify the UI and server state before considering another write.
 
 ## Exercise the Relay editor
 
-Start on a fresh list with synthetic text enabled. Verify targetId, runtime, connectionId, testData and capabilities before acting. Run each command separately and check its result.
+Start on a fresh list with synthetic data. Verify targetId, runtime, connectionId and capabilities before acting. Run each command separately and check its result.
 
 ```sh
 rnbox status --json
@@ -36,11 +36,11 @@ rnbox wait --test-id title --value 'Test title' --json
 rnbox wait --test-id discard --json
 ```
 
-An action acknowledges invocation. Wait for the resulting state. Separate waits may observe different trees. Stop on unknown outcomes and inspect before retrying. Closing an app client releases its connection. Use the mode-specific commands for stopping the listener or server.
+An action acknowledges invocation. Wait for the resulting state. Separate waits may observe different trees. Stop on unknown outcomes and inspect before retrying. Closing an app client releases its connection. Embedded stays available while the Debug app is active on local Metro.
 
 ## Assert a draft in TypeScript
 
-Resolve packages from the tools installation and run from the app directory. Use the same binding and a fresh list.
+Resolve packages from the local installation and run from the app directory. Use the same target and a fresh list.
 
 ```ts
 import { connect } from 'rnbox';

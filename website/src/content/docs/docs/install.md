@@ -1,57 +1,85 @@
 ---
-title: Install with your agent
-description: Configure a Debug bridge in a trusted React Native or Expo Router project.
+title: Install RNBox
+description: Connect the app’s Debug build to local Metro.
 ---
 
-Use Node 26, npm 11 and a trusted React Native or Expo Router app with synthetic data. Check [compatibility](/docs/compatibility/) and choose a simulator or emulator before editing native files.
+Use Node 26 or newer in the app directory. Embedded uses the app’s own React Native runtime, native modules and storage. Work on a trusted machine with a local Metro process. Use a development build for Expo. Expo Go cannot load the native module.
 
-## Copy the prompt
+## Add the dependency
 
-[Build a prompt](/#install) for UI, network or profiling. Paste it into the agent working in your **application directory**. Leave the path blank for a new npm installation. The prompt keeps text access off unless you opt in.
-
-## Install the CLI yourself
-
-If the agent already installed RNBox, reuse its `RNBOX_SOURCE` and skip to the plan. Otherwise run this from the app root to keep the tools outside your app dependencies.
+Use the app’s existing package manager. For npm, run
 
 ```sh
-tools="$HOME/.rnbox-tools/0.2.0"
-mkdir -p -m 700 "$tools"
-npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.2.0
-export RNBOX_SOURCE="$tools/node_modules/rnbox"
+npm install -D rnbox
 ```
 
-The CLI installs `@rnbox/client` automatically. For [joint checks](/docs/verify/) or [profiling](/docs/performance/), append `@rnbox/test@0.2.0` or `@rnbox/performance@0.2.0` to the install command. Keep this directory for later sessions.
+The equivalents are `yarn add -D rnbox`, `pnpm add -D rnbox` and `bun add -d rnbox`. Use a build that exports `rnbox/metro`. The CLI includes `@rnbox/client`. Add matching `@rnbox/test` or `@rnbox/performance` development dependencies only for those SDKs. In examples, `rnbox` means the installed executable, normally `./node_modules/.bin/rnbox` from the app root.
 
-## Prepare an Expo development build
+## Wrap the final Metro configuration
 
-Use a local Expo Router app with `expo-dev-client`. Check the [Expo requirements](/docs/compatibility/#expo-development-builds) before editing. If the native project is missing, review the app's config plugins and run the project's usual prebuild for the selected platform. Preserve native changes and avoid clean prebuild on a working copy. Finish CocoaPods or SwiftPM setup before applying RNBox.
+Keep existing wrappers and pass their final result to `withRNBox` once. For an existing CommonJS config append this line after its export.
 
-The installer registers a local plugin in `app.json` and configures Metro for the selected Debug platform. Keep the same tools and private `RNBOX_HOME` for later prebuilds. After regeneration, complete native dependency setup and repeat the original apply command with the same plan digest. Expect the same target and `changed: false`.
+```js
+module.exports = require('rnbox/metro').withRNBox(module.exports);
+```
 
-## Check the plan
+If you have no config, create `metro.config.js` using the appropriate default. For a bare React Native app, use
 
-Set `RNBOX_SOURCE` to your trusted RNBox installation directory. From the app root, use this shell function for the CLI examples throughout the guides.
+```js
+const { getDefaultConfig } = require('@react-native/metro-config');
+const { withRNBox } = require('rnbox/metro');
+module.exports = withRNBox(getDefaultConfig(__dirname));
+```
+
+### Expo development builds
+
+For Expo, use the app’s Expo default. Keep Expo Router, existing plugins, app config and entry point intact.
+
+```js
+const { getDefaultConfig } = require('expo/metro-config');
+const { withRNBox } = require('rnbox/metro');
+module.exports = withRNBox(getDefaultConfig(__dirname));
+```
+
+For an ESM config, import `{ withRNBox }` from `'rnbox/metro'` and change the existing default export to `export default withRNBox(config)`. Here `config` is your final config. Leave function and promise exports intact inside the wrapper.
+
+### Production installs without development dependencies
+
+If a build runs Metro after omitting devDependencies, set `NODE_ENV=production` for that build and branch **before** loading RNBox. Use one of these alternatives in place of the unconditional wrapper. Keep the project’s own Metro dependencies available.
+
+For CommonJS, append the guard after the original export.
+
+```js
+if (process.env.NODE_ENV !== 'production')
+  module.exports = require('rnbox/metro').withRNBox(module.exports);
+```
+
+For ESM, keep the original config construction and replace the default export. Expo 58 can load an ESM config synchronously. A top-level await can break that path even inside an inactive branch.
+
+```js
+import { createRequire } from 'node:module';
+export default process.env.NODE_ENV !== 'production'
+  ? createRequire(import.meta.url)('rnbox/metro').withRNBox(config)
+  : config;
+```
+
+## Rebuild and connect
+
+1. Sync native dependencies as usual. For a CocoaPods project run the project’s normal pod install. Keep the existing SwiftPM or Expo workflow. RNBox needs no edits to native sources, installed libraries, config plugins or the app entry.
+2. Restart the project’s normal Metro process with the new config. Use the local bundle URL on the actual port. Use loopback on Simulator and loopback via the existing reverse mapping or the standard Android emulator alias `10.0.2.2` on Emulator. For Expo, use the local development client with `npx expo start --dev-client --localhost`. LAN, tunnel and browser connections are unsupported.
+3. Rebuild Debug once and launch the app in the foreground. Run the local CLI in the same checkout.
 
 ```sh
-rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }
-rnbox skills --json
-rnbox skills install
-rnbox embedded doctor --json
+./node_modules/.bin/rnbox status --json
+./node_modules/.bin/rnbox inspect --json
 ```
 
-Review the selected platform, device, local port, native files and [operations](/docs/capabilities/). Keep ordinary text disabled unless you explicitly authorize synthetic data. If the app structure is unsupported, stop and inspect the diagnostic.
+The CLI and TypeScript API select a single live target automatically. Check the app identity and live capabilities before acting. For several targets, choose the intended ID from the reported choices and add `--target <id>` to each applicable command. A lost binding needs attention. Inspect again after reload, replacement or reconnect. Check an uncertain write’s effect before issuing another action.
 
-The agent should preserve a clean Release build and use the exact plan digest and flags when applying changes. Keep the installation UUID as `TARGET`. Exclude Debug output from version control, remote caches and uploads. It contains local credentials.
+### Optional diagnostics
 
-## Verify the installation
+- `rnbox embedded doctor --json` checks the declaration, local Metro export and recognizable wrapper syntax without evaluating config. Unknown means review the active export. Static checks cannot establish that the app is connected.
+- `rnbox embedded verify --json` checks a live Embedded target and reports capabilities and limitations. Add `--target <id>` when needed. For a missing target, check the app’s foreground state, Debug build, native dependency sync, project path and bundle origin. Restart the correct Metro after a config change. Check versions and rebuild after a native update.
+- For a missing operation, check live limitations. A missing or ambiguous mounted surface can prevent actions while other observations remain available. Check the effect of each action on the actual screen.
 
-Follow the generated `.agents/skills/rnbox/SKILL.md` to bind the target, build and install Debug, configure device ports, and run Metro. For Expo, rebuild the development client and start Metro with `node_modules/.bin/expo start --dev-client --clear`. Start the listener before opening your app. Check the app tree after the launcher closes and again after reload.
-
-```sh
-rnbox embedded start --json
-# Open the installed Debug app and wait for JavaScript.
-rnbox embedded verify --target "$TARGET" --json
-rnbox status --json
-```
-
-Confirm the UUID, platform, data policy and capabilities. Run [your first check](/docs/first-check/) and [verify Release](/docs/remove/) before considering setup complete.
+See [troubleshooting](/docs/troubleshooting/), [compatibility](/docs/compatibility/) and [removal and Release checks](/docs/remove/).

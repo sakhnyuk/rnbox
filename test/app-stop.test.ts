@@ -7,13 +7,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { bindTarget } from '../src/app/registry.js';
 import { socketPath } from '../src/socket.js';
-import { project, temp } from './fixture.js';
-import { installationFixture } from './embedded-fixture.js';
+import { environment, install } from './emb-cli-fixture.js';
 
 test('bare stop cannot reach the Hosted daemon from an Embedded or missing context', async t => {
-  const home = temp(t);
-  const root = project(t);
-  const embedded = bindTarget(home, root, { mode: 'embedded', item: installationFixture('android', root) });
+  const { home, root } = environment(t);
+  const embedded = bindTarget(home, root, { mode: 'embedded', item: (await install(t, root)).destination });
   const hosted = bindTarget(home, root, { mode: 'hosted', name: 'A', platform: 'ios',
     address: { hostRunId: 'h', sessionId: 's', generation: 1 } });
   let connections = 0;

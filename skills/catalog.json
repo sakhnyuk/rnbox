@@ -3,7 +3,7 @@
   "topics": [
     {
       "id": "install",
-      "summary": "Install, verify, update or remove RNBox.",
+      "summary": "Set up local Metro debugging, check a live app or remove RNBox.",
       "modes": ["embedded", "hosted"],
       "requires": [],
       "optional": []

@@ -11,11 +11,10 @@ const count = z.int().nonnegative();
 const positive = z.int().positive();
 const ms = z.number().min(0).max(Number.MAX_SAFE_INTEGER);
 const reason = z.enum(['notObserved', 'notApplicable', 'reused', 'cache', 'unsupported', 'ambiguous',
-  'clockInvalid', 'dropped', 'cancelled', 'timeout', 'policy', 'contextLost', 'missingHandler', 'conflict',
+  'clockInvalid', 'dropped', 'cancelled', 'timeout', 'contextLost', 'missingHandler', 'conflict',
   'stale', 'interrupted', 'disabled', 'unavailable']);
 const absent = z.union([
   z.strictObject({ state: z.literal('pending'), dropped: z.literal(0) }),
-  z.strictObject({ state: z.literal('denied'), reason: z.literal('policy'), dropped: z.literal(0) }),
   z.strictObject({ state: z.enum(['unavailable', 'interrupted', 'partial']), reason, dropped: count }),
 ]);
 const observation = z.strictObject({
@@ -55,8 +54,6 @@ const graph = observation.safeExtend({
   const start = g.nodes.find(n => n.kind === 'action') ?? g.nodes.find(n => n.kind === 'handler') ??
     g.nodes.find(n => n.kind === 'send')!;
   if (g.nodes.some(n => n.ms < start.ms)) return false;
-  if (g.reason === 'policy' && (g.nodes.some(n => !['action','handler','send'].includes(n.kind)) ||
-      !g.gaps.some(v => v.fromKind === 'send' && v.toKind === 'loadend' && v.reason === 'policy'))) return false;
   const commits = g.nodes.filter(n => n.kind === 'commit').sort((a,b) => a.commitSeq - b.commitSeq);
   if (commits.some((n,i) => i && (n.commitSeq === commits[i-1]!.commitSeq || n.ms < commits[i-1]!.ms))) return false;
   for (const e of g.edges) {
@@ -168,7 +165,7 @@ const transportData = observation.safeExtend({
 }).refine(t => {
   const used = new Set<number>();
   const all = [...t.connections, ...t.transactions].flatMap(a => a.metrics);
-  if (t.reason === 'policy' || !all.length || all.some(m => m.source !== all[0]!.source) ||
+  if (!all.length || all.some(m => m.source !== all[0]!.source) ||
       all.reduce((n,m) => n + (m.state === 'ready' && m.unit === 'ms' ? 2 : 1), 0) > traceLimits.marks) return false;
   for (const group of [t.connections, t.transactions]) {
     for (const [i, item] of group.entries()) {

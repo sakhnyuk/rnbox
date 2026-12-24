@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { skill } from '../src/embedded-setup/changes.js';
 import { temp } from './fixture.js';
-import { metaArgs, params, setup } from './skills-meta-fixture.js';
+import { metaArgs, setup } from './skills-meta-fixture.js';
 
 // Intercept only child process filesystem calls after a successful mutation.
 function interrupt(op: string, suffix: string, effect = 'process.exit(23)') {
@@ -60,34 +60,6 @@ for (const [op, suffix] of [
   });
 }
 
-for (const suffix of ['.pending', '/SKILL.md', '.json']) {
-  test('resume migration after publishing ' + suffix + ' without overwriting edits', t => {
-    const { meta, embedded, read, file, path, readJournal, journal } = setup(t);
-    const args = ['apply', ...params, '--plan', embedded(['plan', ...params]).digest];
-    const { targetId } = embedded(args);
-    const expected = readJournal();
-    const current = read(skill);
-    meta(['apply', '--legacy', '--plan', meta(['plan', '--legacy']).digest]);
-    const migrate = ['apply', '--plan', meta(['plan']).digest];
-    meta(migrate, 23, interrupt('renameSync', suffix));
-    assert.equal(statSync(journal + '.pending').mode & 0o777, 0o600);
-    assert.equal(meta(['plan'], 1).code, 'META_PENDING');
-    assert.equal(meta(['remove'], 1).code, 'META_PENDING');
-    assert.equal(embedded(['remove', '--target', targetId], 1).code, 'META_PENDING');
-    const before = read(skill);
-    file(skill, before + 'edited');
-    assert.equal(meta(migrate, 1).code, 'SETUP_CONFLICT');
-    assert.equal(read(skill), before + 'edited');
-    file(skill, before);
-    assert(meta(migrate).changed);
-    assert.equal(read(skill), current);
-    assert.deepEqual(readJournal(), expected);
-    assert.equal(statSync(path).mode & 0o777, 0o600);
-    assert(!embedded(args).changed);
-    assert(embedded(['remove', '--target', targetId]).removed);
-  });
-}
-
 test('an interrupted removal does not delete an identical replacement', t => {
   const { meta, path, file, read } = setup(t);
   meta(['apply', '--plan', meta(['plan']).digest]);
@@ -99,11 +71,10 @@ test('an interrupted removal does not delete an identical replacement', t => {
   assert.equal(read(skill), content);
 });
 
-test('the same project lock excludes competing homes and bridge installation', async t => {
-  const { meta, embedded, root, env } = setup(t);
+test('the same project lock excludes competing homes', async t => {
+  const { meta, root, env } = setup(t);
   const other = temp(t);
   const apply = ['apply', '--plan', meta(['plan']).digest];
-  const bridge = ['apply', ...params, '--plan', embedded(['plan', ...params]).digest];
   const pause = interrupt('renameSync', '.pending', `
     fs.writeSync(1, 'locked\\n');
     fs.readSync(0, Buffer.alloc(1), 0, 1, null);`);
@@ -115,7 +86,6 @@ test('the same project lock excludes competing homes and bridge installation', a
     assert.equal(data.toString(), 'locked\n');
     assert.equal(meta(['remove'], 1).code, 'BUSY');
     assert.equal(meta(apply, 1, '', other).code, 'BUSY');
-    assert.equal(embedded(bridge, 1).code, 'BUSY');
   } finally {
     child.stdin.end('1');
     const [code] = await closed;
@@ -123,58 +93,6 @@ test('the same project lock excludes competing homes and bridge installation', a
   }
   assert(!meta(apply).changed);
   meta(['remove']);
-});
-
-for (const [op, suffix] of [
-  ['writeFileSync', '.skill-stage'], ['renameSync', '.skill'], ['linkSync', '/SKILL.md'], ['unlinkSync', '.skill-stage'],
-] as const) {
-  test('Embedded apply recovers publication after ' + op + ' ' + suffix, t => {
-    const { embedded, journal, path } = setup(t);
-    const args = ['apply', ...params, '--plan', embedded(['plan', ...params]).digest];
-    embedded(args, 23, interrupt(op, suffix));
-    const { targetId } = embedded(args);
-    const proof = join(dirname(journal), targetId + '.skill');
-    assert.equal(statSync(proof).mode & 0o777, 0o600);
-    assert.equal(statSync(path).nlink, 1);
-    const remove = ['remove', '--target', targetId];
-    embedded(remove, 23, interrupt('unlinkSync', '.skill'));
-    assert(embedded(remove).removed);
-    assert.deepEqual(readdirSync(dirname(journal)), []);
-  });
-}
-
-test('identity proof follows migration, legacy rollback and removal across interruptions', t => {
-  const { embedded, meta, journal, path, file, read } = setup(t);
-  const args = ['apply', ...params, '--plan', embedded(['plan', ...params]).digest];
-  const { targetId } = embedded(args);
-  const proof = join(dirname(journal), targetId + '.skill');
-  const remove = ['remove', '--target', targetId];
-  function rejectReplacement() {
-    const text = read(skill);
-    renameSync(path, path + '.saved');
-    file(skill, text);
-    chmodSync(path, 0o600);
-    assert.equal(meta(['plan'], 1).code, 'SETUP_CONFLICT');
-    assert.equal(embedded(args, 1).code, 'SETUP_CONFLICT');
-    assert.equal(embedded(remove, 1).code, 'SETUP_CONFLICT');
-    assert.equal(read(skill), text);
-    renameSync(path + '.saved', path);
-  }
-  rejectReplacement();
-  const rollback = ['apply', '--legacy', '--plan', meta(['plan', '--legacy']).digest];
-  meta(rollback, 23, interrupt('unlinkSync', '.skill'));
-  meta(rollback);
-  assert(!existsSync(proof));
-  assert(!embedded(args).changed);
-  const migrate = ['apply', '--plan', meta(['plan']).digest];
-  meta(migrate, 23, interrupt('renameSync', '.skill'));
-  meta(migrate);
-  rejectReplacement();
-  renameSync(proof, proof + '.saved');
-  assert.equal(embedded(remove, 1).code, 'SETUP_CONFLICT');
-  renameSync(proof + '.saved', proof);
-  assert(embedded(remove).removed);
-  assert.deepEqual(readdirSync(dirname(journal)), []);
 });
 
 test('a failed write identifies the pending operation and the original command can resume it', t => {

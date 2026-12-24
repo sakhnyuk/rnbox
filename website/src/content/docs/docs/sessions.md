@@ -31,4 +31,4 @@ Sessions share the native process, files, cookies, network and connected MMKV. I
 
 ## Clean up
 
-Destroy only your session with `rnbox session destroy A`. Use `rnbox stop` only if you own the Hosted server and all users are finished. For Embedded use [the separate listener commands](/docs/remove/).
+Destroy only your session with `rnbox session destroy A`. Use `rnbox stop` only if you own the Hosted server and all users are finished. For Embedded close the Debug app or [remove the dependency](/docs/remove/).

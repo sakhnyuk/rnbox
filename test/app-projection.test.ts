@@ -24,7 +24,7 @@ test('common React views retain safe fields without exposing anonymous or nested
 });
 
 test('only UUID action IDs pass through the common network view', () => {
-  const model = exampleResults().network;
+  const model: import('zod').z.infer<typeof import('@rnbox/client/devtools').results.network> = { source: 'xhr', dropped: 0, pendingRequests: 0, requests: [] };
   const uuid = randomUUID();
   model.requests = [uuid, 'a'.repeat(36), '-'.repeat(36)].map((actionId, i) => ({
     id: i + 1, method: 'GET', state: 'done', ms: i, actionId,

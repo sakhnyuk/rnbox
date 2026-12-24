@@ -11,38 +11,37 @@ RNBox gives your agent a CLI and a TypeScript API for a running app. It can trac
 | Ask your agent | What it can check |
 | --- | --- |
 | “Which request did Save start?” | [Check the action evidence](https://github.com/sakhnyuk/rnbox/blob/main/docs/INSPECTION.md#did-this-press-start-the-request) on a compatible Embedded Debug target and verify the resulting UI. |
-| “Why does Save fail?” | [Trace the XHR](https://rnbox.dev/docs/network/), check the types of allowed JSON fields and locate the call site. |
+| “Why does Save fail?” | [Trace the XHR](https://rnbox.dev/docs/network/), check the masked response fields and locate the call site. |
 | “Where is this field rendered?” | [Inspect the native tree](https://rnbox.dev/docs/native/) and follow the React owner chain to a source location. |
 | “Why is typing slow?” | [Record React commits](https://rnbox.dev/docs/performance/) during the same interaction before and after a change. |
 | “Did the fix work?” | [Repeat the failing steps](https://rnbox.dev/docs/verify/) and wait for the expected UI state. |
 
 ## Installation
 
-For **Expo Router**, use a local development build on SDK 58 or try the experimental SDK 59 beta profile. See the [Expo setup guide](https://github.com/sakhnyuk/rnbox/blob/v0.2.0/docs/EMBEDDED-SETUP.md#expo-development-builds) for prerequisites. Expo Go cannot load the native bridge.
+Use Node 26 or newer and the app’s package manager. [Copy the install prompt](https://rnbox.dev/#install) or run `npm install -D rnbox` in the app directory. Use a build with the `rnbox/metro` export.
 
-Use Node 26 and npm 11. [Copy the install prompt](https://rnbox.dev/#install) into your coding agent in a trusted React Native app. The agent checks your project, plans the Debug changes and verifies the running app. [Check compatibility](https://rnbox.dev/docs/compatibility/) before building.
+Wrap the final Metro config once. For example, append this line after the existing CommonJS export.
 
-To install the CLI yourself, use a separate tools directory outside the app. Run the following from the app root.
-
-```sh
-tools="$HOME/.rnbox-tools/0.2.0"
-mkdir -p -m 700 "$tools"
-npm install --prefix "$tools" --ignore-scripts --save-exact rnbox@0.2.0
-export RNBOX_SOURCE="$tools/node_modules/rnbox"
-rnbox() { node "${RNBOX_SOURCE:?}/bin/rnbox" "$@"; }
-rnbox skills install
-rnbox embedded doctor --json
+```js
+module.exports = require('rnbox/metro').withRNBox(module.exports);
 ```
 
-The CLI includes `@rnbox/client`. For joint assertions or React measurements, add `@rnbox/test@0.2.0` or `@rnbox/performance@0.2.0` to the same install command. Follow the [Debug setup guide](https://rnbox.dev/docs/install/) to connect your app.
+Sync native dependencies, restart local Metro, rebuild Debug and launch the app. Check the running target from the same checkout.
+
+```sh
+./node_modules/.bin/rnbox status --json
+./node_modules/.bin/rnbox inspect --json
+```
+
+The CLI includes `@rnbox/client`. Add matching `@rnbox/test` or `@rnbox/performance` development dependencies for joint assertions or React measurements. See [setup](docs/EMBEDDED-SETUP.md) for bare RN, Expo development builds, missing configs, ESM and production installs without devDependencies. Expo Go cannot load the native module.
 
 ## Compatibility and limits
 
-**Embedded** adds a Debug bridge to your app and keeps your runtime, native modules and storage. The tested bare setup uses React Native 0.88.2, React 19.3.0, Metro 0.87.3, Hermes and Fabric on an Android 16 emulator and an iOS 27 simulator.
+**Embedded** keeps the app’s runtime, native modules and storage. One local Debug app connects automatically. With multiple targets specify `--target <id>`. Check [live capabilities](https://rnbox.dev/docs/capabilities/) before acting.
 
-- Use synthetic data. Keep Debug builds and connection keys private. Detailed XHR capture requires an explicit policy and a separate recording.
-- Programmatic actions invoke app handlers. Verify physical gestures, keyboard behavior and system dialogs on a device.
-- For multiple runtimes, use the [RNBox host](docs/BUILD.md). Sessions share a native process, files, cookies and network access. They cannot guarantee independent accounts.
+- Work locally with synthetic data. Ordinary text and masked request history can be visible from startup. Keep Debug builds and output private.
+- Check physical gestures, keyboard behavior and system dialogs on a device.
+- For multiple runtimes, use the [RNBox host](docs/BUILD.md). Sessions share a native process, files, cookies and network access.
 
 ## Development
 

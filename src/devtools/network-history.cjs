@@ -1,6 +1,6 @@
 'use strict';
 
-// One instance per capture. Entries are immutable snapshots for the change log.
+// One instance per generation. Entries are immutable snapshots for the change log.
 // Only the current record retains sections. Charge both copies of the summary.
 module.exports = function createHistory(bytes, cancel, fail) {
   const limit = 2 * 1024 * 1024;
@@ -58,12 +58,13 @@ module.exports = function createHistory(bytes, cancel, fail) {
     changes.push({ row, bytes: cost });
     trim();
   }
-  function add(key, rule, fields, sections) {
-    const record = { key, rule, sections, bytes: 0, row: { id: ++id, startSeq: seq + 1, source: 'xhr' } };
+  function add(key, fields, sections, initialize) {
+    const record = { key, sections, bytes: 0, row: { id: ++id, startSeq: seq + 1 } };
     records.set(key, record);
+    initialize?.(record);
     save(record, fields);
   }
-  function page(q, active) {
+  function page(q) {
     const { after, mode, through = seq } = q;
     if (through > seq || after > through) fail('STALE_CURSOR');
     const snapshot = mode === 'snapshot';
@@ -90,47 +91,8 @@ module.exports = function createHistory(bytes, cancel, fail) {
         last = position;
       }
     }
-    return { mode, active, rows, next, through, hasMore: next < through, lost, evicted, dropped };
+    return { mode, rows, next, through, hasMore: next < through, lost, evicted, dropped };
   }
-  function get({ rowId, selection }, project) {
-    let record;
-    for (const item of records.values()) if (item.row.id === rowId) { record = item; break; }
-    if (!record) fail(rowId <= id ? 'EVICTED' : 'NOT_FOUND');
-    const { row, sections, rule } = record;
-    const { section, select, include } = selection;
-    if (select !== undefined) {
-      if (!rule?.[section].pointers.includes(select)) fail('SECURE');
-      if (row[section].state === 'denied') return { row, sections: {} };
-      const body = sections[section]?.body?.filter(item => item.pointer === select) ?? [];
-      const state = !body.length && row[section].state === 'ready' ? 'missing' : row[section].state;
-      return { row: { ...row, [section]: { ...row[section], state } }, sections: { [section]: { body } } };
-    }
-    const result = {};
-    for (const name of include ?? ['request', 'response']) {
-      const value = sections[name];
-      if (!value) continue;
-      if (name === 'request' || name === 'response') {
-        if (include) result[name] = { body: value.body };
-        else if (value.preview) result[name] = { preview: value.preview };
-      } else if (name === 'correlation' && record.window) result[name] = project(record);
-      else result[name] = value;
-    }
-    if (include?.includes('request') && sections.query) result.query = sections.query;
-    return { row, sections: result };
-  }
-  function stop() {
-    for (const key of pending.keys()) take(key);
-    for (const record of records.values()) {
-      const { row } = record;
-      if (row.state === 'pending' || row.response.state === 'pending') {
-        save(record, { ...(row.state === 'pending' && { state: 'interrupted' }), response: { state: 'interrupted' } });
-      }
-    }
-  }
-  function clear() {
-    records.clear();
-    pending.clear();
-    changes.length = evictedStarts.length = used = 0;
-  }
-  return { take, reserve, add, find: key => records.get(key), save, page, get, stop, clear };
+  return { take, reserve, add, find: key => records.get(key), save, page,
+    entries: () => records.values(), loss: () => dropped + evicted, drop() { dropped++; } };
 };

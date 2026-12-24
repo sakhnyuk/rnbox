@@ -1,6 +1,6 @@
 # Verify a React Native workflow
 
-Use the trusted CLI from the app directory. Preserve RNBOX_HOME and RNBOX_CONTEXT. Check the expected connected target, runtime and connection, then inspect supported operations. Stop on a missing or ambiguous binding. Use synthetic data and keep results private.
+Use the installed CLI from the app directory. Keep any existing selection. Check the expected connected target, runtime and connection, then inspect supported operations. Stop on a missing or ambiguous binding. Use synthetic data and keep results private.
 
 ```sh
 rnbox status --json
@@ -9,7 +9,7 @@ rnbox inspect --json
 
 ## Reproduce a missing discard button
 
-Start on a fresh Relay list. Replace the IDs for your app. Require inspect, press, fill and authorized testData for this value check. Without text access check visible structural changes and report the limitation. Protected fields stay hidden.
+Start on a fresh Relay list. Replace the IDs for your app. Require inspect, press, fill and a readable input for this value check. Without text access check visible structural changes and report the limitation. Protected fields stay hidden.
 
 ```sh
 rnbox wait --test-id create --json
@@ -24,18 +24,17 @@ Run one step at a time. Confirm the initial state, issue each action once and wa
 
 ## Check one snapshot with @rnbox/test
 
-Save draft.mts beside the tools installation's node_modules. For built sources use a separate directory with node_modules/rnbox pointing to RNBOX_SOURCE and node_modules/@rnbox pointing to its node_modules/@rnbox. Run `node /absolute/path/to/draft.mts` from the app directory with a verified binding.
+Save `draft.mts` in the app root outside the app bundle. Run `node draft.mts` with the matching SDK installed.
 
 ```ts
 import { connect } from 'rnbox';
 import { createTest, TestFailure } from '@rnbox/test';
 
-if (!process.env.RNBOX_CONTEXT) throw Error('CONTEXT_REQUIRED');
 const app = await connect();
 try {
   const s = await app.status();
   const c = s.capabilities;
-  if (!s.connected || !s.testData || !c.inspect || !c.press || !c.fill) throw Error('Check target');
+  if (!s.connected || (s.mode === 'hosted' && !s.testData) || !c.inspect || !c.press || !c.fill) throw Error('Check target');
   const run = createTest(app, { timeoutMs: 10000 });
   const create = { testID: 'create' };
   const title = { testID: 'title' };

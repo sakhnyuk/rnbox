@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import {
   cpSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { runSkills } from '../src/skills/index.js';
 import { installation } from '../src/skills/installation.js';
-import { catalogSchema, ids, packages, providerSchema } from '../src/skills/schema.js';
+import { catalogSchema, ids, packages, providerSchema, type SkillPackage } from '../src/skills/schema.js';
 import { temp } from './fixture.js';
 import { skillsFixture } from './skills-fixture.js';
 
@@ -127,4 +127,41 @@ test('the workspace ships all four descriptions and can identify each SDK build'
     assert.equal(selected[name].state, 'installed');
     providerSchema(name).parse(JSON.parse(readFileSync(join(roots.get(name)!, 'skills/catalog.json'), 'utf8')));
   }
+});
+
+test('isolated pnpm resolves only linked SDKs sharing the installed CLI client', async t => {
+  const { path } = skillsFixture(t);
+  const modules = join(temp(t), 'node_modules');
+  const store = join(modules, '.pnpm');
+  const entry = (name: SkillPackage, version = '1.0.0') =>
+    join(store, name.replace('/', '+') + '@' + version, 'node_modules');
+  const root = join(entry('rnbox'), 'rnbox');
+  const client = join(entry('@rnbox/client'), '@rnbox/client');
+  function link(target: string, file: string) {
+    mkdirSync(dirname(file), { recursive: true });
+    symlinkSync(relative(dirname(file), target), file);
+  }
+  for (const name of packages) {
+    const dir = join(entry(name), name);
+    cpSync(path(name), dir, { recursive: true });
+    if (name === '@rnbox/client') continue;
+    link(dir, join(modules, name));
+    link(client, join(entry(name), '@rnbox/client'));
+  }
+  assert((await catalog(root)).topics.every(t => t.state === 'available'));
+  const other = join(entry('@rnbox/client', '2.0.0'), '@rnbox/client');
+  cpSync(client, other, { recursive: true });
+  const privateLink = join(entry('@rnbox/test'), '@rnbox/client');
+  rmSync(privateLink);
+  link(other, privateLink);
+  assert.equal(installation(root).selected['@rnbox/test'].state, 'conflict');
+  rmSync(join(modules, '@rnbox/performance'));
+  link(path('@rnbox/performance'), join(modules, '@rnbox/performance'));
+  assert.equal(installation(root).selected['@rnbox/performance'].state, 'invalid');
+  const target = join(entry('rnbox'), '@rnbox/client');
+  rmSync(target);
+  const redirect = join(entry('@rnbox/client', 'redirect'), '@rnbox/client');
+  link(path('@rnbox/client'), redirect);
+  link(redirect, target);
+  assert.equal(installation(root).selected['@rnbox/client'].state, 'invalid');
 });

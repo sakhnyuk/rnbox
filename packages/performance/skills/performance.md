@@ -1,6 +1,6 @@
 # Compare React work during an interaction
 
-From the app root use the trusted CLI with the same RNBOX_HOME and RNBOX_CONTEXT. Check the expected connected target, runtime, connectionId and capabilities. Stop on lost bindings. Use synthetic data. The Relay example needs a mounted title field, profile, inspect, fill and authorized text access.
+Use the installed CLI from the app root. Keep any existing selection. Check the expected connected target, runtime, connectionId and capabilities. Stop on lost bindings. Use synthetic data. The Relay example needs a mounted title field, profile, inspect, fill and a readable input.
 
 ```sh
 rnbox status --json
@@ -23,7 +23,7 @@ Check commit count, dropped events and component coverage. Missing samples limit
 
 ## Compare control and recorded runs
 
-Save measure.mts beside the tools installation's node_modules. For built sources link node_modules/rnbox to RNBOX_SOURCE and node_modules/@rnbox to its node_modules/@rnbox in a separate directory. Run `node /absolute/path/to/measure.mts control` and `node /absolute/path/to/measure.mts record` from the app directory. Restore the same initial state for each run.
+Save `measure.mts` in the app root outside the app bundle. Run `node measure.mts control` and `node measure.mts record` separately. Restore the same initial state before each run.
 
 ```ts
 import { connect, selectNode } from 'rnbox';
@@ -31,12 +31,11 @@ import { analyze, measure } from '@rnbox/performance';
 
 const mode = process.argv[2];
 if (mode !== 'record' && mode !== 'control') throw Error('Choose control or record');
-if (!process.env.RNBOX_CONTEXT) throw Error('CONTEXT_REQUIRED');
 const app = await connect();
 try {
   const s = await app.status();
   const c = s.capabilities;
-  if (!s.connected || !s.testData || !c.inspect || !c.fill || !c.profile) throw Error('Check target');
+  if (!s.connected || (s.mode === 'hosted' && !s.testData) || !c.inspect || !c.fill || !c.profile) throw Error('Check target');
   const field = selectNode(await app.inspect(), 'title');
   if (field.value !== '') throw Error('Expected empty field');
   const row = await measure(app, { record: mode === 'record', settleMs: 400 },

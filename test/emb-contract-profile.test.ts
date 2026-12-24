@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { profileResult } from '@rnbox/client';
 import { results } from '@rnbox/client/devtools';
-import { reply, response } from '@rnbox/client/embedded';
+import { reply, failure } from '@rnbox/client/embedded';
 import { exampleResults, profileWindow } from './embedded-fixture.js';
 
 test('profile attributes repeated instances without timing and preserves all loss counters', () => {
@@ -89,7 +89,7 @@ test('profile rejects inconsistent, unbounded or private component and dispatch 
   invalid({ lastSeq: 16 });
   invalid({ samples: [{ ...sample, args: [] }] });
   assert(
-    !response.safeParse({
+    !failure.safeParse({
       id: '00000000-0000-4000-8000-000000000000',
       ok: false,
       code: 'STALE_CURSOR',

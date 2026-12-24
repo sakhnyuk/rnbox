@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { request, type Command } from '@rnbox/client/embedded';
-import { embeddedSocket } from '../src/app/registry.js';
-import { stopListener } from '../src/embedded-cli/index.js';
-import { exampleResults, installationFixture } from './embedded-fixture.js';
+import { exampleResults } from './embedded-fixture.js';
 import { project, temp } from './fixture.js';
 
 const cleanups = new WeakMap<TestContext, (() => Promise<void>)[]>();
@@ -47,46 +40,7 @@ export async function cli(cwd: string, args: string[], exit = 0, input = '') {
   return JSON.parse(run.out);
 }
 
-export async function install(t: TestContext, root: string, platform: 'ios' | 'android' = 'android') {
-  const local = createServer().listen(0, '127.0.0.1');
-  await once(local, 'listening');
-  const address = local.address();
-  assert(address && typeof address === 'object');
-  await new Promise<void>(done => local.close(() => done()));
-  const item = installationFixture(platform, root);
-  const dir = join(process.env.RNBOX_HOME!, 'embedded', 'installations', item.installationId);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const port = address.port;
-  const connection = { port, token: randomBytes(32).toString('hex'), serverToken: randomBytes(32).toString('hex') };
-  writeFileSync(join(dir, 'installation.json'), JSON.stringify(item), { mode: 0o600 });
-  writeFileSync(join(dir, 'connection.json'), JSON.stringify(connection), { mode: 0o600 });
-  const path = embeddedSocket(item);
-  cleanups.get(t)!.push(async () => {
-    await stopListener(item).catch(e => { if (e.code !== 'NO_TARGET') throw e; });
-  });
-  const results = exampleResults();
-  const calls: Command[] = [];
-  async function attach(runtime: string = randomUUID(), capabilities = item.policy.capabilities) {
-    const socket = new WebSocket('ws://127.0.0.1:' + port + '/embedded', {
-      headers: { authorization: 'Bearer ' + connection.token, origin: 'rnbox://embedded' },
-    });
-    t.after(() => socket.terminate());
-    const [first] = await once(socket, 'message');
-    assert(JSON.parse(first.toString()).serverToken === connection.serverToken);
-    socket.send(JSON.stringify({ version: 5, installationId: item.installationId, platform, runtime,
-      policy: item.policy, capabilities, unavailable: [] }));
-    socket.on('message', data => {
-      const { id, command } = request.parse(JSON.parse(data.toString()));
-      assert(command.op !== 'networkInspector');
-      calls.push(command);
-      if (command.op === 'fill') results.inspect.nodes[0]!.value = command.value;
-      if (command.op === 'profile') results.profile.active = command.mode !== 'stop';
-      socket.send(JSON.stringify({ id, ok: true, result: results[command.op] }));
-    });
-    return socket;
-  }
-  return { item, dir, port, path, attach, results, calls };
-}
+export { localApp as install } from './embedded-fixture.js';
 
 // Exercise the real daemon and project worker with a fixture on the host side of WS.
 export async function hosted(t: TestContext, home: string, root: string, name = 'A') {
@@ -101,6 +55,7 @@ export async function hosted(t: TestContext, home: string, root: string, name = 
   cleanups.get(t)!.push(async () => { ws.terminate(); await owned.terminate(); });
   await once(ws, 'open');
   const results = exampleResults();
+  const { generation, ...network } = results.network;
   const calls: string[] = [];
   const capabilities = ['create', 'reset', 'destroy', 'inspect', 'press', 'fill', 'react', 'diagnostics', 'network', 'profile'];
   ws.send(JSON.stringify({ version: 1, platform: 'ios', hostRunId: 'host', capabilities, sharedResources: [] }));
@@ -115,7 +70,7 @@ export async function hosted(t: TestContext, home: string, root: string, name = 
         ...(q.react && { react: { components: results.owners.owners[0]!.components } }) },
     ] } } : q.op === 'fill' || q.op === 'press' ? { action: results.fill }
       : q.op === 'react' ? { react: results.react }
-      : q.op === 'network' ? { network: results.network }
+      : q.op === 'network' ? { network }
       : q.op === 'profile' ? { profile: { source: 'react', timing: true, commits: 0, inclusiveMs: 0,
         dropped: 0, omitted: 0, scanMs: 0, top: [], active: q.mode !== 'stop' } }
       : q.op === 'reset' ? { nextGeneration: q.generation + 1 } : {};

@@ -1,6 +1,6 @@
 # React inspection
 
-The [Metro integration](metro.cjs) loads development instrumentation for the selected runtime. Embedded installs only the observers allowed by its policy. Verify live capabilities before reading any stream. The [Babel transform](babel.cjs) provides JSX source metadata where available.
+The [Metro integration](metro.cjs) loads development instrumentation for the selected runtime. The [Embedded bootstrap](embedded-bootstrap.cjs) installs Debug observers at startup. Verify live capabilities before reading any stream. The [Babel transform](babel.cjs) provides JSX source metadata where available.
 
 ## From view to source
 

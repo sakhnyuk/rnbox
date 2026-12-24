@@ -18,15 +18,15 @@ test('help explains shared selectors, Embedded lifecycle and named Hosted comman
     ], { cwd: home, env: { ...process.env, RNBOX_HOME: home, RNBOX_CONTEXT: 'missing' } });
     assert.equal(stderr, '');
     for (const item of ['rnbox status', '--target', '--session', 'RNBOX_CONTEXT', '--stdin',
-      'rnbox embedded start', 'rnbox embedded apply', 'rnbox embedded verify', 'rnbox inspect <name>'])
+      'rnbox embedded doctor', 'rnbox embedded verify', 'rnbox inspect <name>'])
       assert(stdout.includes(item));
+    assert.doesNotMatch(stdout, /rnbox embedded (plan|apply|remove|start|stop|policy|pair|revoke)\b/);
   }
 });
 
-test('the setup parser rejects incomplete writes without a project or a running daemon', async t => {
+test('the setup parser rejects invalid diagnostics without a project or a running daemon', async t => {
   const home = temp(t);
-  for (const args of [['apply', '--platform', 'ios', '--operations', 'press', '--port', '18640'],
-    ['verify'], ['remove', '--target', 'not-an-installation']]) {
+  for (const args of [['doctor', '--target', 'invalid'], ['verify', '--target', ''], ['verify', '--plan', 'digest']]) {
     await assert.rejects(promisify(execFile)(process.execPath, [
       join(import.meta.dirname, '../../bin/rnbox'), 'embedded', ...args, '--json',
     ], { cwd: home, env: { ...process.env, RNBOX_HOME: home } }), error => {

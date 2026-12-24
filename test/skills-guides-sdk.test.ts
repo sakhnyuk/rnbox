@@ -30,16 +30,10 @@ test('installed guide examples type-check as external Node consumers without exe
   assert.equal(check.status, 0, check.stdout + check.stderr);
 });
 
-test('the install topic describes the exact synthetic Relay policies for each platform', async t => {
+test('the install topic describes the app dependency without patch commands', async t => {
   const { root } = environment(t);
-  const { relayPolicy } = await import('./emb-contract-network-fixture.js');
   const markdown: string = (await cli(root, ['skills', 'install'])).result.markdown;
-  const block = markdown.match(/^```json\n([\s\S]*?)\n```$/m);
-  assert(block);
-  const policy = JSON.parse(block[1]!);
-  assert.deepEqual(policy, relayPolicy('android'));
-  const origin = relayPolicy('ios').routes[0]!.origin;
-  assert(markdown.includes(origin));
-  policy.routes[0]!.origin = origin;
-  assert.deepEqual(policy, relayPolicy('ios'));
+  for (const token of ['devDependencies', 'withRNBox', 'rnbox/metro', 'embedded verify', 'skills sessions'])
+    assert(markdown.includes(token));
+  assert.doesNotMatch(markdown, /embedded (plan|apply|remove|pair|policy|start)|--network-policy|--legacy/);
 });

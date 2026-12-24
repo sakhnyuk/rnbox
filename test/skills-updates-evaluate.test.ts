@@ -67,10 +67,10 @@ test('local dependency constraints apply offline and to both directions of a pro
 });
 
 test('only the current Embedded contract is compatible regardless of opt-in', () => {
-  for (const protocol of [1, 2, 3, 4, 5, 6]) {
+  for (const protocol of [1, 2, 3, 4, 5, 6, 7]) {
     const live = { ...input, bridge: { mode: 'embedded', protocol } } as const;
     assert.deepEqual(evaluateUpdates(live, { state: 'disabled' }).bridge,
-      { ...live.bridge, supported: 5, state: protocol === 5 ? 'compatible' : 'incompatible' });
+      { ...live.bridge, supported: 7, state: protocol === 7 ? 'compatible' : 'incompatible' });
   }
 });
 
@@ -78,7 +78,7 @@ test('only confirmed protocol mismatch with a proven remedy requires an update t
   const embedded = { ...input, bridge: { mode: 'embedded', protocol: 6 } } as const;
   const hosted = { ...input, bridge: { mode: 'hosted', protocol: 1 } } as const;
   assert.deepEqual(evaluateUpdates(embedded, { state: 'disabled' }).bridge,
-    { ...embedded.bridge, supported: 5, state: 'incompatible' });
+    { ...embedded.bridge, supported: 7, state: 'incompatible' });
   assert.deepEqual(evaluate([{ ...cli, protocols: { embedded: 6, hosted: 1 } }], embedded).items, [
     { package: 'rnbox', current: '1.0.0', target: '1.1.0', level: 'required', reason: 'protocol-mismatch',
       operation: 'connect', rebuild: 'no' },

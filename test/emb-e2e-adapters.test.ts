@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { type AppNode } from '@rnbox/client';
-import { request } from '@rnbox/client/embedded';
+import { AppError, type AppNode } from '@rnbox/client';
 import { createTest, TestFailure } from '@rnbox/test';
 import { embeddedApp } from '../src/app/embedded.js';
 import { hostedApp } from '../src/app/hosted.js';
-import { exampleAction, embeddedFixture, installationFixture } from './embedded-fixture.js';
+import { exampleAction, localApp } from './embedded-fixture.js';
 import { discardDraft, exerciseDraft, missingDiscard } from './emb-e2e-draft.js';
 import { temp } from './fixture.js';
 
@@ -43,28 +41,25 @@ function relay(bug: boolean) {
 type Relay = ReturnType<typeof relay>;
 
 async function embedded(t: TestContext, platform: Platform, state: Relay) {
-  const { listener, item, attach, ready } = await embeddedFixture(t, installationFixture(platform));
-  const peer = await attach({ capabilities: ['inspect', 'owners', 'press', 'fill'] });
-  await ready();
+  const app = await localApp(t, temp(t), platform, ['inspect', 'owners', 'press', 'fill']);
   const root = randomUUID();
   const elements = new Map(['create', 'title', 'discard'].map(id => [id, randomUUID()]));
-  peer.socket.on('message', data => {
-    const { command: q, id } = request.parse(JSON.parse(data.toString()));
+  app.handle = async ({ command: q }) => {
     if (q.op === 'inspect') {
       const nodes = state.nodes().map(n => ({
         ...n, root, element: elements.get(n.testID), type: n.testID === 'title' ? 'input' : 'button', tag: 8,
       }));
-      peer.reply(id, { appState: 'active', nodes });
+      return { appState: 'active', nodes };
     } else if (q.op === 'owners') {
-      peer.reply(id, { commitSeq: 1, omitted: 0, owners: [{ tag: 8, components: state.components }] });
+      return { commitSeq: 1, omitted: 0, owners: [{ tag: 8, components: state.components }] };
     } else {
       assert(q.op === 'fill' || q.op === 'press');
       assert.equal(q.ref.element, elements.get(q.ref.testID));
       state.write(q.ref.testID, q.op === 'fill' ? q.value : undefined);
-      peer.reply(id, exampleAction);
+      return exampleAction;
     }
-  });
-  return embeddedApp(item, listener);
+  };
+  return embeddedApp(app.destination);
 }
 
 async function hosted(t: TestContext, platform: Platform, state: Relay) {
@@ -136,20 +131,17 @@ test('wrong JSX line stops the scenario before filling', async t => {
 });
 
 test('wait follows AppClient semantics for NO_ROOT and terminal errors', async t => {
-  const { listener, item, attach, ready } = await embeddedFixture(t);
-  const peer = await attach({ capabilities: ['inspect'] });
-  await ready();
-  const app = embeddedApp(item, listener);
+  const peer = await localApp(t, temp(t), 'android', ['inspect']);
+  const app = embeddedApp(peer.destination);
   t.after(() => app.close());
   let attempts = 0;
   let code = 'NO_ROOT';
   const root = randomUUID(), element = randomUUID();
-  peer.socket.on('message', data => {
-    const { id, command } = request.parse(JSON.parse(data.toString()));
+  peer.handle = async ({ command }) => {
     assert.equal(command.op, 'inspect');
-    if (++attempts === 2) peer.reply(id, { appState: 'active', nodes: [{ root, element, type: 'input', testID: 'q', value: '' }] });
-    else peer.socket.send(JSON.stringify({ id, ok: false, code, outcome: 'rejected' }));
-  });
+    if (++attempts === 2) return { appState: 'active', nodes: [{ root, element, type: 'input', testID: 'q', value: '' }] };
+    throw new AppError(code);
+  };
   const q = { testID: 'q', value: '' };
   const run = createTest(app);
   await run.wait(q);
@@ -165,47 +157,32 @@ test('wait follows AppClient semantics for NO_ROOT and terminal errors', async t
 
 for (const op of ['press', 'fill'] as const) {
   for (const code of ['STALE_REF', 'TIMEOUT', 'DISCONNECTED'] as const) {
-    test(`${op} over WS: one request on ${code}, no replay`, async t => {
-      const { listener, item, attach, ready } = await embeddedFixture(t);
-      const peer = await attach({ capabilities: ['inspect', op] });
-      const original = await ready();
-      const app = embeddedApp(item, listener);
+    test(`${op} over HTTP and IPC: one request on ${code}, no replay`, async t => {
+      const peer = await localApp(t, temp(t), 'ios', ['inspect', op]);
+      const app = embeddedApp(peer.destination);
       t.after(() => app.close());
       const root = randomUUID(), element = randomUUID();
       const tree = { appState: 'active', nodes: [{ root, element, type: 'input', testID: 'q' }] };
       let sends = 0, effects = 0;
-      let late: string | undefined;
-      peer.socket.on('message', data => {
-        const { id, command } = request.parse(JSON.parse(data.toString()));
-        if (command.op === 'inspect') return peer.reply(id, tree);
+      peer.handle = async ({ command }) => {
+        if (command.op === 'inspect') return tree;
         assert.equal(command.op, op);
         sends++;
-        if (code === 'STALE_REF') {
-          peer.socket.send(JSON.stringify({ id, ok: false, code, outcome: 'rejected' }));
-          return;
-        }
+        if (code === 'STALE_REF') throw new AppError(code);
         effects++;
-        if (code === 'TIMEOUT') late = id;
-        else peer.socket.terminate();
-      });
-      const closed = once(peer.socket, 'close');
+        if (code === 'TIMEOUT') await delay(240);
+        else await peer.disconnect();
+        return exampleAction;
+      };
       const run = createTest(app, {timeoutMs: code === 'TIMEOUT' ? 200 : 2000});
       const q = { testID: 'q' };
       await assert.rejects(op === 'press' ? run.press(q) : run.fill(q, 'test'), e =>
         e instanceof TestFailure && e.report.code === code && e.report.outcome === (code === 'STALE_REF' ? 'rejected' : 'unknown'));
-      if (late) peer.reply(late, exampleAction);
       if (code === 'DISCONNECTED') {
-        await closed;
-        const next = await attach({ runtime: original.runtime });
-        await ready(original.connectionId);
-        next.socket.on('message', data => {
-          const { id, command } = request.parse(JSON.parse(data.toString()));
-          if (command.op !== 'inspect') sends++;
-          next.reply(id, tree);
-        });
+        const next = await peer.attach({ ...peer.hello, runtime: peer.binding.runtime, platform: 'ios' });
+        await next.publish();
         await assert.rejects(run.wait(q), e => e instanceof TestFailure && e.report.code === 'STALE_TARGET');
-      }
-      await app.wait(q);
+      } else await app.wait(q);
       await delay(10);
       assert.equal(sends, 1);
       assert.equal(effects, code === 'STALE_REF' ? 0 : 1);

@@ -7,15 +7,12 @@ import Demo from "./Demo.jsx";
 export default function Landing({ prompt: template }) {
   const [options, configure] = useState({
     task: "UI",
-    path: "",
-    consent: false,
   });
   const prompt = buildPrompt(template, options);
   function update(change) {
     configure((prev) => ({ ...prev, ...change }));
     setFeedback("");
   }
-  const invalid = !!options.path.trim() && !options.path.trim().startsWith("/");
   const [run, setRun] = useState(0);
   const [modal, setModal] = useState(false);
   const dialog = useRef(null);
@@ -26,10 +23,6 @@ export default function Landing({ prompt: template }) {
     return () => clearTimeout(timeout);
   }, [feedback]);
   async function copy() {
-    if (invalid) {
-      document.getElementById("sourcePath").focus();
-      return;
-    }
     try {
       await navigator.clipboard.writeText(prompt);
       setFeedback("Copied");
@@ -69,7 +62,7 @@ export default function Landing({ prompt: template }) {
           <em>your React Native app.</em>
         </h1>
         <p>
-          Inspect React and native trees, trace XHR requests,
+          Inspect React and native trees, trace requests,
           <br className="wide" /> and verify fixes without opening DevTools.
         </p>
         <div className="actions">
@@ -88,11 +81,11 @@ export default function Landing({ prompt: template }) {
             <h2>Set up your agent.</h2>
             <p>
               Choose a task and paste the prompt into your coding agent in a
-              trusted React Native or Expo Router project. Your agent installs RNBox
-              from npm outside the app and checks the Debug build.
+              trusted React Native or Expo app. Your agent adds RNBox as a development
+              dependency, wraps Metro and checks the running Debug app.
             </p>
             <p>
-              Use Node 26 and npm 11.{" "}
+              Use Node 26 or newer.{" "}
               <a href="/docs/compatibility/">Check compatibility</a>
             </p>
           </div>
@@ -109,33 +102,9 @@ export default function Landing({ prompt: template }) {
                 </button>
               ))}
             </fieldset>
-            <label htmlFor="sourcePath">Existing RNBox path (optional)</label>
-            <input
-              id="sourcePath"
-              value={options.path}
-              onChange={(e) => update({ path: e.target.value })}
-              placeholder="/Users/you/.rnbox-tools/0.2.0/node_modules/rnbox"
-              autoComplete="off"
-              aria-invalid={!!invalid}
-              aria-describedby="pathHelp"
-            />
-            <small id="pathHelp">
-              {invalid
-                ? "Use an absolute path starting with /."
-                : "Leave blank to use npm or your configured RNBOX_SOURCE."}
-            </small>
-            <label className="authorize">
-              <input
-                type="checkbox"
-                checked={options.consent}
-                onChange={(e) => update({ consent: e.target.checked })}
-              />
-              Allow reading ordinary text in this synthetic test project.
-            </label>
             <div className="installActions">
               <button
                 className="primary"
-                disabled={!!invalid}
                 onClick={copy}
                 aria-live="polite"
               >
@@ -143,7 +112,6 @@ export default function Landing({ prompt: template }) {
                 {copied ? "Prompt copied" : "Copy install prompt"}
               </button>
               <button
-                disabled={!!invalid}
                 onClick={() => {
                   setFeedback("");
                   dialog.current.showModal();
@@ -178,7 +146,7 @@ export default function Landing({ prompt: template }) {
         </button>
         <h2>Install RNBox</h2>
         <p>
-          Paste this prompt into your agent in a React Native or Expo Router project. The
+          Paste this prompt into your agent in a React Native or Expo project. The
           bridge runs in Debug only.
         </p>
         <textarea

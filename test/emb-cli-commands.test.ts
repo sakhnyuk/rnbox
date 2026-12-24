@@ -5,7 +5,6 @@ import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { bind, connect } from '../src/index.js';
 import { socketPath } from '../src/socket.js';
-import { startListener } from '../src/embedded-cli/index.js';
 import { bin, child, cli, environment, hosted, install } from './emb-cli-fixture.js';
 import { project, temp } from './fixture.js';
 
@@ -18,11 +17,9 @@ for (const mode of ['embedded', 'hosted']) {
         return { session: 'A' };
       }
       const local = await install(t, root);
-      await startListener(local.item);
-      await local.attach();
-      return { targetId: local.item.installationId };
+      return { targetId: local.targetId };
     })();
-    const options = { project: root, ...selection, testData: true };
+    const options = { project: root, ...selection, ...(mode === 'hosted' && { testData: true }) };
     const owner = await bind(options);
     const other = await bind(options);
     process.env.RNBOX_CONTEXT = owner;
@@ -71,14 +68,12 @@ for (const mode of ['embedded', 'hosted']) {
   });
 }
 
-test('no app, malformed commands, lost or missing context and hidden values cause no writes', async t => {
+test('no app, malformed commands and a lost explicit context cause no writes', async t => {
   const { root } = environment(t);
   assert.equal((await cli(root, ['status'], 1)).code, 'NO_TARGET');
   const local = await install(t, root);
-  await startListener(local.item);
-  await local.attach();
-  const { installationId } = local.item;
-  const address = ['--target', installationId];
+  const { targetId } = local;
+  const address = ['--target', targetId];
   for (const args of [
     ['inspect', 'A', ...address], ['inspect', '--session', 'A', ...address],
     ['press', '--test-id', 'title', '--test-id=other'], ['press', '--test-id='], ['inspect', '--host', 'embedded'],
@@ -91,15 +86,15 @@ test('no app, malformed commands, lost or missing context and hidden values caus
   const marker = randomUUID();
   const bad = await cli(root, ['fill', '--test-id=title', '--stdin'], 2, marker.repeat(64));
   assert(!JSON.stringify(bad).includes(marker));
-  const context = await bind({ project: root, targetId: installationId, testData: false });
+  const context = await bind({ project: root, targetId });
   const fill = ['fill', '--test-id=title', '--stdin'];
-  assert.equal((await cli(root, fill, 1, marker)).code, 'CONTEXT_REQUIRED');
+  assert.equal((await cli(root, ['status'])).result.targetId, targetId);
   process.env.RNBOX_CONTEXT = randomUUID();
   assert.equal((await cli(root, fill, 1, marker)).code, 'CONTEXT_LOST');
   process.env.RNBOX_CONTEXT = context;
   assert.equal((await cli(project(t), fill, 1, marker)).code, 'CONTEXT_LOST');
-  assert.equal((await cli(root, ['inspect', '--test-data', ...address])).result.nodes[0].value, undefined);
-  assert.equal((await cli(root, ['wait', '--test-id=title', '--value='], 1)).code, 'UNSUPPORTED');
+  assert.equal((await cli(root, ['inspect', '--test-data', ...address], 2)).code, 'INVALID_OPTIONS');
+  assert.equal((await cli(root, ['wait', '--test-id=title', '--value='])).result.nodes[0].value, '');
   assert.deepEqual(local.calls, [{ op: 'inspect' }]);
   for (const value of ['', ' \n', '🌲'.repeat(1024)]) {
     assert((await cli(root, fill, 0, value)).ok);
@@ -111,10 +106,8 @@ test('ambiguous Hosted names are checked globally, old and new disambiguations b
   const { home, root } = environment(t);
   const outside = temp(t);
   const local = await install(t, root);
-  await startListener(local.item);
-  await local.attach();
   const remote = await hosted(t, home, project(t), 'start');
-  const name = local.item.installationId;
+  const name = local.targetId;
   process.env.RNBOX_CONTEXT = await bind({ project: root, targetId: name });
   for (const action of ['start', 'clear', 'read', 'stop']) {
     if (action !== 'start') assert((await remote.client.request({ op: 'create', name: action, project: project(t) })).ok);
@@ -182,8 +175,6 @@ test('same Hosted name after reset cannot inherit the bound address or an old pr
 test('the same refusal reaches TS and CLI for all operations without a current binding', async t => {
   const { root } = environment(t);
   const local = await install(t, root);
-  await startListener(local.item);
-  await local.attach();
   process.env.RNBOX_CONTEXT = randomUUID();
   await assert.rejects(connect({ project: root }), { code: 'CONTEXT_LOST', outcome: 'rejected' });
   for (const args of [['status'], ['inspect'], ['owners', '--test-id=title'], ['press', '--test-id=title'],

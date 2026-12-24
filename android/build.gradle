@@ -1,0 +1,385 @@
+import groovy.transform.CompileStatic
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.transform.*
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
+import org.objectweb.asm.*
+import java.util.zip.*
+import java.security.MessageDigest
+
+import com.facebook.react.tasks.GeneratePackageListTask
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.library'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+def manifestText = providers.fileContents(layout.projectDirectory.file('../package.json')).asText.get()
+def release = new JsonSlurper().parseText(manifestText).version
+if (!(release ==~ /[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?/)) {
+    throw new GradleException('Invalid RNBox package version')
+}
+
+android {
+    namespace 'dev.rnbox.embedded'
+    compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion rootProject.ext.ndkVersion
+    defaultConfig { minSdk rootProject.ext.minSdkVersion }
+    buildFeatures { buildConfig true }
+    buildTypes.debug.buildConfigField 'String', 'PACKAGE_VERSION', JsonOutput.toJson(release)
+}
+
+dependencies {
+    debugImplementation 'com.facebook.react:react-android'
+    debugImplementation 'com.google.code.gson:gson:2.11.0'
+    debugCompileOnly 'com.squareup.okhttp3:okhttp:4.9.2'
+}
+
+apply from: 'press.gradle'
+
+// RNGP 0.88 uses one registration list even for build-type-specific dependencies.
+// Keep the shared generator, its metadata and its other generated sources intact.
+abstract class RNBoxMetadata extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getMetadata()
+    @OutputFile abstract RegularFileProperty getFiltered()
+
+    @TaskAction void filter() {
+        def config = new JsonSlurper().parse(metadata.get().asFile)
+        if (!config.dependencies.remove('rnbox')) throw new GradleException('Missing RNBox registration')
+        filtered.get().asFile.setText(JsonOutput.toJson(config), 'UTF-8')
+    }
+}
+
+def instrumentRNBox = { app ->
+    def key = org.gradle.api.attributes.Attribute.of('dev.rnbox.trace', String)
+    def type = ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE
+    app.dependencies.artifactTypes.maybeCreate('aar').attributes.attribute(key, 'original')
+    app.android.applicationVariants.all { variant ->
+        if (variant.buildType.name != 'debug') return
+        def runtime = app.configurations.getByName(variant.name + 'RuntimeClasspath')
+        def original = { group, module, version, kind ->
+            runtime.incoming.artifactView {
+                componentFilter { id ->
+                    id instanceof ModuleComponentIdentifier && id.group == group &&
+                        id.module == module && id.version == version
+                }
+                attributes {
+                    attribute(type, kind)
+                    attribute(key, 'original')
+                }
+            }.files
+        }
+        def http = original('com.squareup.okhttp3', 'okhttp', '4.9.2', 'jar')
+        def fb = original('com.facebook.fbjni', 'fbjni', '0.7.0', 'aar')
+        def destination = 'traced-' + variant.name
+        app.dependencies.registerTransform(DebugReactArchive) {
+            from.attribute(key, 'original').attribute(type, 'aar')
+            to.attribute(key, destination).attribute(type, 'aar')
+            parameters {
+                okhttp.from(http)
+                fbjni.from(fb)
+            }
+        }
+        runtime.attributes.attribute(key, destination)
+    }
+}
+
+def library = project
+rootProject.subprojects.each { app ->
+    if (app == library) return
+    app.pluginManager.withPlugin('com.android.application') {
+        app.pluginManager.withPlugin('com.facebook.react') {
+            def configureConsumer = {
+                def references = { configuration ->
+                    configuration.allDependencies.withType(ProjectDependency).any { it.path == library.path }
+                }
+                if (!references(app.configurations.debugImplementation)) return
+                def input = rootProject.layout.buildDirectory.file('generated/autolinking/autolinking.json')
+                def config = new JsonSlurper().parseText(app.providers.fileContents(input).asText.get())
+                def dep = config.dependencies.rnbox?.platforms?.android
+                if (dep?.buildTypes != ['debug'] || dep.dependencyConfiguration ||
+                        new File(dep.sourceDir).canonicalFile != library.projectDir.canonicalFile ||
+                        dep.packageImportPath != 'import dev.rnbox.embedded.RNBoxPackage;' ||
+                        dep.packageInstance != 'new RNBoxPackage()') {
+                    throw new GradleException('Expected Debug-only RNBox autolinking')
+                }
+                def plugin = app.extensions.getByName('react').reactNativeDir.file('package.json')
+                def version = new JsonSlurper().parseText(app.providers.fileContents(plugin).asText.get()).version
+                def rngp = gradle.includedBuilds.collect { build ->
+                    def manifest = new File(build.projectDir, 'package.json')
+                    if (!manifest.isFile()) return null
+                    def pkg = new JsonSlurper().parse(manifest)
+                    pkg.name == '@react-native/gradle-plugin' ? pkg.version : null
+                }.findAll { it != null }
+                // Core registration depends on the shared generator contract, not on
+                // the private bytecode layout used by the optional trace extensions.
+                if (!(version ==~ /0\.(88|89)\.[0-9]+/) || rngp != [version] ||
+                        com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION != '9.2.1' ||
+                        app.tasks.withType(GeneratePackageListTask).names != ['generateAutolinkingPackageList'] as Set) {
+                    throw new GradleException('Unsupported RNBox Android autolinking toolchain')
+                }
+                def generator = app.tasks.named('generateAutolinkingPackageList', GeneratePackageListTask).get()
+                def shared = app.layout.buildDirectory.dir('generated/autolinking/src/main/java').get()
+                if (generator.autolinkInputFile.get().asFile != input.get().asFile ||
+                        generator.generatedOutputDirectory.get().asFile != shared.asFile) {
+                    throw new GradleException('Unexpected RNBox Android registration inputs or output')
+                }
+                if (version == '0.88.2') instrumentRNBox(app)
+                def source = shared.file('com/facebook/react/PackageList.java').asFile
+                def filteredJson = app.layout.buildDirectory.file('intermediates/rnbox/autolinking.json')
+                def output = app.layout.buildDirectory.dir('generated/rnbox/uninstrumented')
+                def filter = app.tasks.register('rnboxFilterPackages', RNBoxMetadata) {
+                    metadata.set(input)
+                    filtered.set(filteredJson)
+                }
+                def generate = app.tasks.register('rnboxGeneratePackages', GeneratePackageListTask) {
+                    autolinkInputFile.set(filter.flatMap { it.filtered })
+                    generatedOutputDirectory.set(output)
+                }
+                app.android.applicationVariants.all { variant ->
+                    def debug = variant.buildType.name == 'debug'
+                    def name = variant.name
+                    if ((debug && !variant.buildType.debuggable) ||
+                            references(app.configurations.getByName(name + 'CompileClasspath')) != debug ||
+                            references(app.configurations.getByName(name + 'RuntimeClasspath')) != debug) {
+                        throw new GradleException("Unsafe RNBox dependency for Android variant $name")
+                    }
+                    if (debug) return
+                    variant.javaCompileProvider.configure { compile ->
+                        compile.dependsOn(generate)
+                        compile.exclude { element -> element.file == source }
+                        compile.source(output)
+                    }
+                    app.tasks.matching { it.name == "compile${name.capitalize()}Kotlin" }.configureEach { compile ->
+                        compile.dependsOn(generate)
+                        // Kotlin tracks Java symbols separately from its Kotlin source filters.
+                        def javaInputs = compile.javaSources
+                        if (!(javaInputs instanceof ConfigurableFileCollection)) {
+                            throw new GradleException('Unsupported Kotlin Java source configuration')
+                        }
+                        def original = app.files(javaInputs.from.toList())
+                        javaInputs.setFrom(original.filter { it != source }, output.map { it.asFileTree })
+                    }
+                }
+            }
+            if (app.state.executed) configureConsumer()
+            else app.afterEvaluate { configureConsumer() }
+        }
+    }
+}
+
+@CompileStatic
+class RNBoxClickClass extends ClassVisitor {
+    final String type
+    int mask=0
+    RNBoxClickClass(ClassVisitor next,String name) {super(Opcodes.ASM9,next); type=name}
+    void found(int bit) {
+        if ((mask & bit)!=0) throw new IllegalStateException('Duplicate RNBoxClick site')
+        mask |= bit
+    }
+    MethodVisitor visitMethod(int acc, String name, String desc, String sig, String[] exc) {
+        MethodVisitor next=super.visitMethod(acc,name,desc,sig,exc)
+        String method=name+desc
+        int bit=0
+        if(type.endsWith('.ReactViewManager')) {
+            if(method=='setFocusable(Lcom/facebook/react/views/view/ReactViewGroup;Z)V') bit=1
+            if(method=='setFocusable$lambda$3(Lcom/facebook/react/views/view/ReactViewGroup;Landroid/view/View;)V') bit=2
+        } else if(type.endsWith('.Event') && method=='dispatchModern(Lcom/facebook/react/uimanager/events/RCTModernEventEmitter;)V') bit=4
+        else if(type.endsWith('.EventEmitterWrapper') && method=='dispatch(Ljava/lang/String;Lcom/facebook/react/bridge/WritableMap;IJ)V' && (acc & Opcodes.ACC_SYNCHRONIZED)!=0) bit=8
+        if(bit==0)return next
+        return new RNBoxClickMethod(next,this,bit)
+    }
+    void visitEnd() {
+        if(mask!=(type.endsWith('.ReactViewManager') ? 3 : type.endsWith('.Event') ? 4 : 8))
+            throw new IllegalStateException('Unsupported RNBoxClick ABI '+type)
+        super.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL |
+            Opcodes.ACC_SYNTHETIC, 'rnboxTraceABI', 'I', null, 1).visitEnd()
+        super.visitEnd()
+    }
+}
+@CompileStatic
+class RNBoxClickMethod extends MethodVisitor {
+    final RNBoxClickClass clazz
+    final int bit
+    final String hook='dev/rnbox/embedded/RNBoxPress'
+    RNBoxClickMethod(MethodVisitor next,RNBoxClickClass owner,int id){super(Opcodes.ASM9,next);clazz=owner;bit=id}
+    void visitInvokeDynamicInsn(String name,String desc,Handle bsm,Object... args) {
+        super.visitInvokeDynamicInsn(name,desc,bsm,args)
+        if(bit==1 && name=='onClick' && desc=='(Lcom/facebook/react/views/view/ReactViewGroup;)Landroid/view/View$OnClickListener;') {
+            clazz.found(bit)
+            super.visitInsn(Opcodes.DUP)
+            super.visitMethodInsn(Opcodes.INVOKEVIRTUAL,'java/lang/Object','getClass','()Ljava/lang/Class;',false)
+            super.visitFieldInsn(Opcodes.PUTSTATIC,hook,'listener','Ljava/lang/Class;')
+        }
+    }
+    void visitMethodInsn(int op,String owner,String name,String desc,boolean iface) {
+        if(bit==2 && op==Opcodes.INVOKEINTERFACE && owner=='com/facebook/react/uimanager/events/EventDispatcher' && name=='dispatchEvent' && desc=='(Lcom/facebook/react/uimanager/events/Event;)V') {
+            clazz.found(bit)
+            Label inactive = new Label()
+            super.visitFieldInsn(Opcodes.GETSTATIC,hook,'armed','Z')
+            super.visitJumpInsn(Opcodes.IFEQ,inactive)
+            super.visitInsn(Opcodes.DUP)
+            super.visitVarInsn(Opcodes.ALOAD,0)
+            super.visitVarInsn(Opcodes.ALOAD,1)
+            super.visitMethodInsn(Opcodes.INVOKESTATIC,hook,'bind','(Ljava/lang/Object;Landroid/view/View;Landroid/view/View;)V',false)
+            super.visitLabel(inactive)
+        }
+        if(bit==8 && op==Opcodes.INVOKESPECIAL && owner=='com/facebook/react/fabric/events/EventEmitterWrapper' && name=='dispatchEvent' && desc=='(Ljava/lang/String;Lcom/facebook/react/bridge/NativeMap;IJ)V') {
+            clazz.found(bit)
+            Label original=new Label()
+            super.visitFieldInsn(Opcodes.GETSTATIC,hook,'armed','Z')
+            super.visitJumpInsn(Opcodes.IFEQ,original)
+            super.visitVarInsn(Opcodes.ALOAD,0)
+            super.visitVarInsn(Opcodes.ALOAD,1)
+            super.visitVarInsn(Opcodes.ALOAD,2)
+            super.visitVarInsn(Opcodes.ILOAD,3)
+            super.visitVarInsn(Opcodes.LLOAD,4)
+            super.visitMethodInsn(Opcodes.INVOKESTATIC,hook,'invoke','(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/Object;IJ)Z',false)
+            super.visitJumpInsn(Opcodes.IFEQ,original)
+            super.visitInsn(Opcodes.POP2)
+            super.visitInsn(Opcodes.POP2)
+            super.visitInsn(Opcodes.POP2)
+            super.visitInsn(Opcodes.RETURN)
+            super.visitLabel(original)
+        }
+        super.visitMethodInsn(op,owner,name,desc,iface)
+        if(bit==4 && op==Opcodes.INVOKEVIRTUAL && owner=='com/facebook/react/uimanager/events/Event' && name=='getEventData' && desc=='()Lcom/facebook/react/bridge/WritableMap;') {
+            clazz.found(bit)
+            Label inactive = new Label()
+            super.visitFieldInsn(Opcodes.GETSTATIC,hook,'armed','Z')
+            super.visitJumpInsn(Opcodes.IFEQ,inactive)
+            super.visitInsn(Opcodes.DUP)
+            super.visitVarInsn(Opcodes.ALOAD,0)
+            super.visitMethodInsn(Opcodes.INVOKESTATIC,hook,'map','(Ljava/lang/Object;Ljava/lang/Object;)V',false)
+            super.visitLabel(inactive)
+        }
+    }
+    void visitMaxs(int stack,int locals){super.visitMaxs(stack+6,locals)}
+}
+
+@CompileStatic
+class RNBoxCallClass extends ClassVisitor {
+    int sites = 0
+    RNBoxCallClass(ClassVisitor next) { super(Opcodes.ASM9, next) }
+    MethodVisitor visitMethod(int acc, String name, String desc, String sig, String[] exc) {
+        MethodVisitor next = super.visitMethod(acc, name, desc, sig, exc)
+        if (name == 'sendRequestInternalReal' && desc == '(Ljava/lang/String;Ljava/lang/String;ILcom/facebook/react/bridge/ReadableArray;Lcom/facebook/react/bridge/ReadableMap;Ljava/lang/String;ZIZLjava/lang/String;)V') {
+            return new RNBoxCallMethod(next, this)
+        }
+        return next
+    }
+    void visitEnd() {
+        if (sites != 1) throw new IllegalStateException('Unsupported networking ABI')
+        super.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL |
+            Opcodes.ACC_SYNTHETIC, 'rnboxTraceABI', 'I', null, 1).visitEnd()
+        super.visitEnd()
+    }
+}
+@CompileStatic
+class RNBoxCallMethod extends MethodVisitor {
+    final RNBoxCallClass ownerClass
+    RNBoxCallMethod(MethodVisitor next, RNBoxCallClass clazz) {
+        super(Opcodes.ASM9, next)
+        ownerClass = clazz
+    }
+    void visitMethodInsn(int op, String owner, String name, String desc, boolean iface) {
+        if (op == Opcodes.INVOKEVIRTUAL && owner == 'okhttp3/OkHttpClient' && name == 'newCall' && desc == '(Lokhttp3/Request;)Lokhttp3/Call;') {
+            ownerClass.sites++
+            super.visitVarInsn(Opcodes.ALOAD, 0)
+            super.visitVarInsn(Opcodes.ILOAD, 3)
+            super.visitVarInsn(Opcodes.ALOAD, 5)
+            super.visitVarInsn(Opcodes.ALOAD, 1)
+            super.visitVarInsn(Opcodes.ALOAD, 2)
+            super.visitVarInsn(Opcodes.ILOAD, 7)
+            super.visitMethodInsn(Opcodes.INVOKESTATIC, 'dev/rnbox/embedded/RNBoxNetwork', 'newCall',
+                '(Lokhttp3/OkHttpClient;Lokhttp3/Request;Lcom/facebook/react/modules/network/NetworkingModule;ILcom/facebook/react/bridge/ReadableMap;Ljava/lang/String;Ljava/lang/String;Z)Lokhttp3/Call;', false)
+        } else super.visitMethodInsn(op, owner, name, desc, iface)
+    }
+    void visitMaxs(int stack, int locals) { super.visitMaxs(stack+6, locals) }
+}
+
+// The app's AGP instrumentation DSL is already finalized when RNGP evaluates
+// dependencies. Request a private copy only on a consuming Debug runtime.
+@CompileStatic
+abstract class DebugReactArchive implements TransformAction<DebugReactArchive.Inputs> {
+    interface Inputs extends TransformParameters {
+        @InputFiles @PathSensitive(PathSensitivity.NONE) ConfigurableFileCollection getOkhttp()
+        @InputFiles @PathSensitive(PathSensitivity.NONE) ConfigurableFileCollection getFbjni()
+    }
+
+    @InputArtifact abstract Provider<FileSystemLocation> getInputArtifact()
+
+    private static byte[] instrument(byte[] input) {
+        ClassReader reader = new ClassReader(input)
+        boolean network = reader.className.endsWith('/NetworkingModule')
+        ClassWriter writer = new ClassWriter(reader, network ? 0 : ClassWriter.COMPUTE_FRAMES)
+        ClassVisitor visitor = network ? new RNBoxCallClass(writer) :
+            new RNBoxClickClass(writer, reader.className.replace('/', '.'))
+        reader.accept(visitor, 0)
+        return writer.toByteArray()
+    }
+
+    private static void copy(InputStream stream, OutputStream destination, boolean aar, boolean press, boolean network) {
+        List<String> names = []
+        if (aar) names.add('classes.jar')
+        else {
+            if (press) names.addAll([
+                'com/facebook/react/views/view/ReactViewManager.class',
+                'com/facebook/react/uimanager/events/Event.class',
+                'com/facebook/react/fabric/events/EventEmitterWrapper.class'
+            ])
+            if (network) names.add('com/facebook/react/modules/network/NetworkingModule.class')
+        }
+        ZipInputStream input = new ZipInputStream(stream)
+        ZipOutputStream output = new ZipOutputStream(destination)
+        output.setLevel(Deflater.BEST_SPEED)
+        ZipEntry item
+        while ((item = input.nextEntry) != null) {
+            def entry = new ZipEntry(item.name)
+            entry.time = 0
+            output.putNextEntry(entry)
+            if (!names.remove(item.name)) input.transferTo(output)
+            else if (aar) {
+                def bytes = new ByteArrayOutputStream()
+                copy(new ByteArrayInputStream(input.readAllBytes()), bytes, false, press, network)
+                bytes.writeTo(output)
+            } else output.write(instrument(input.readAllBytes()))
+            output.closeEntry()
+        }
+        if (!names.empty) throw new GradleException('Missing React Native instrumentation site')
+        output.close()
+        input.close()
+    }
+
+    private static String sha256(File original) {
+        def digest = MessageDigest.getInstance('SHA-256')
+        original.withInputStream { InputStream stream ->
+            byte[] buf = new byte[65536]
+            int n
+            while ((n = stream.read(buf)) > 0) digest.update(buf, 0, n)
+        }
+        return digest.digest().encodeHex().toString()
+    }
+
+    private static boolean pinned(FileCollection files, String hash) {
+        return files.files.size() == 1 && sha256(files.singleFile) == hash
+    }
+
+    void transform(TransformOutputs outputs) {
+        File original = inputArtifact.get().asFile
+        if (original.name != 'react-android-0.88.2-debug.aar') {
+            outputs.file(original)
+            return
+        }
+        boolean press = pinned(parameters.fbjni, '7e319ae110ac5e5ef18904170aea5c3e753e915d196699d7fd39d36c8e1dfe36')
+        boolean network = pinned(parameters.okhttp, '3b2ee1b768c1df28c30d2fe6b38dda4d2c519210e30ca3d27950618c563c92de')
+        if ((!press && !network) || sha256(original) != '289c6d0be88b06a27bff4076a2ce810a15bbb04a53cf5504a6832c796596f023') {
+            outputs.file(original)
+            return
+        }
+        File result = outputs.file(original.name)
+        original.withInputStream { InputStream input ->
+            result.withOutputStream { OutputStream output -> copy(input, output, true, press, network) }
+        }
+    }
+}
