@@ -12,9 +12,11 @@ Check `rnbox status --json` before acting. Keep target selection consistent acro
 
 ## Check updates
 
-Read result.updates at task start. For pending checks run `rnbox updates --json` once outside measurements. Use `rnbox updates --connected --json` for live protocol checks. Local issues can surface without a release channel.
+Read `result.updates` in the catalog at task start. If the check is pending, run `rnbox updates --json` once outside measurements. Use `rnbox updates --connected --json` to verify the protocol of a connected target. Local issues can surface even when release metadata is unavailable.
 
-No source is configured by default. Set `RNBOX_UPDATE_SOURCE` to an absolute owner-controlled file or fixed HTTPS URL without credentials, query parameters or redirects. `RNBOX_UPDATE_CHANNEL` defaults to stable. `RNBOX_NO_UPDATE_CHECK=1` disables even explicit checks. Disabled, unknown, stale and unconfigured states leave currency unknown.
+The catalog and session entry points (Embedded status, Hosted start and session creation) can refresh the cache in the background. The default request is a fixed GET to [the stable manifest](https://rnbox.dev/updates/stable.json). It sends no package versions, project data or identifiers. RNBox compares versions locally, caches successful checks for a day and waits five minutes after a failed attempt before retrying. Only fresh metadata establishes currency.
+
+Set `RNBOX_NO_UPDATE_CHECK=1` to disable background and explicit checks. Override `RNBOX_UPDATE_SOURCE` with an absolute owner-controlled file or fixed HTTPS URL without credentials, query parameters or redirects. `RNBOX_UPDATE_CHANNEL` defaults to `stable`. Other channels require an explicit source with a matching channel.
 
 Example manifest for a 1.x client and 1.0.0 SDK
 
@@ -24,7 +26,9 @@ Example manifest for a 1.x client and 1.0.0 SDK
 ]}
 ```
 
-Report recommended and relevant optional updates together with versions, reason, benefit and rebuild costs. Pause only operations affected by required updates. Respect a refusal for the task. Obtain approval before updating, keep the previous tools for rollback and verify the catalog, changed topics and scenario after switching.
+Propose the matching versions of rnbox, its client and installed SDKs together when their exact client pins must move together. Leave absent SDKs out. Report recommended and relevant optional updates with versions, reason, benefit and rebuild costs. Pause only operations affected by required updates. Never install updates automatically. Respect a refusal for the task.
+
+After approval keep the previous tools for rollback. When the rnbox version changes in Embedded, sync native dependencies, restart Metro and rebuild Debug even if the protocol is unchanged. Verify the catalog, changed topics, connection and scenario after switching.
 
 ## Manage the project skill
 

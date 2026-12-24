@@ -17,7 +17,7 @@ test('help explains shared selectors, Embedded lifecycle and named Hosted comman
       join(import.meta.dirname, '../../bin/rnbox'), flag,
     ], { cwd: home, env: { ...process.env, RNBOX_HOME: home, RNBOX_CONTEXT: 'missing' } });
     assert.equal(stderr, '');
-    for (const item of ['rnbox status', '--target', '--session', 'RNBOX_CONTEXT', '--stdin',
+    for (const item of ['rnbox --version', 'rnbox status', '--target', '--session', 'RNBOX_CONTEXT', '--stdin',
       'rnbox embedded doctor', 'rnbox embedded verify', 'rnbox inspect <name>'])
       assert(stdout.includes(item));
     assert.doesNotMatch(stdout, /rnbox embedded (plan|apply|remove|start|stop|policy|pair|revoke)\b/);

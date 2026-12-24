@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import type { UpdateInput } from './updates/index.js';
 
 // Reading local package metadata must work without loading the SDKs or an app.
@@ -23,6 +24,10 @@ async function input({ connected }: { connected: boolean }): Promise<UpdateInput
 }
 
 export async function main(args: string[]): Promise<number> {
+  if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
+    console.log(createRequire(import.meta.url)('rnbox/package.json').version);
+    return 0;
+  }
   if (args[0] !== 'skills' && args[0] !== 'updates') return (await import('./runtime-cli.js')).main(args);
   const meta = args[0] === 'skills' && args[1] === 'meta';
   try {

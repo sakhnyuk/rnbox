@@ -31,6 +31,31 @@ function fixture(t: TestContext) {
   return { run, cache };
 }
 
+test('session entry warms the default stable channel without a configured source', t => {
+  // Intercept the detached worker before it can make an external request.
+  const code = `
+    import cp from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    cp.spawn = (_, args, options) => {
+      console.log(options.env.RNBOX_UPDATE_SOURCE, options.env.RNBOX_UPDATE_CHANNEL);
+      throw Error('Worker unavailable');
+    };
+    syncBuiltinESMExports();
+    const { sessionUpdates } = await import('./dist/src/session-updates.js');
+    await sessionUpdates();
+    await sessionUpdates();
+  `;
+  const run = (env = {}) => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      env: { RNBOX_HOME: temp(t), ...env }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  assert.equal(run(), 'https://rnbox.dev/updates/stable.json stable');
+  assert.equal(run({ RNBOX_NO_UPDATE_CHECK: '1' }), '');
+});
+
 test('catalog schedules one check, explicit updates awaits it and recalculates without an app', t => {
   const { run, cache } = fixture(t);
   assert.equal(run(['skills'], 0, { RNBOX_NO_UPDATE_CHECK: '1' }).result.updates.state, 'disabled');

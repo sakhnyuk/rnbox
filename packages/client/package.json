@@ -1,6 +1,6 @@
 {
   "name": "@rnbox/client",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shared React Native inspection types, Debug bridge schemas and local transport for RNBox.",
   "homepage": "https://rnbox.dev/",
   "repository": {

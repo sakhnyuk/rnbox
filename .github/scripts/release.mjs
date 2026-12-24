@@ -43,10 +43,18 @@ export function checkPackages(packages, version) {
   }
 }
 
-function pack(dir, rehearsal) {
-  const manifests = names.map(name => read(name === 'rnbox' ? 'package.json' : 'packages/' + name.slice(7) + '/package.json'));
-  const { version } = read('package.json');
+export function releasePackages() {
+  const root = new URL('../../', import.meta.url);
+  const cli = read(new URL('package.json', root));
+  const manifests = names.map(name => name === 'rnbox' ? cli :
+    read(new URL('packages/' + name.slice(7) + '/package.json', root)));
+  const { version } = cli;
   checkPackages(manifests, version);
+  return { manifests, version };
+}
+
+function pack(dir, rehearsal) {
+  const { version } = releasePackages();
   releaseNotes(readFileSync('CHANGELOG.md', 'utf8'), version);
   const archives = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--offline',
     '--workspaces', '--include-workspace-root', '--pack-destination', dir], { encoding: 'utf8' }));
@@ -130,7 +138,9 @@ async function verify(packages, rehearsal) {
         assert.equal(item.version, pkg.version);
         assert.equal(item.integrity, pkg.integrity);
       }
-      const catalog = JSON.parse(execFileSync('node_modules/.bin/rnbox', ['skills', '--json'], { cwd }));
+      const catalog = JSON.parse(execFileSync('node_modules/.bin/rnbox', ['skills', '--json'], {
+        cwd, env: { ...process.env, RNBOX_NO_UPDATE_CHECK: '1' },
+      }));
       assert.equal(catalog.result.topics.filter(t => t.state === 'available').length, full ? 7 : 5);
     } finally {
       rmSync(cwd, { recursive: true, force: true });

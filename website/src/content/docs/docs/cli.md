@@ -3,7 +3,9 @@ title: CLI reference
 description: Select an app, read JSON responses and run common operations.
 ---
 
-Run commands from the application directory after [setup](/docs/install/). Use `--target <id>` for a live target or `--session <name>` for a Hosted runtime when selection is ambiguous.
+Run `rnbox --version` or `rnbox -v` to print the installed CLI version. This works without Metro or a running app.
+
+Run app commands from the application directory after [setup](/docs/install/). Use `--target <id>` for a live target or `--session <name>` for a Hosted runtime when selection is ambiguous.
 
 | Command | Purpose |
 | --- | --- |
@@ -17,9 +19,16 @@ Run commands from the application directory after [setup](/docs/install/). Use `
 | `rnbox network [read\|clear]` | Read or clear the observed network history |
 | `rnbox logs` or `rnbox errors` | Read a page of runtime events |
 | `rnbox profile start`, `read`, `stop` | Control a React recording |
-| `rnbox skills --json` | List available instruction topics |
+| `rnbox skills --json` | List available instruction topics and read update advice |
+| `rnbox updates [--connected] --json` | Check package versions and optionally the live protocol |
 
 Square brackets denote optional arguments. For `fill` choose either `--stdin` or `--text VALUE`. For `wait`, use `--value VALUE` for inputs, `--text TEXT` for text or `--absent` by itself. A timeout budget of `--timeout-ms 5000` limits the operation. Discovery and stdin have separate budgets.
+
+## Check for updates
+
+RNBox reads [stable release metadata](https://rnbox.dev/updates/stable.json) and compares versions locally. The catalog, Embedded status, Hosted start and session creation can refresh the cache in the background. A successful check is cached for a day. The request includes no project details or installed versions. Set `RNBOX_NO_UPDATE_CHECK=1` to disable all checks.
+
+If `result.updates.state` is `pending` in the catalog, run `rnbox updates --json` once outside measurements. Use `--connected` to check the active target protocol. Only fresh metadata can tell you whether updates are available. RNBox never installs updates automatically.
 
 ## Interpret a response
 

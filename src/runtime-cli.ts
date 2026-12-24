@@ -15,7 +15,11 @@ import { platformAdapter } from './build/platform.js';
 import { buildProject, platformDoctor } from './build/service.js';
 import { sessionUpdates } from './session-updates.js';
 
-const usage = `Agent instructions
+const usage = `CLI
+rnbox --version | -v
+rnbox --help | -h
+
+Agent instructions
 rnbox skills [install|debug|network|e2e|performance|sessions|visual] [--json]
 rnbox skills meta plan | apply --plan <digest> | remove [--project <path>] [--json]
 rnbox updates [--connected] [--json]

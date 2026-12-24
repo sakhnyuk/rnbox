@@ -244,6 +244,13 @@ test('release tarballs exclude unrelated files and work together outside the wor
   for (const name of ['test', 'performance']) rmSync(join(modules, '@rnbox', name), { recursive: true });
   assert.equal(JSON.parse(run(['e2e', '--json'], 1)).error.code, 'PACKAGE_MISSING');
   rmSync(join(modules, '@rnbox/client'), { recursive: true });
+  const version = JSON.parse(readFileSync(join(modules, 'rnbox/package.json'), 'utf8')).version;
+  for (const flag of ['--version', '-v']) {
+    const result = spawnSync(bin, [flag], { cwd, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.equal(result.stdout, version + '\n');
+  }
   assert.equal(JSON.parse(run(['debug', '--json'], 1)).error.code, 'PACKAGE_MISSING');
   assert.equal(catalog().topics.filter(t => t.state === 'available').length, 3);
   assert.equal(JSON.parse(run(['meta', 'plan', '--json'], 1)).error.code, 'PACKAGE_INVALID');

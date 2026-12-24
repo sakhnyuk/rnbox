@@ -1,6 +1,6 @@
 {
   "name": "@rnbox/performance",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Measure React commits and compare repeatable interactions in React Native with RNBox.",
   "homepage": "https://rnbox.dev/",
   "repository": {
@@ -23,6 +23,6 @@
     "skills/catalog.json", "skills/performance.md"
   ],
   "scripts": { "build": "tsc -p tsconfig.json" },
-  "dependencies": { "@rnbox/client": "0.3.0" },
+  "dependencies": { "@rnbox/client": "0.3.1" },
   "engines": { "node": ">=26" }
 }

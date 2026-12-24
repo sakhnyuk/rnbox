@@ -13,8 +13,11 @@ import {
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { parse } from "../../dist/src/app-cli/parse.js";
+import { stableSource } from "../../dist/src/updates/source.js";
+import { stableManifest } from "./updates.mjs";
 
 const read = (path) => readFileSync(path, "utf8");
+assert.deepEqual(JSON.parse(read("dist" + new URL(stableSource).pathname)), stableManifest());
 const index = read("dist/llms.txt");
 const temp = mkdtempSync("dist/check-");
 const examples = [];
