@@ -36,7 +36,9 @@ export class TestFailure extends Error {
   }
 }
 
-export function verify(expected: AppIdentity, actual: AppIdentity) {
+type ScopedIdentity = AppIdentity;
+
+export function verify(expected: ScopedIdentity, actual: ScopedIdentity) {
   if (expected.targetId !== actual.targetId || expected.runtime !== actual.runtime ||
       expected.connectionId !== actual.connectionId) throw new AppError('STALE_TARGET');
 }

@@ -29,7 +29,8 @@ export function sharedProfile<T extends AppClient>(app: T, home: string, root: s
         const status = await app.status({ timeoutMs: remaining() });
         if (status.targetId !== target) throw new AppError('STALE_TARGET');
         if (!status.capabilities.profile) throw new AppError('UNSUPPORTED');
-        const fingerprint = (s: AppIdentity) => key([s.targetId, s.runtime, s.connectionId]);
+        const fingerprint = (s: AppIdentity) =>
+          key([s.targetId, s.runtime, s.connectionId]);
         const peer = fingerprint(status);
         if (options?.expected && fingerprint(options.expected) !== peer) throw new AppError('STALE_TARGET');
         const current = db.prepare('SELECT owner, peer, ticket FROM recording WHERE id=1');

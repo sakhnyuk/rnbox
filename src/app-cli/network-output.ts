@@ -11,8 +11,7 @@ function escapeControls(text: string) {
 
 function table(rows: (NetworkSummary & { offsetMs?: number; overlaps?: string[] })[]) {
   function describe(info: NetworkSummary['request']) {
-    const size = info.size ? ' ' + info.size.bytes + 'B/' + info.size.method : '';
-    return info.state + size + (info.truncated ? ' truncated' : '');
+    return info.state + (info.truncated ? ' truncated' : '');
   }
   const lines = rows.map(row => [
     row.ms, row.durationMs ?? '-', row.method, row.status ?? '-', row.state, row.url ?? '-',
@@ -64,7 +63,7 @@ function details({ correlation, transport, ...base }: NetworkDetails['sections']
 export function formatNetwork(action: string, result: Result, json: boolean) {
   if (json) return escapeControls(JSON.stringify({ ok: true, op: 'network ' + action, result }));
   if ('stopped' in result) return 'Recording stopped.';
-  if ('cleared' in result) return 'Details cleared.';
+  if ('cleared' in result) return 'Network history cleared.';
   if ('id' in result) return 'id=' + escapeControls(result.id) + '\ncursor=' + escapeControls(result.cursor);
   const lines = [table('rows' in result ? result.rows : 'row' in result ? [result.row] : [result])];
   if ('sections' in result) lines.push(...details(result.sections));

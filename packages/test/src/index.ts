@@ -76,7 +76,7 @@ export function createTest(client: TestClient, { timeoutMs = 10000 }: Timeout = 
       observations = queries.map(pending);
       origin ??= await client.status(budget());
       if (!origin.connected) throw new AppError('DISCONNECTED');
-      if (!origin.testData && queries.some(q => q.text !== undefined || q.value !== undefined))
+      if (origin.mode === 'hosted' && !origin.testData && queries.some(q => q.text !== undefined || q.value !== undefined))
         throw new AppError('UNSUPPORTED');
       function evaluate(tree: AppSnapshot) {
         verify(origin!, tree);

@@ -1,14 +1,14 @@
 # RNBox architecture
 
-The [application client](src/app/client.ts) and CLI expose a common set of operations. Each adapter reports the capabilities of the live target. The [registry](src/app/registry.ts) resolves projects and explicit bindings. An ambiguous or lost binding stops the operation. A different target may have different permissions even in the same checkout.
+The [application client](src/app/client.ts) and CLI expose a common set of operations. Each adapter reports the capabilities of the live target. The [registry](src/app/registry.ts) resolves projects and explicit bindings. An ambiguous or lost binding stops the operation. Each target can support a different set of operations.
 
 ## Embedded
 
-The app owns the runtime, native modules, storage and mounted surface. The [Embedded adapter](src/app/embedded.ts) uses a [local channel](packages/client/src/channel.ts) to the listener. The Debug app opens a loopback WebSocket. The two sides have separate keys. The [bridge schema](packages/client/src/embedded.ts) describes capabilities and data policy.
+The app owns the runtime, native modules, storage and mounted surface. The [Metro wrapper](metro.cjs) composes the existing config and mounts a [local host](src/embedded-cli/metro-host.ts). The [Embedded adapter](src/app/embedded.ts) discovers this checkout’s live targets over [local IPC](packages/client/src/session-channel.ts). The CLI and SDK select a sole target automatically. App transport uses the same Metro port as the Debug bundle.
 
-[Android](experiments/embedded/android/RNBoxEmbedded.kt) locates the single ReactRootView of the current Activity. [iOS](experiments/embedded/ios/RNBoxEmbedded.mm) checks the scene window and factory. Before acting, the bridge revalidates the mounted view on the main thread. Reload invalidates previous references.
+[Android](android/src/debug/java/dev/rnbox/embedded/RNBoxEmbedded.kt) and [iOS](ios/RNBoxEmbedded.mm) validate ownership of the mounted surface and recheck the target on the UI thread before acting. Backgrounding, replacement or reload can invalidate references. Secure inputs stay protected.
 
-The [generator](src/devtools/embedded.cjs) prepares selected JS observers. The [Metro transform](src/devtools/metro.cjs) restricts them to the configured platform, policy and development build. An inspection-only installation can omit JS observers. See [installation and Release checks](docs/EMBEDDED-SETUP.md).
+The [bootstrap](src/devtools/embedded-bootstrap.cjs) installs Debug instrumentation. The [network observer](src/devtools/network-session.cjs) retains bounded masked history from startup. Optional tracing records additional evidence for supported requests. Check [the protocol](PROTOCOL.md) and [Release isolation](docs/EMBEDDED-SETUP.md).
 
 ## Hosted
 

@@ -1,34 +1,13 @@
-# Install RNBox with a coding agent
+# Agent prompt for a local Debug app
 
-Replace the task, then paste this into the agent working in your app.
+Set up RNBox in this React Native app and use it to complete the task below.
 
-```text
-My task is [describe the bug or check]. Work in this trusted React Native app.
-For Expo, require RNBox 0.2.0 or later. Check SDK 58 or 59 beta, Expo Router,
-dev client and the native project with the install topic. Preserve existing
-plugins and native edits. Never run clean prebuild in this checkout.
+Use Node 26 or newer and this app’s package manager. Add rnbox as a devDependency if needed. Add optional matching SDKs only when the task needs them. Check that the installed build exports rnbox/metro. Use the local executable from the app root, normally ./node_modules/.bin/rnbox. Read skills --json and skills install.
 
-Use Node 26 and npm 11. Reuse my trusted RNBOX_SOURCE if configured. Otherwise
-install rnbox@0.2.0 from npm in a separate private tools directory outside the app
-at "$HOME/.rnbox-tools/0.2.0" with --ignore-scripts --save-exact. Add @rnbox/test@0.2.0
-for joint assertions or @rnbox/performance@0.2.0 for measurements as needed.
-Set RNBOX_SOURCE to the absolute path of node_modules/rnbox in that directory.
-If a package is unavailable or there is an installation conflict, stop and explain.
-For either layout, never resolve RNBox from npx or a CLI found in the app.
-Keep the app dependencies unchanged.
+Wrap the final Metro config once with withRNBox from rnbox/metro. Keep existing wrappers. If the config is missing, start with the normal React Native or Expo default. If production omits development dependencies, guard resolution before loading RNBox. Preserve the app entry, native sources, plugins and unrelated edits. Do not run a clean prebuild in this checkout.
 
-Run node "$RNBOX_SOURCE/bin/rnbox" skills --json and read the install topic with the
-same CLI. Suggest useful updates once. Wait for my approval before updating anything.
+Sync native dependencies normally, restart local Metro, rebuild Debug once and launch in the foreground. For Expo use a local development build. Run status --json and check the live target and capabilities. Select the intended target explicitly if ambiguous. Stop on a lost binding. Use synthetic data, protect sensitive inputs and keep app output private.
 
-Check dependencies, Metro, native entry points and devices. Show the exact plan
-with the minimum operations for my task. Apply it only to Debug. Keep text access
-off unless I explicitly approve synthetic data. Stop the affected step if the target
-is ambiguous or the layout unsupported. Preserve normal startup.
+Inspect the app and locate a relevant JSX component. Verify a safe interaction by checking the resulting UI.
 
-Verify the binding and live capabilities. Reproduce the bug, locate its JSX and
-repeat the same check after fixing it. Compare a full Release build with a clean
-baseline and verify that instrumentation, keys and connections are absent.
-Leave the project skill for future sessions and explain how to stop and remove
-RNBox. Separate observed results from limitations. Keep source, keys and Debug
-artifacts private.
-```
+Check the result independently. Report what you verified, any changes and remaining limits. Inspect uncertain outcomes before repeating an action.

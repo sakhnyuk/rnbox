@@ -2,8 +2,6 @@
 
 // Serialized into setup-env. Every queue, budget and refresh belongs to one Hermes.
 module.exports = function installDiagnostics(global, scope) {
-  const watchErrors = !scope || scope.policy.capabilities.includes('errors');
-  const watchLogs = !scope || scope.policy.capabilities.includes('logs');
   const installed = new Map();
   if (global.__RNBoxDiagnostics) return global.__RNBoxDiagnostics;
   const bundleId = global.__RNBoxBundleId;
@@ -32,7 +30,7 @@ module.exports = function installDiagnostics(global, scope) {
     } else if (signal.source === 'console' || signal.code === 'REACT_WARNING') {
       if (++warnings > 12) return lost(signal);
     } else if (++events > 48) return lost(signal);
-    if (signal.code === 'REACT_WARNING' || signal.code === 'CONSOLE_ERROR' || signal.code === 'CONSOLE_WARNING') {
+    if ((scope?.session && signal.code === 'CONSOLE_LOG') || signal.code === 'REACT_WARNING' || signal.code === 'CONSOLE_ERROR' || signal.code === 'CONSOLE_WARNING') {
       // Skip emit, the observer callback, safe and the console wrapper.
       Object.assign(signal, stackOf(new Error(), 4));
     }
@@ -46,7 +44,6 @@ module.exports = function installDiagnostics(global, scope) {
   function send(signal) {
     sending = true;
     try {
-      // The schema contains only short ASCII constants, hex ids and integers.
       if (dropped) signal.dropped = dropped;
       if (signal.code === 'CONSOLE_LOG' && skippedLogs) signal.logDropped = skippedLogs;
       const json = JSON.stringify(signal);
@@ -58,6 +55,13 @@ module.exports = function installDiagnostics(global, scope) {
   }
   function location(stack) {
     if (!Array.isArray(stack)) return {};
+    if (scope?.session) {
+      const lines = stack.slice(0, 48).flatMap(frame => typeof frame?.file === 'string' &&
+        Number.isInteger(frame.lineNumber) && Number.isInteger(frame.column) ?
+        ['    at ' + frame.file + ':' + frame.lineNumber + ':' + (frame.column + 1)] : []);
+      const { source } = scope.locations.lookup(scope.locations.revision(), '\n' + lines.join('\n'));
+      return source ? { location: source } : {};
+    }
     let version;
     const frames = [];
     for (let i = 0; i < Math.min(64, stack.length); i++) {
@@ -103,6 +107,7 @@ module.exports = function installDiagnostics(global, scope) {
     const isRejection = !!rejection || (typeof data.message === 'string' &&
       /^(?:Error: )?Uncaught \(in promise, id: \d+\)/.test(data.message.slice(0, 96)));
     emit({
+      ...(scope?.session && typeof data.message === 'string' && { message: scope.maskText(data.message.slice(0, 2048)) }),
       source: react ? 'react' : 'js',
       code: react ? 'REACT_ERROR' : isRejection ? 'JS_REJECTION' : 'JS_EXCEPTION',
       stage: react ? 'render' : 'runtime', fatal: data.isFatal === true,
@@ -110,7 +115,7 @@ module.exports = function installDiagnostics(global, scope) {
     });
   }
   const listening = safe(() => {
-    if (!watchErrors || typeof global.RN$registerExceptionListener !== 'function') return false;
+    if (typeof global.RN$registerExceptionListener !== 'function') return false;
     global.RN$registerExceptionListener(data => safe(() => exception(data)));
     return true;
   });
@@ -127,8 +132,14 @@ module.exports = function installDiagnostics(global, scope) {
         safe(() => {
           const message = typeof args[0] === 'string' ? args[0].slice(0, 256) : '';
           const warning = method !== 'log' && /^(?:Warning: |Each child in a list|Invalid hook call|Cannot update a component|React has detected|Encountered two children|A props object containing|The result of getSnapshot)/.test(message);
-          emit(warning ? {source: 'react', code: 'REACT_WARNING', stage: 'render'} :
-            {source: 'console', code, stage: 'runtime'});
+          const signal = warning ? {source: 'react', code: 'REACT_WARNING', stage: 'render'} :
+            {source: 'console', code, stage: 'runtime'};
+          if (scope?.session) {
+            const text = args.slice(0, 16).filter(v => ['string', 'boolean', 'number'].includes(typeof v))
+              .map(v => String(v).slice(0, 2048)).join(' ').slice(0, 2048);
+            if (text) signal.message = scope.maskText(text);
+          }
+          emit(signal);
         });
         return original.apply(this, args);
       } finally { inConsole = false; }
@@ -142,7 +153,6 @@ module.exports = function installDiagnostics(global, scope) {
     bridge = channel;
     for (const signal of queue.splice(0)) send(signal);
     if (!scope && (!listening || !validId(bundleId))) incomplete();
-    if (!watchLogs) return;
     safe(() => observeConsole('error', 'CONSOLE_ERROR'));
     safe(() => observeConsole('warn', 'CONSOLE_WARNING'));
     safe(() => observeConsole('log', 'CONSOLE_LOG'));
@@ -210,6 +220,11 @@ module.exports = function installDiagnostics(global, scope) {
   }
   const api = {
     ready,
+    ...(scope?.session && { reset() {
+      boundaries = refresh = pending = updatedModule = failedModule = rejection = undefined;
+      failed = mounted = false;
+      start = logs = warnings = events = skippedLogs = dropped = 0;
+    } }),
     connect: channel => safe(() => connect(channel)),
     commit: (...args) => safe(() => commit(...args)),
     incomplete: () => safe(incomplete),

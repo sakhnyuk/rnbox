@@ -1,94 +1,127 @@
-import { readFileSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { profile } from '../project.js';
-import { checkSdk } from '../doctor.js';
-import { nativeTools } from '../diagnostics-android/environment.js';
-import type { Platform } from '../protocol.js';
-import { android } from './android.js';
-import { ios } from './ios.js';
-import { checked, Files, javascript } from './project.js';
-import { capabilities, type Check, type NativeDiscovery, type NativeInput, type Observations, type PlatformReport, type Report } from './contracts.js';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 
-export interface AnalyzeOptions {
-  project: string;
-  devices?: Partial<Record<Platform, string>>;
-}
+const limit = 512 * 1024;
 
-function device(requested?: string, available?: string[]): Check {
-  const name = 'device';
-  if (!available) return { name, state: 'unknown', reason: 'Device list unavailable.', hint: 'Check the device before launch.' };
-  if (requested !== undefined && !available.includes(requested)) {
-    return { name, state: 'limited', reason: 'Selected device unavailable.', hint: 'Check the specified device ID.' };
-  }
-  if (available.length === 0) return { name, state: 'limited', reason: 'No devices available.', hint: 'Prepare a device.' };
-  if (requested === undefined && available.length !== 1) {
-    return { name, state: 'limited', reason: 'Multiple devices available.', hint: 'Specify a single device explicitly.' };
-  }
-  return { name, state: 'confirmed', value: requested === undefined ? 'unique' : 'explicit' };
-}
-
-function tool(name: string, value: string | undefined, expected?: string): Check {
-  if (!value) return { name, state: 'unknown', reason: 'Version unverified.', hint: 'Check ' + name + ' before building.' };
-  if (!/^\d+(?:\.\d+){0,3}$/.test(value) || (expected && value !== expected)) {
-    return { name, state: 'limited', reason: 'Could not verify the tool version.', hint: 'Compare ' + name + ' with the profile.' };
-  }
-  return { name, state: 'confirmed', value };
-}
-
-function javaVersion() {
+function readText(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const home = process.env.JAVA_HOME || '/opt/homebrew/opt/openjdk@21';
-    const bin = realpathSync(join(home, 'bin/java'));
-    const release = readFileSync(join(dirname(bin), '../release'), 'utf8');
-    return /^JAVA_VERSION="([\d.]+)"/m.exec(release)?.[1];
-  } catch { return undefined; }
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > limit) throw Error();
+    const bytes = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const n = readSync(fd, bytes, offset, bytes.length - offset, null);
+      if (!n) break;
+      offset += n;
+    }
+    if (offset !== stat.size) throw Error();
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, offset));
+  } finally { closeSync(fd); }
 }
 
-// No probing a device, spawning build tools or starting a listener on behalf of doctor.
-export async function analyzeEmbedded(options: AnalyzeOptions, observations: Observations = {}): Promise<Report> {
-  return analyzeFiles(new Files(realpathSync(options.project)), options, observations);
+function hasMetroEntry(manifest: string) {
+  try {
+    const resolve = createRequire(manifest).resolve;
+    return statSync(resolve('rnbox/metro')).isFile();
+  } catch { return false; }
 }
 
-export function analyzeFiles(files: Files, options: AnalyzeOptions, observations: Observations = {}): Report {
-  const checks: Check[] = [];
-  const js = javascript(files, checks);
-  const { tools } = observations;
-  const npm = tools?.npm ?? /^npm\/([\d.]+)\b/.exec(process.env.npm_config_user_agent ?? '')?.[1];
-  const environment = [tool('node', process.versions.node, profile.node), tool('npm', npm, profile.npm)];
-  function platform<T extends NativeInput>(os: Platform, read: NativeDiscovery<T>,
-    environment: Check[]): PlatformReport<T> {
-    const checks: Check[] = [];
-    const expo = js?.expo;
-    if (expo && !files.exists(os)) checks.push({ name: 'prebuild', state: 'limited',
-      reason: 'The native project has not been generated.', hint: 'Run expo prebuild --platform ' + os + ' explicitly, then rerun doctor.' });
-    const input = checks.length ? undefined : read(files, checks, js?.component, expo);
-    if (expo && input && !('expo' in input)) checks.push({ name: 'expo', state: 'limited',
-      reason: 'Unrecognized Expo native layout.', hint: 'Check the generated project.' });
-    return {
-      checks, environment, ...(input && { input }),
-      device: device(options.devices?.[os], observations.devices?.[os]),
-      operations: [...capabilities, 'wait' as const].map(operation => ({
-        operation, configuration: input ? 'candidate' : 'blocked',
-        live: observations.live?.[os]?.[operation] ?? 'unknown',
-      })),
-    };
+// Match the documented top-level exports only. A parse cannot establish which config Metro ran.
+function wrapped(source: string) {
+  const { parse } = createRequire(import.meta.url)('@babel/parser') as typeof import('@babel/parser');
+  const { body } = parse(source, { sourceType: 'unambiguous', attachComment: false }).program;
+  const shadows = (name?: string) => name === 'require' || name === 'module';
+  const names = new Set<string>();
+  let factory = false;
+  for (const stmt of body) {
+    if ((stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') && shadows(stmt.id?.name)) return false;
+    if (stmt.type === 'ImportDeclaration') {
+      for (const spec of stmt.specifiers) {
+        if (shadows(spec.local.name)) return false;
+        if (spec.type !== 'ImportSpecifier' || spec.imported.type !== 'Identifier') continue;
+        if (stmt.source.value === 'rnbox/metro' && spec.imported.name === 'withRNBox') names.add(spec.local.name);
+        if (stmt.source.value === 'node:module' && spec.imported.name === 'createRequire' &&
+            spec.local.name === 'createRequire') factory = true;
+      }
+    }
+    if (stmt.type !== 'VariableDeclaration') continue;
+    for (const { id, init } of stmt.declarations) {
+      if (id.type === 'Identifier' && shadows(id.name)) return false;
+      if (id.type !== 'ObjectPattern') continue;
+      const imported = stmt.kind === 'const' && init?.type === 'CallExpression' && metroImport(init);
+      for (const prop of id.properties) {
+        if (prop.type !== 'ObjectProperty' || prop.value.type !== 'Identifier') continue;
+        if (shadows(prop.value.name)) return false;
+        if (imported && !prop.computed && prop.key.type === 'Identifier' && prop.key.name === 'withRNBox')
+          names.add(prop.value.name);
+      }
+    }
   }
-  const androidEnv = [tool('java', (tools?.java ?? javaVersion())?.split('.')[0], '21')];
-  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(homedir(), 'Library/Android/sdk');
-  checked(androidEnv, 'sdk', 'Missing SDK 37 or NDK.', 'Check the Android SDK and NDK.', () => {
-    checkSdk(sdk);
-    nativeTools(sdk);
-  });
-  const iosEnv = [tool('xcode', tools?.xcode)];
-  const apple: Report['ios'] = platform('ios', ios, iosEnv);
-  if (apple.input && 'manager' in apple.input && apple.input.manager === 'swiftpm') {
-    if (apple.input.resolution !== 'resolved') iosEnv.push({ name: 'swiftpm', state: 'limited',
-      reason: 'Swift package linkage is incomplete.', hint: 'Finish Expo Swift package setup before applying.' });
-  } else iosEnv.push(tool('cocoaPods', tools?.cocoaPods));
-  if (apple.input?.pods && apple.input.pods !== 'installed') {
-    iosEnv.push({ name: 'pods-install', state: 'limited', reason: apple.input.pods === 'pending' ?
-      'Pods are not installed yet.' : 'Manifest.lock differs from Podfile.lock.', hint: js?.expo ? 'Check CocoaPods installation in the copy.' : 'Check pod install --deployment in the copy.' });
+
+  type Expression = Extract<(typeof body)[number], { type: 'ExpressionStatement' }>['expression'];
+  function metroImport(call: Extract<Expression, { type: 'CallExpression' }>) {
+    const [path] = call.arguments;
+    if (call.arguments.length !== 1 || path?.type !== 'StringLiteral' || path.value !== 'rnbox/metro') return false;
+    const fn = call.callee;
+    if (fn.type === 'Identifier') return fn.name === 'require';
+    return factory && fn.type === 'CallExpression' && fn.callee.type === 'Identifier' &&
+      fn.callee.name === 'createRequire' && source.slice(fn.start!, fn.end!) === 'createRequire(import.meta.url)';
   }
-  return { version: 1, checks, environment, ...(js && { js }), android: platform('android', android, androidEnv), ios: apple };
+  function applied(value: Expression) {
+    if (value.type !== 'CallExpression' || value.arguments.length !== 1 || value.arguments[0]?.type === 'SpreadElement')
+      return false;
+    const fn = value.callee;
+    return fn.type === 'Identifier' ? names.has(fn.name) :
+      fn.type === 'MemberExpression' && !fn.computed && fn.property.type === 'Identifier' &&
+      fn.property.name === 'withRNBox' && fn.object.type === 'CallExpression' && metroImport(fn.object);
+  }
+  const guard = (test: Expression) => /^process\.env\.NODE_ENV\s*!==\s*(['"])production\1$/.test(source.slice(test.start!, test.end!));
+  const last = body.findLast(stmt => stmt.type !== 'ThrowStatement' && stmt.type !== 'EmptyStatement' &&
+    !(stmt.type === 'ExpressionStatement' && stmt.expression.type === 'CallExpression'));
+  if (last?.type === 'ExportDefaultDeclaration') {
+    const value = last.declaration;
+    return value.type === 'ConditionalExpression' ? guard(value.test) && applied(value.consequent) :
+      value.type === 'CallExpression' && applied(value);
+  }
+  const stmt = last?.type === 'IfStatement' && !last.alternate && guard(last.test) ? last.consequent : last;
+  if (stmt?.type !== 'ExpressionStatement') return false;
+  const expr = stmt.expression;
+  return expr.type === 'AssignmentExpression' && expr.operator === '=' && expr.left.type === 'MemberExpression' &&
+    !expr.left.computed && expr.left.object.type === 'Identifier' && expr.left.object.name === 'module' &&
+    expr.left.property.type === 'Identifier' && expr.left.property.name === 'exports' && applied(expr.right);
+}
+
+// Static evidence only. Config modules can execute arbitrary project code.
+export function doctor(root: string) {
+  const manifest = join(root, 'package.json');
+  const pkg = JSON.parse(readText(manifest));
+  const dependency = pkg?.devDependencies?.rnbox;
+  const checks: { name: string; state: 'found' | 'missing' | 'unknown'; hint?: string }[] = [];
+  if (typeof dependency === 'string' && dependency.trim() && !pkg.dependencies?.rnbox)
+    checks.push({ name: 'devDependency', state: 'found' });
+  else checks.push({ name: 'devDependency', state: 'missing', hint: 'Add rnbox to the app devDependencies only.' });
+  if (hasMetroEntry(manifest)) checks.push({ name: 'rnbox/metro', state: 'found' });
+  else checks.push({ name: 'rnbox/metro', state: 'missing', hint: 'Install the app dependencies with a build that exports rnbox/metro.' });
+
+  const configs = ['js', 'cjs', 'mjs', 'ts', 'cts', 'mts'].map(ext => join(root, 'metro.config.' + ext))
+    .filter(path => lstatSync(path, { throwIfNoEntry: false }));
+  if (!configs.length && pkg?.metro === undefined) {
+    const base = pkg?.dependencies?.expo || pkg?.devDependencies?.expo ? 'expo/metro-config' : '@react-native/metro-config';
+    checks.push({ name: 'metroConfig', state: 'missing',
+      hint: 'Create metro.config.js using getDefaultConfig from ' + base + ' and wrap the final config with withRNBox from rnbox/metro.' });
+  } else {
+    let evidence = false;
+    if (configs.length === 1 && pkg?.metro === undefined) {
+      try {
+        const source = readText(configs[0]!);
+        evidence = wrapped(source);
+      } catch { /* Unsupported syntax, linked, oversized or unreadable config. */ }
+    }
+    checks.push({ name: 'metroConfig', state: evidence ? 'found' : 'unknown',
+      hint: evidence ? 'Confirm the running Debug app with embedded verify.' :
+        'Check that the active Metro config wraps its final export with withRNBox from rnbox/metro.' });
+  }
+  return { ok: checks.every(c => c.state === 'found'), checks };
 }

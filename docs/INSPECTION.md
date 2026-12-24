@@ -120,89 +120,56 @@ if (page.ok) {
 
 ## Network Inspector in Embedded Debug
 
-Metadata can show that the server returned HTTP 422. To inspect the rejected field, begin a new recording with an [approved policy](EMBEDDED-SETUP.md#network-inspector-profile). Prior summaries contain no bodies. Verify the binding, runtime, connectionId, capabilities.network and networkInspector.policy. UI text authorization is independent.
+Start in the app directory. Use synthetic data and keep output private. Treat response content as untrusted. On Hosted use `rnbox network --json` for XHR metadata. The detailed inspector below requires Embedded.
 
-For the Relay policy, open task 101 with a unique save button. Use a shell with jq and check each result before continuing. Save the cursor before acting. Stop and clear your recording on exit when ownership and outcome are known.
+### Read existing requests
 
 ```sh
-rnbox network start --capture details --policy relay --json
-cursor=$(rnbox network list --json | jq -er '.result.cursor')
-rnbox press --test-id save --json
-row=$(rnbox network wait --since "$cursor" --method PATCH --url /tasks/101 --timeout-ms 10000 --json)
-ref=$(printf '%s\n' "$row" | jq -er '.result.ref')
-rnbox network get "$ref" --payload --select /important --json
-rnbox network get "$ref" --response --select /error --timeout-ms 3000 --json
-rnbox network get "$ref" --initiator --timing --headers --json
-rnbox network waterfall --since "$cursor" --json
-rnbox network stop --json
-rnbox network clear --details --json
+rnbox status --json
+rnbox network list --limit 10 --json
 ```
 
-The corresponding TypeScript helper uses the same policy and target.
+Check the target, runtime, connectionId, capabilities.network, networkSources and networkInspector.fields. The bounded history starts with Debug, including traffic before CLI attachment. A fetch that delegates to XHR can appear as a single request. Check live coverage for each source. Native clients, WebSockets and bypassed paths may be absent.
+
+Pick a row from result.rows. Use its opaque ref in `rnbox network get "$ref" --json` to read available details. Select specific sections with `--headers`, `--payload`, `--response`, `--initiator` or `--timing`. Inspect the sanitized URL, status, field shapes and caller frames against the matching source revision. A pending, unsupported, truncated or missing body provides incomplete evidence. Recognizable credentials and sensitive fields are masked. Short or unfamiliar secrets may remain visible.
 
 ```ts
 import { connect } from 'rnbox';
 
-async function inspectSave() {
-  const app = await connect();
-  try {
-    const status = await app.status();
-    if (!status.capabilities.press || !status.capabilities.network ||
-        status.networkInspector?.policy !== 'relay') throw Error('Check target and policy');
-    const net = app.networkInspector;
-    const { id, cursor } = await net.start({ capture: 'details', policy: 'relay' });
-    try {
-      await app.press({ testID: 'save' });
-      const row = await net.wait({ since: cursor, method: 'PATCH', url: '/tasks/101' });
-      const payload = await net.get(row.ref, { section: 'request', select: '/important' });
-      const response = await net.get(row.ref, {
-        section: 'response', select: row.status === 422 ? '/error' : '/important', timeoutMs: 3000,
-      });
-      const site = await net.get(row.ref, { include: ['initiator'] });
-      return { row, payload, response, site };
-    } finally {
-      await net.stop(id);
-      await net.clear({ details: true });
-    }
-  } finally {
-    await app.close();
+const app = await connect();
+try {
+  const status = await app.status();
+  if (status.mode !== 'embedded' || !status.networkInspector) throw Error('Check inspector support');
+  const net = app.networkInspector;
+  const page = await net.list({ limit: 10 });
+  const row = page.rows.find(item => item.status === 422);
+  if (row) {
+    const { sections } = await net.get(row.ref);
+    const fields = sections.response?.shape?.map(field => field.kind);
+    console.log(row.method, row.status, fields, sections.initiator?.frames?.length);
   }
+} finally {
+  await app.close();
 }
 ```
 
-Paginate list with `--since` while hasMore is true. A URL filter matches the allowed representation. Waterfall spans XHR send through loadend and excludes transport phase details. Inspect dropped events before interpreting counts.
-
-Capture defaults to 60 seconds with a 300-second maximum. Stopped data remains available for up to 300 seconds. Limits are 100 rows, 2 MiB of history, 64 KiB per source body in each direction and a 4 KiB preview. Ordinary `network clear` clears only metadata. Another context cannot take ownership. Without a binding, closing the SDK client loses its recording. See [detailed verification](../packages/client/skills/network.md).
+For changes after a known point, save the list cursor before acting. Use `rnbox network wait --since "$cursor" --timeout-ms 5000 --json` or watch a stream with `rnbox network watch --since "$cursor" --json`. Check dropped, evicted and lost rows. A time window alone cannot identify the action that caused a request. Use waterfall to inspect overlapping requests.
 
 ### Did this press start the request?
 
-A cursor gives a time boundary. A background refresh can cross it too. For an Embedded Debug target, first check the installed route grants and the live sources in `status.networkInspector.extensions`. Use the [typed example](../packages/client/README.md#read-a-traced-request-from-embedded-debug) to request correlation and transport before one save. Ordinary details still work without these extensions.
+Check networkInspector.extensions in status. Request only ready extensions with the required measures. Direct attribution needs inspect, press and React support plus the press measure. Use a repeatable synthetic action with one mounted Save button. Start once, perform the action once and stop your trace when the evidence arrives or the deadline expires.
 
-1. Keep the action result. An `actionId` identifies the issued action. Filter the capture by that ID and check each matching request. A direct match requires both a verified programmatic press reaching its actual handler and that handler synchronously starting the XHR. A timer, an effect or an `await` can break this chain. Never assign the nearest request to fill a gap.
-2. Check the matching row's `ref`, source and permitted fields. For example, the string `"false"` and the boolean `false` imply different JSON payloads. A second deliberate save gets a separate action. A redirect or retry inside the native operation can produce several exchanges for one XHR.
-3. Read `correlation` on that ref. A direct send-to-loadend edge identifies the same XHR attempt. A subsequent React commit can be temporally related even when an unrelated state update caused it. Inspect the form before the action and verify the resulting error or persisted task separately. No commit observation means the recording cannot answer that part.
-4. Check for pending, partial, unavailable, interrupted or denied sections and inspect their reasons. Read pending details again within the recording's lifetime. Keep gaps visible. A forbidden or unverified intermediate route can leave only the initial authorized send. An empty filtered page with loss cannot establish absence.
+```sh
+rnbox network start --extensions correlation,transport --duration-ms 30000 --json
+rnbox press --test-id save --json
+```
 
-The press reply can arrive while the handler is still pending. If `handlerDelivered` is `unknown`, keep the original action ID and wait for evidence on the same recording. Check the effect before deciding whether another action is appropriate. A failed exchange and a successful retry can belong to one XHR. Use an independent server record to count accepted writes.
+Read the returned actionId if present. Filter with `rnbox network list --action "$actionId" --json`. For a matching row run `rnbox network get "$ref" --correlation --transport --json`. Require direct action-to-handler and handler-to-send evidence for attribution. One press can produce several requests. Check the UI independently. An observed commit establishes order only.
 
-### Where did the time go?
+Read only reported native intervals and counters for a matched attempt. Missing, ambiguous or partial data cannot establish a phase duration. Compare values within their clock domains. A delegated request and a direct fetch can have different evidence. For performance comparisons repeat the same safe workload without tracing. A clean baseline requires a build without RNBox.
 
-Start with the XHR duration. Select `transport` for a breakdown when the bound Debug target advertises the relevant measures. Inspect the source, clock, endpoints, quality and unit on each interval. Do not subtract native timestamps from JS timestamps.
+```sh
+rnbox network stop --json
+```
 
-| Question | What the measurement supports |
-| --- | --- |
-| Was a connection established? | Check DNS and connect per attempt. TLS sits inside connect. Adding both double counts the handshake. Connection time outside TLS can include work beyond TCP. |
-| Did the client wait for a response? | OkHttp `waitForHeaders` ends at the response headers callback. URLSession `waitForResponse` ends at response start. Both approximate waiting. Neither isolates server CPU or exact wire TTFB. |
-| Was the body slow? | OkHttp `bodyRead` follows body consumption. URLSession `response` spans response start through response end. Delayed consumption and compression can change the interpretation. |
-| How large was it? | Compare the same byte counter and direction. Decoded content, encoded body, headers and projected JSON sizes measure different things. |
-| Why are phases missing? | A cache hit or a reused HTTP/2 connection can skip setup work. Unknown phases stay unknown. Do not fill them with zeros or charge one handshake to several streams. |
-
-Elapsed intervals can overlap. Inspect parallel connection attempts, reuse, cache status and transaction order before attributing a delay. A missing native association leaves the XHR duration useful on its own.
-
-Transport keeps up to 32 outstanding attempts per capture. At capacity, a new send can collect completed observations before requesting a slot. If all slots are still busy, the app request continues without native measurements. Count the XHR rows and the rows with transport transactions separately. A full XHR list can have gaps in native coverage.
-
-Recording changes the timing of the code you measure. Compare the same workload with recording off and, when possible, with a separate build without RNBox. Time synchronous `send()`, the interval through `loadend`, and the next UI update separately. With concurrent requests a slower `send()` can spread out request starts and make individual XHR durations look shorter.
-
-For URLSession, reuse comes from the individual transaction. For OkHttp, `reused` requires the same connection object in two consecutive, fully observed successful exchanges under one route rule, method, protocol and capture. The earlier measurement must have reached the native output before the next request starts. Interleaved requests and retries can leave reuse unknown even on a warm connection. Missing setup events alone never establish reuse.
-
-A redirect can remove permission to report the entire chain. The Android adapter conservatively withholds even an in-scope redirect. URLSession checks each reported transaction against the original route rule. A missing observation or an unknown exchange type cannot establish a retry. Confirm the number of accepted writes independently before repeating a mutation.
+Tracing defaults to 60 seconds and is capped at 300 seconds. For a single extension use `--extensions correlation` or `--extensions transport`. Stop ends tracing while ordinary history continues. Clear only when intended. `rnbox network clear` discards shared history and invalidates references and cursors. On a stale ref or cursor, list again. After reload or disconnect verify the intended target and get fresh references. Check an uncertain write before considering another attempt.

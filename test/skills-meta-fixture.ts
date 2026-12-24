@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { key } from '../src/app/registry.js';
-import { skill, sourceRoot } from '../src/embedded-setup/changes.js';
+import { skill } from '../src/embedded-setup/changes.js';
 import { fixture } from './emb-setup-fixture.js';
 import { temp } from './fixture.js';
 
@@ -12,13 +12,11 @@ const url = new URL('../src/embedded-setup/index.js', import.meta.url);
 const script = 'import {metaCommand} from ' + JSON.stringify(url.href) +
   ';process.exitCode = await metaCommand(process.argv.slice(1))';
 export const metaArgs = ['--input-type=module', '-e', script, '--'];
-export const params = ['--platform', 'android', '--operations', 'inspect', '--port', '18764'];
-
 export function setup(t: TestContext) {
   const app = fixture(t);
   const root = realpathSync(app.root);
   const home = temp(t);
-  const journal = join(home, 'embedded/setup', key(root) + '.json');
+  const journal = join(home, 'skills', key(root));
   const path = join(root, skill);
   const env: NodeJS.ProcessEnv = { ...process.env, RNBOX_HOME: home };
   delete env.RNBOX_CONTEXT;
@@ -41,9 +39,5 @@ export function setup(t: TestContext) {
     assert(!JSON.stringify(data).includes(root) && !JSON.stringify(data).includes(home));
     return data.result ?? data.error;
   }
-  function embedded(args: string[], status = 0, inject = '') {
-    return run([join(sourceRoot, 'bin/rnbox'), 'embedded', ...args], status, inject);
-  }
-  const readJournal = () => JSON.parse(readFileSync(journal, 'utf8'));
-  return { ...app, root, home, path, journal, readJournal, meta, embedded, env };
+  return { ...app, root, home, path, journal, meta, env };
 }

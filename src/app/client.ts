@@ -54,7 +54,7 @@ export function node(s: AppStatus, raw: unknown, data: Omit<AppNode, 'ref'>): Ap
   return {
     ref,
     ...metadata,
-    ...(s.testData &&
+    ...((s.mode === 'embedded' || s.testData) &&
       !data.secure && {
         ...(text !== undefined && { text }),
         ...(value !== undefined && { value }),
@@ -159,7 +159,7 @@ export function application(adapter: Adapter): ConnectedAppClient {
     wait: (query, o) =>
       use(o, (s, left) => {
         const q = valid(condition, query);
-        if (!s.testData && (q.text !== undefined || q.value !== undefined)) throw new AppError('UNSUPPORTED');
+        if (s.mode === 'hosted' && !s.testData && (q.text !== undefined || q.value !== undefined)) throw new AppError('UNSUPPORTED');
         return poll(s, left, (tree) => {
           const matches = tree.nodes.filter((n) => n.testID === q.testID);
           if (matches.length > 1) throw new AppError('AMBIGUOUS');

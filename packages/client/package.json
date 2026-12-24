@@ -1,6 +1,6 @@
 {
   "name": "@rnbox/client",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shared React Native inspection types, Debug bridge schemas and local transport for RNBox.",
   "homepage": "https://rnbox.dev/",
   "repository": {
@@ -16,20 +16,23 @@
   "exports": {
     ".": "./dist/index.js",
     "./devtools": "./dist/devtools.js",
+    "./network-mask": "./dist/network-mask.js",
+    "./session-channel": "./dist/session-channel.js",
+    "./session": "./dist/session.js",
     "./embedded": "./dist/embedded.js"
   },
   "files": [
     "dist/app.js", "dist/app.d.ts",
-    "dist/channel.js", "dist/channel.d.ts",
     "dist/devtools.js", "dist/devtools.d.ts",
     "dist/embedded.js", "dist/embedded.d.ts",
     "dist/index.js", "dist/index.d.ts",
-    "dist/network.js", "dist/network.d.ts",
-    "dist/network-client.js", "dist/network-client.d.ts",
-    "dist/network-policy.js", "dist/network-policy.d.ts",
-    "dist/network-wire.js", "dist/network-wire.d.ts",
+    "dist/network-local.js", "dist/network-local.d.ts",
+    "dist/network-local-client.js", "dist/network-local-client.d.ts",
+    "dist/network-mask.js", "dist/network-mask.d.ts",
     "dist/network-trace.js", "dist/network-trace.d.ts",
-    "dist/network-session.js", "dist/network-session.d.ts",
+    "dist/session-channel.js", "dist/session-channel.d.ts",
+    "dist/session.js", "dist/session.d.ts",
+    "dist/session-probe.js", "dist/session-probe.d.ts",
     "dist/projection.js", "dist/projection.d.ts",
     "skills/catalog.json", "skills/debug.md", "skills/network.md"
   ],

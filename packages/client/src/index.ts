@@ -1,4 +1,3 @@
-export { listenEmbedded, ipcChannel } from './channel.js';
-export type { Connection } from './embedded.js';
+export { discover, select, metroChannel, type Destination } from './session-channel.js';
 export * from './app.js';
-export * from './network.js';
+export * from './network-local.js';

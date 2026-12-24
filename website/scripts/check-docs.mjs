@@ -26,6 +26,7 @@ try {
   assert.ok(pages.length);
   for (const file of pages) {
     const body = read("dist/docs/" + file);
+    assert.doesNotMatch(body, /RNBOX_SOURCE|embedded (plan|apply|remove|pair|start|stop|policy)\b|--capture details|--network-policy/, file);
     assert.ok(index.includes("](/docs/" + file + ")"), file);
     const html = read(
       "dist/docs/" +

@@ -3,9 +3,7 @@ title: TypeScript client
 description: Run typed checks outside the application runtime.
 ---
 
-Use a separate tools directory where Node can resolve `rnbox` and any matching SDK packages. Keep test code outside the app bundle. Set `runner` to the absolute path of that tools directory.
-
-Save this as `check.mts` in the tools directory. Run `node "$runner/check.mts"` with Node 26 from the app root. The other feature guides assume an open `app` inside the same `try` block.
+Save `check.mts` in the app root, outside the mobile bundle. Run `node check.mts` with Node 26 or newer. The other guides assume an open `app` inside the same `try` block.
 
 ```ts
 import { connect } from 'rnbox';
@@ -23,7 +21,7 @@ try {
 
 ## Select a target
 
-Use `connect({ targetId })` or `connect({ session: 'A' })` to select a known target. For a task spanning processes, call `bind({ targetId })` once and pass its result as `RNBOX_CONTEXT` to each process.
+Use `connect({ targetId })` or `connect({ session: 'A' })` to select a known target. To optionally pin a target across processes, call `bind({ targetId })` once and pass its result as `RNBOX_CONTEXT` to each process.
 
 ## Read and act
 

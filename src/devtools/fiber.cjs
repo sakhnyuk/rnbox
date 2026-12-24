@@ -1,8 +1,8 @@
 'use strict';
 
-module.exports = function createInspector({ sources, hooks, roots, fail, now, fits }) {
-  const identities = new WeakMap();
-  const previous = new WeakMap();
+module.exports = function createInspector({ sources, hooks, roots, fail, now, fits, session, protectedField, maskText }) {
+  let identities = new WeakMap();
+  let previous = new WeakMap();
   let nextId = 0;
 
   // React owns the Fiber links. Everything supplied by the app, including
@@ -96,25 +96,45 @@ module.exports = function createInspector({ sources, hooks, roots, fail, now, fi
   }
 
   const sensitive = /pass(word|code|phrase)?|pin|otp|token|secret|credential|cookie|auth|api.?key|session|private|secure|bearer|signature|header|^(defaultValue|value|text|children|ref|key)$/i;
-  const safeKey = key => typeof key === 'string' && /^[A-Za-z_$][\w$]{0,63}$/.test(key) && !sensitive.test(key);
+  const safeKey = key => typeof key === 'string' && /^[A-Za-z_$][\w$]{0,63}$/.test(key) && !(session ? protectedField(key) : sensitive.test(key));
   function preview(value, style) {
     if (value === null || typeof value === 'boolean' || Number.isFinite(value)) return String(value);
     if (typeof value === 'string') {
+      if (session) return maskText(value.slice(0, 256));
       if (style && /^(?:#[a-f\d]{3,8}|row|column|center|stretch|flex-start|flex-end|absolute|relative|none|flex|bold|normal)$/i.test(value)) return value;
       return '[redacted]';
     }
     return '[' + typeof value + ']';
   }
   function statePreview(label, value) {
-    // A numeric PIN is indistinguishable from an ordinary count without
-    // source metadata. Only expose scalars with a recognized, safe label.
-    return label ? preview(value) : '[redacted]';
+    // Hosted requires a named hook. Local inspection also exposes anonymous state.
+    return session || label ? preview(value) : '[redacted]';
+  }
+  function credentialInput(type, key) {
+    if (!/(?:^input$|TextInput(?:ComponentView|View)?$|EditText$|TextField$)/i.test(type)) return false;
+    return /(?:^|[^a-z0-9])(?:password|passcode|passphrase|pin|otp|one[ _-]?time[ _-]?code|token|secret|api[ _-]?key|credit[ _-]?card)(?:$|[^a-z0-9])/i
+      .test(key.replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
+  }
+  function protectedInput(fiber) {
+    const props = fiber.memoizedProps;
+    if (own(props, 'secureTextEntry') === true) return true;
+    if (!session) return false;
+    for (const key of ['autoComplete', 'textContentType']) {
+      const hint = own(props, key);
+      if (typeof hint === 'string' && /password|otp|onetimecode|^(creditcard|giftcard|ccnumber|cccsc|ccexp|pin)/i
+          .test(hint.replace(/[-_]/g, ''))) return true;
+    }
+    const type = nameOf(fiber.type);
+    return ['testID', 'name'].some(key => {
+      const value = own(props, key);
+      return typeof value === 'string' && credentialInput(type, value);
+    });
   }
   function fields(fiber) {
     const props = [], styles = new Map(), state = [], context = [];
     let truncated = false;
     const object = fiber.memoizedProps;
-    if (own(object, 'secureTextEntry') === true) return { reason: 'Protected input' };
+    if (protectedInput(fiber)) return { reason: 'Protected input' };
     function append(input, target, style) {
       if (!input || typeof input !== 'object') return;
       let left = 64;
@@ -203,7 +223,7 @@ module.exports = function createInspector({ sources, hooks, roots, fail, now, fi
       let node = tags.get(request.tag);
       if (node === null) fail('AMBIGUOUS', 'Ambiguous Fabric tag');
       if (!node) fail('STALE_REF', 'No current Fiber');
-      if (own(node.fiber.memoizedProps, 'secureTextEntry') === true) fail('UNSUPPORTED', 'Protected input');
+      if (protectedInput(node.fiber)) fail('UNSUPPORTED', 'Protected input');
       selection = [];
       for (; node; node = node.parent) selection.push(node);
     }
@@ -220,9 +240,14 @@ module.exports = function createInspector({ sources, hooks, roots, fail, now, fi
       if (request.tag || request.component) {
         data = fields(fiber);
         const before = previous.get(fiber) ?? previous.get(fiber.alternate);
-        const changes = before ? diff(before, data) : [];
+        const protectedInput = session && data.reason === 'Protected input';
+        const changes = before && !protectedInput ? diff(before, data) : [];
         if (changes.length > 64) omitted += changes.length - 64;
-        Object.assign(item, data, { baseline: !before, changes: changes.slice(0, 64) });
+        if (protectedInput) item.reason = data.reason;
+        else {
+          if (session && data.reason) data.reason = 'Component inspection limited';
+          Object.assign(item, data, { baseline: !before, changes: changes.slice(0, 64) });
+        }
       }
       if (!fits(item, budget)) break;
       if (data) {
@@ -255,7 +280,12 @@ module.exports = function createInspector({ sources, hooks, roots, fail, now, fi
       }, budget);
       if (!complete || duplicate) return;
     }
-    if (match && own(match.memoizedProps, 'secureTextEntry') !== true) return match.stateNode.canonical;
+    if (match && !protectedInput(match)) return match.stateNode.canonical;
   }
-  return { inspect, describe, walk, fields, diff, tracked, target, own };
+  function reset() {
+    identities = new WeakMap();
+    previous = new WeakMap();
+    nextId = 0;
+  }
+  return { reset, inspect, describe, walk, fields, diff, tracked, target, own };
 };

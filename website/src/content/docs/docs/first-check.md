@@ -3,7 +3,7 @@ title: Your first check
 description: Confirm a live target and locate a mounted field.
 ---
 
-Start in the app directory with a running Debug build and the [trusted CLI](/docs/install/). You can perform the first two steps without changing app state.
+Start in the app directory with a running Debug build and the [installed CLI](/docs/install/). You can perform the first two steps without changing app state.
 
 ## Confirm the target
 

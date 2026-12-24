@@ -48,7 +48,7 @@ export function projectReact(data: ReactResult) {
   }
   return data;
 }
-export function projectNetwork(data: NetworkResult) {
+export function projectNetwork(data: Exclude<NetworkResult, { generation: number }>) {
   if (data.reason) data.reason = 'XHR observation limited';
   for (const request of data.requests) {
     if (request.actionId !== undefined && !actionId.safeParse(request.actionId).success) delete request.actionId;

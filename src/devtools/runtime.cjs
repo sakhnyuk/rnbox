@@ -2,8 +2,7 @@
 
 // The transformer includes these factories as ordinary source in setup-env.
 // All mutable state is local to the Hermes instance, never to Metro or a host.
-module.exports = function install(global, createInspector, createRecorder, createEvents, scope,
-    createPolicy, createBody, createHistory, createNetwork, createWire, createStack, createTrace, createValidator, createCorrelation) {
+module.exports = function install(global, createInspector, createRecorder, createEvents, scope) {
   if (global.__RNBoxDevTools) return;
   const sources = new WeakMap();
   const hooks = new WeakMap();
@@ -13,7 +12,6 @@ module.exports = function install(global, createInspector, createRecorder, creat
   let commitSeq = 0;
   let unavailable = 'React DevTools initialization marker missing';
   let connected = false, observer;
-  const allowed = op => !scope || scope.policy.capabilities.includes(op);
   const observing = () => !unavailable && observer === global.__REACT_DEVTOOLS_GLOBAL_HOOK__?.onCommitFiberRoot;
 
   class Failure {
@@ -33,52 +31,11 @@ module.exports = function install(global, createInspector, createRecorder, creat
     budget.bytes -= bytes(JSON.stringify(item)) + 1;
     return budget.bytes >= 0;
   }
-  const inspector = createInspector?.({ roots, sources, hooks, fail, now, fits });
+  const inspector = createInspector?.({ roots, sources, hooks, fail, now, fits, session: scope?.session, maskText: scope?.maskText, protectedField: scope?.protectedField });
 
   const recorder = createRecorder?.({ global, roots, inspector, fail, now, bytes, embedded: !!scope, sequence: () => commitSeq });
 
-  const events = createEvents?.({ global, inspector, recorder, fail, now });
-
-  const sites = new Map();
-  let trace, invalidations = 0;
-  const correlation = createTrace && allowed('react') && allowed('inspect') && allowed('press') &&
-    createCorrelation?.({ inspector, roots, now, observing });
-  function verified(extensions) {
-    if (invalidations || !events.detailsReady() || sites.get('xhr') !== global.XMLHttpRequest ||
-        !sites.has('setup') || !sites.has('hmr') || global.__RNBoxDevTools?.trace !== traceHooks) return false;
-    return extensions.every(sourceReady);
-  }
-  function sourceReady(k) {
-    if (k === 'transport') {
-      const net = sites.get('network');
-      return net && typeof net.send === 'function' && net.object.sendRequest === net.send &&
-        (scope.platform !== 'android' || typeof net.original === 'function');
-    }
-    return observing() && ['renderer','press','synthetic','dom','react','refresh'].every(name => sites.has(name));
-  }
-  function observeSite(name,object,native) {
-    if (sites.has(name)) { invalidate(); return; }
-    sites.set(name, name === 'network' ? { object, send:object.sendRequest, native, original:native?.sendRequest } : object);
-  }
-  function invalidate() {
-    // Every update invalidates the connection, even after readiness was lost.
-    invalidations++;
-    trace?.stop();
-  }
-  function guard(fn) {
-    return (...args) => { try { return fn(...args); } catch {} };
-  }
-  const traceHooks = createTrace && Object.freeze({
-    ...correlation?.hooks, site:guard(observeSite), invalidate:guard(invalidate),
-    begin:guard(xhr => trace?.begin(xhr)),
-    callback:guard((xhr,token,original) => trace?.callback(xhr,token,original)),
-    forward:guard((fn,rid,module,method) => {
-      const net = sites.get('network');
-      if (net?.native === module && typeof method === 'function' && method === net.original)
-        return trace?.forward(fn,rid);
-    }),
-    complete:guard((xhr,rid) => trace?.complete(xhr,rid)),
-  });
+  const events = createEvents?.({ global, inspector, recorder, fail, now, session: scope?.session });
 
   function observe() {
     if (!inspector || !unavailable) return;
@@ -97,13 +54,11 @@ module.exports = function install(global, createInspector, createRecorder, creat
           if ((current.mode & 2) && Number.isFinite(current.actualDuration) && current.actualDuration >= 0) {
             summary.durationMs = current.actualDuration;
           }
-          if (allowed('react')) {
-            commits.push(summary);
-            if (commits.length > 100) commits.shift();
-          }
-          if (allowed('errors')) global.__RNBoxDiagnostics?.commit(root, args[3], commitSeq);
+          commits.push(summary);
+          if (commits.length > 100) commits.shift();
+          global.__RNBoxDiagnostics?.commit(root, args[3], commitSeq);
           recorder?.commit(root, summary);
-          trace?.commit(root, summary);
+          events?.commit?.(root, summary);
         } catch {
           // A failed observation must not interfere with React DevTools.
         }
@@ -140,8 +95,6 @@ module.exports = function install(global, createInspector, createRecorder, creat
   function dispatch(q) {
     if (!valid(q)) fail('UNSUPPORTED', 'Invalid DevTools request');
     if (scope) {
-      if (!allowed(q.op)) fail('UNSUPPORTED', 'Operation disabled');
-      if (q.op === 'network') return events.network(q);
       if (!observing()) fail('UNSUPPORTED', 'React observer unavailable');
     }
     if (unavailable) {
@@ -158,59 +111,10 @@ module.exports = function install(global, createInspector, createRecorder, creat
     if (q.op === 'network') return events.network(q);
     return events.command(q);
   }
-  // Only the Metro policy is fixed. Native dictionaries may reorder their
-  // keys, replace a nested grant or revoke it in place between callbacks.
-  function policyCheck(expected) {
-    const array = Array.isArray(expected), keys = Object.keys(expected);
-    const values = keys.map(key => {
-      const v = expected[key];
-      return v && typeof v === 'object' ? policyCheck(v) : v;
-    });
-    return actual => {
-      if (!actual || typeof actual !== 'object' || Array.isArray(actual) !== array ||
-          Object.keys(actual).length !== keys.length) return false;
-      for (let i = 0; i < keys.length; i++) {
-        const field = Object.getOwnPropertyDescriptor(actual, keys[i]);
-        if (!field?.enumerable || !('value' in field)) return false;
-        const check = values[i];
-        if (typeof check === 'function' ? !check(field.value) : check !== field.value) return false;
-      }
-      return true;
-    };
-  }
-  function connect(bridge, bind) {
-    if (scope) {
-      const profile = scope.policy.networkInspector;
-      if (connected || !bridge || bridge.version !== scope.version || bridge.platform !== scope.platform ||
-          bridge.policy?.testData !== scope.policy.testData ||
-          JSON.stringify(bridge.policy?.capabilities) !== JSON.stringify(scope.policy.capabilities)) return;
-      connected = true;
-      let network, wire;
-      if (allowed('network')) {
-        const matchesPolicy = profile && createPolicy && policyCheck(scope.policy);
-        if (matchesPolicy && matchesPolicy(bridge.policy)) {
-          try {
-            const policy = createPolicy();
-            const validator = createValidator?.(scope.platform,bridge.traceMeasures?.slice?.());
-            if (createTrace) trace = createTrace(bridge,global.__RNBoxDevTools,now,correlation?.materialize,
-              { global,profile,platform:scope.platform,validator,correlation,verified,bytes:policy.bytes });
-            wire = createWire(policy, profile, validator);
-            const serviceOrigin = /^https?:\/\/[^/]+/.exec(global.__RNBoxNetworkMap?.url)?.[0];
-            network = createNetwork({ global, now, profile, policy, body: createBody(global, policy),
-              createHistory, initiator: createStack(global, wire.location), serviceOrigin,
-              trace, matches: () => bridge.version === scope.version && matchesPolicy(bridge.policy) });
-          } catch {}
-        }
-        try { events.observeNetwork(network); } catch {}
-      }
-      bind({ global, bridge, allowed, observing, dispatch, events, recorder, network, wire,
-        ...(traceHooks && { revision: () => global.__RNBoxDevTools?.trace === traceHooks ? invalidations : -1 }) });
-      if (!allowed('owners') || typeof global.RN$registerCallableModule !== 'function') return;
-    } else {
-      global.__RNBoxDiagnostics?.connect(bridge);
-      if (unavailable) global.__RNBoxDiagnostics?.incomplete();
-      if (connected || !bridge || typeof global.RN$registerCallableModule !== 'function') return;
-    }
+  function connect(bridge) {
+    global.__RNBoxDiagnostics?.connect(bridge);
+    if (unavailable) global.__RNBoxDiagnostics?.incomplete();
+    if (connected || !bridge || typeof global.RN$registerCallableModule !== 'function') return;
     function request(json) {
       let q;
       if (typeof json !== 'string' || json.length > 16384) return;
@@ -223,9 +127,7 @@ module.exports = function install(global, createInspector, createRecorder, creat
     function respond(q, id) {
       let response;
       try {
-        if (scope && q.op !== 'owners') fail('UNSUPPORTED', 'Unknown bridge operation');
         const result = dispatch(q);
-        if (scope) delete result.route;
         response = JSON.stringify({ id, ok: true, result });
         if (bytes(response) > 256 * 1024) fail('HOST_ERROR', 'DevTools reply too large');
       } catch (error) {
@@ -256,7 +158,15 @@ module.exports = function install(global, createInspector, createRecorder, creat
       const next = global.__REACT_DEVTOOLS_GLOBAL_HOOK__?.onCommitFiberRoot;
       if (prior === observer && typeof next === 'function') observer = next;
     } }),
-    ...(traceHooks && { trace:traceHooks }),
-    observe, connect, ...events?.helpers,
+    observe, ...(scope?.session ? { invalidateMap: scope.invalidateMap } : { connect }), ...events?.helpers,
+  };
+  if (scope?.session) return {
+    observing, dispatch, recorder, inspector, roots, events, now, bytes,
+    reset() {
+      recorder.disconnect();
+      inspector.reset();
+      commits.length = 0;
+      commitSeq = 0;
+    },
   };
 };

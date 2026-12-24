@@ -4,9 +4,9 @@ Check a React Native workflow against one running app. A joint wait succeeds onl
 
 ## Run a check
 
-Use Node 26. In a separate tools directory, run `npm install --ignore-scripts --save-exact rnbox@0.2.0 @rnbox/test@0.2.0`. [Connect your Debug app](https://rnbox.dev/docs/install/) with inspection and press enabled.
+Use Node 26 or newer. Run `npm install -D rnbox @rnbox/test` in the app directory and [connect your Debug app](https://rnbox.dev/docs/install/). Check the live capabilities first.
 
-Save this as `check.mts` beside the tools directory's `package.json`. From the app root, run `node /path/to/tools/check.mts` with the verified binding. Replace the Relay test IDs with your own.
+Save this as `check.mts` beside the app’s `package.json` outside the app bundle. From the app root, run `node check.mts` with the intended app running. Replace the Relay test IDs with your own.
 
 ```ts
 import { connect } from 'rnbox';

@@ -1,71 +1,50 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { test } from 'node:test';
-import { fixture } from './emb-setup-fixture.js';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { cli, environment, install } from './emb-cli-fixture.js';
+import { verification } from '../src/embedded-setup/command.js';
 
-function run(root: string, expected: number, ...args: string[]) {
-  const url = new URL('../src/embedded-setup/index.js', import.meta.url);
-  const home = join(root, '.private');
-  const script = 'import {setupCommand} from ' + JSON.stringify(url.href) +
-    ';process.exitCode = await setupCommand(process.argv.slice(1))';
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, '--', ...args, '--json'], {
-    cwd: root, env: { ...process.env, RNBOX_HOME: home }, encoding: 'utf8', timeout: 10000,
-  });
-  assert.equal(result.status, expected, result.stderr);
-  assert.equal(result.stderr, '');
-  assert.equal(existsSync(home), false);
-  assert.ok(!result.stdout.includes('SECRET_MARKER'));
-  return JSON.parse(result.stdout);
-}
-
-test('setup commands return one JSON report or plan without creating state', t => {
-  const { root, file } = fixture(t);
-  assert.equal(run(root, 0, 'doctor').version, 1);
-  const args = ['plan', '--platform', 'android', '--operations', 'fill,wait'];
-  assert.deepEqual(run(root, 0, ...args).adapter.policy, { capabilities: ['inspect', 'fill'], testData: false });
-  assert.equal(run(root, 0, ...args, '--test-data').adapter.policy.testData, true);
-  file('metro.config.js', 'throw Error("SECRET_MARKER")');
-  assert.deepEqual(run(root, 1, ...args).changes, []);
-  assert.equal(run(root, 1, 'doctor').android.operations[0].configuration, 'blocked');
-  assert.equal(run(root, 1, 'doctor', '--project', 'SECRET_MARKER').code, 'SETUP_ANALYSIS_FAILED');
+test('verify projects only the live Embedded identity and available features', () => {
+  const live = {
+    connected: true, mode: 'embedded', platform: 'ios', targetId: randomUUID(), runtime: randomUUID(),
+    connectionId: randomUUID(), testData: false,
+    capabilities: { inspect: true, press: false, fill: false, owners: false, react: false, profile: false,
+      network: false, logs: false, errors: false }, limitations: { press: 'unavailable' },
+  } as const;
+  const result = verification(live, live.targetId);
+  assert(result.ready);
+  assert.equal(result.status?.targetId, live.targetId);
+  assert.equal(result.status?.limitations.press, 'unavailable');
+  assert(!JSON.stringify(result).includes('testData'));
+  assert(!verification({ ...live, capabilities: { ...live.capabilities, inspect: false } }).ready);
+  assert.equal(verification(live, randomUUID()).code, 'STALE_TARGET');
+  assert.equal(verification({ ...live, mode: 'hosted' }).code, 'NO_TARGET');
+  assert.equal(verification({ ...live, connected: false }).code, 'DISCONNECTED');
+  const targets = [randomUUID(), randomUUID()];
+  const ambiguous = verification({ connected: false, code: 'AMBIGUOUS_TARGET', targets, hint: 'Select a target.' });
+  assert(!ambiguous.ready);
+  assert.deepEqual(ambiguous.targets, targets);
 });
 
-test('invalid or conflicting setup arguments never invoke an action or choose a platform', t => {
-  const { root } = fixture(t);
-  for (const args of [
-    ['apply'], ['press', '--test-id', 'SECRET_MARKER'], ['doctor', '--test-data'],
-    ['plan', '--operations', 'inspect'], ['plan', '--platform', 'web', '--operations', 'inspect'],
-    ['plan', '--platform', 'ios', '--platform', 'android', '--operations', 'fill'],
-    ['plan', '--platform', 'ios', '--operations', 'press,press'],
-    ['plan', '--platform', 'ios', '--operations', 'inspect,SECRET_MARKER'],
-    ['plan', '--platform', 'ios', '--operations', 'network', '--token', 'SECRET_MARKER'],
-  ]) assert.equal(run(root, 2, ...args).code, 'INVALID_SETUP_REQUEST');
-});
-
-test('network profile is explicit, independent of inspect and redacted even in a blocked plan', t => {
-  const { root, file } = fixture(t);
-  const profile = { name: 'relay', routes: [{
-    origin: 'https://internal.example', methods: ['PATCH'], path: '/SECRET_MARKER', query: [],
-    request: { headers: [], pointers: ['/important'] }, response: { headers: [], pointers: [] },
-  }] };
-  file('SECRET_MARKER.json', JSON.stringify(profile));
-  const options = ['--network-policy', 'SECRET_MARKER.json'];
-  const args = ['plan', '--platform', 'android', '--operations', 'network', '--test-data', ...options];
-  const plan = run(root, 0, ...args);
-  assert.deepEqual(plan.adapter.policy, { capabilities: ['network'], testData: false });
-  assert.equal(plan.networkInspector.bridgeVersion, 5);
-  assert.equal(plan.networkInspector.request.pointers, 1);
-  assert.equal(plan.networkInspector.response.pointers, 0);
-  assert.equal(plan.networkInspector.limits.bodyBytes, 65536);
-  assert.doesNotMatch(JSON.stringify(plan), /internal\.example|important|relay/);
-  for (const invalid of [['doctor', ...options], [...args, ...options],
-    ['plan', '--platform', 'ios', '--operations', 'inspect', ...options]]) {
-    assert.equal(run(root, 2, ...invalid).code, 'INVALID_SETUP_REQUEST');
-  }
-  file('metro.config.js', '');
-  const blocked = run(root, 1, ...args);
-  assert.equal(blocked.state, 'blocked');
-  assert.deepEqual(blocked.networkInspector, plan.networkInspector);
+test('verify discovers targets through Metro without changing the app or dispatching actions', async t => {
+  const { root } = environment(t);
+  const run = (target?: string, exit = 0) =>
+    cli(root, ['embedded', 'verify', ...(target ? ['--target', target] : [])], exit);
+  assert.equal((await run(undefined, 1)).code, 'NO_TARGET');
+  const first = await install(t, root);
+  const { status } = await run();
+  assert.equal(status.targetId, first.targetId);
+  assert.equal(status.bridgeVersion, 7);
+  assert.equal(status.networkSources.xhr, 'ready');
+  assert(status.networkInspector.fields.includes('initiator'));
+  const second = await first.attach({ ...first.hello, instanceId: randomUUID(), runtime: randomUUID() });
+  await second.publish();
+  const ambiguous = await run(undefined, 1);
+  assert.equal(ambiguous.code, 'AMBIGUOUS_TARGET');
+  assert.equal(ambiguous.choices.length, 2);
+  assert.equal((await run(second.binding.targetId)).status.targetId, second.binding.targetId);
+  await second.disconnect();
+  assert.equal((await run(second.binding.targetId, 1)).code, 'STALE_TARGET');
+  assert.equal((await run()).status.targetId, first.targetId);
+  assert.deepEqual(first.calls, []);
 });

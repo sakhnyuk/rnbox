@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import {
-  closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync,
+  closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync,
 } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { clientRange, ids, packages, version, type InstalledPackage, type InstalledPackages, type SkillPackage, type TopicId } from './schema.js';
 
@@ -10,8 +10,10 @@ const cliRoot = resolve(import.meta.dirname, '../../..');
 const manifest = z.object({
   name: z.enum(packages), version,
   dependencies: z.object({ '@rnbox/client': clientRange.optional() }).optional(),
-  exports: z.object({ '.': z.literal('./dist/index.js') }).optional(),
-});
+  exports: z.object({ '.': z.string() }).optional(),
+}).refine(pkg => pkg.name === 'rnbox'
+  ? !pkg.exports || pkg.exports['.'] === './dist/src/index.js'
+  : pkg.exports?.['.'] === './dist/index.js');
 
 // Only descend through real directories. The caller supplies fixed path segments.
 function directory(path: string) {
@@ -83,19 +85,30 @@ function buildId(root: string, cli: boolean) {
 
 function installed(root: string, name: SkillPackage): InstalledPackage {
   const pkg = manifest.parse(JSON.parse(decode(bytes(join(root, 'package.json'), 65536))));
-  if (pkg.name !== name || (name !== 'rnbox' && !pkg.exports)) throw Error();
+  if (pkg.name !== name) throw Error();
   const range = pkg.dependencies?.['@rnbox/client'];
   return { state: 'installed', version: pkg.version, buildId: buildId(root, name === 'rnbox'),
     ...(range !== undefined && { clientRange: range }) };
 }
 
-function candidate(modules: string, name: SkillPackage, workspace?: string) {
+function candidate(modules: string, name: SkillPackage, workspace?: string, store?: string) {
   if (!directory(modules) || !directory(join(modules, '@rnbox'))) return;
   const path = join(modules, name);
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return;
   if (stat.isDirectory()) return path;
-  if (!workspace || !stat.isSymbolicLink()) throw Error();
+  if (!stat.isSymbolicLink()) throw Error();
+  // pnpm links package roots into sibling entries of this CLI's virtual store.
+  // Keep all checks below the package root identical to a flat installation.
+  if (store) {
+    const target = resolve(dirname(path), readlinkSync(path));
+    const [entry] = relative(store, target).split(sep);
+    if (!entry?.startsWith(name.replace('/', '+') + '@') ||
+        target !== join(store, entry, 'node_modules', name) || realpathSync(path) !== target ||
+        !directory(target)) throw Error();
+    return target;
+  }
+  if (!workspace) throw Error();
   const target = join(workspace, 'packages', basename(name));
   const link = readlinkSync(path);
   if ((link !== target && link !== relative(dirname(path), target)) ||
@@ -108,12 +121,22 @@ export function installation(root = cliRoot) {
   const parent = dirname(root);
   const workspace = basename(parent) !== 'node_modules';
   const shared = workspace ? join(root, 'node_modules') : parent;
+  const base = dirname(dirname(parent));
+  const store = !workspace && basename(base) === '.pnpm' && basename(dirname(base)) === 'node_modules' &&
+    basename(dirname(parent)).startsWith('rnbox@') ? base : undefined;
 
   function select(name: SkillPackage): InstalledPackage {
     try {
       let path = root;
       if (name !== 'rnbox') {
-        const common = candidate(shared, name, workspace ? root : undefined);
+        // Optional SDKs sit beside the public CLI link. Resolve the required client
+        // from the CLI's own dependency links, even when it is not a direct app dependency.
+        let modules = shared;
+        if (store && name !== '@rnbox/client') {
+          modules = dirname(store);
+          if (realpathSync(join(modules, 'rnbox')) !== root) throw Error();
+        }
+        const common = candidate(modules, name, workspace ? root : undefined, store);
         const nested = workspace ? undefined : candidate(join(root, 'node_modules'), name);
         if (common && nested) return { state: 'conflict' };
         if (!common && !nested) return { state: 'missing' };
@@ -133,7 +156,9 @@ export function installation(root = cliRoot) {
     const dir = roots.get(name);
     if (!dir) continue;
     try {
-      if (candidate(join(dir, 'node_modules'), '@rnbox/client')) selected[name] = { state: 'conflict' };
+      if (candidate(join(dir, 'node_modules'), '@rnbox/client') ||
+          (store && candidate(dirname(dirname(dir)), '@rnbox/client', undefined, store) !== roots.get('@rnbox/client')))
+        selected[name] = { state: 'conflict' };
     } catch {
       selected[name] = { state: 'invalid' };
     }

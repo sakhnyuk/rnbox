@@ -1,65 +1,32 @@
-import { isDeepStrictEqual } from 'node:util';
-import { randomUUID } from 'node:crypto';
-import { AppError, networkLimits, type AppStatus, type Installation, type Operation } from '@rnbox/client';
-import { EMBEDDED_VERSION, command, type Channel, type Peer, type InspectorOwner, type Reply } from '@rnbox/client/embedded';
+import { AppError, metroChannel, networkLimits, operation, type AppStatus, type Destination, type Operation } from '@rnbox/client';
+import { command, type InspectorResult, type Reply } from '@rnbox/client/embedded';
 import { application, identity, node, support, type Params, type Result } from './client.js';
 
-// Live probes own their listener. Only connect() owns the disposable IPC proxy.
-export function embeddedApp(item: Installation, channel: Channel, testData = item.policy.testData) {
-  return embeddedAdapter(item, channel, testData, async () => {});
-}
-export function embeddedAdapter(item: Installation, channel: Channel, testData: boolean, close: () => Promise<void>,
-  owner: InspectorOwner | null = { kind: 'temporary', id: randomUUID() }) {
-  let temporary: Peer | undefined;
-  let clearing: Promise<unknown> | undefined;
-  const peers = new WeakMap<AppStatus, Peer>();
+export function embeddedApp(item: Destination) {
+  const channel = metroChannel(item);
+  const closing = new AbortController();
   return application({
     async status(ms, signal) {
-      const p = await channel.status(ms, signal);
-      if (item.installationId !== p.installationId || p.platform !== item.platform) throw new AppError('STALE_TARGET');
-      if (p.version !== EMBEDDED_VERSION) throw new AppError('VERSION_MISMATCH');
-      if (!isDeepStrictEqual(item.policy, p.policy)) throw new AppError('STALE_TARGET');
-      const status: AppStatus = {
-        mode: 'embedded',
-        connected: true,
-        platform: p.platform,
-        bridgeVersion: p.version,
-        targetId: p.installationId,
-        runtime: p.runtime,
-        connectionId: p.connectionId,
-        testData: testData && item.policy.testData && p.policy.testData,
-        ...(owner && channel.inspector && p.networkInspector &&
-          { networkInspector: { ...p.networkInspector, limits: networkLimits } }),
-        ...support(item.policy.capabilities, p.capabilities, p.unavailable),
+      const p = await channel.status(ms, signal ?? closing.signal);
+      const { targetId, runtime, connectionId } = p.binding;
+      return {
+        mode: 'embedded', connected: true, platform: p.platform, appId: p.appId, bridgeVersion: p.version,
+        targetId, runtime, connectionId,
+        ...(p.bundleRevision && { bundleRevision: p.bundleRevision }),
+        ...(p.networkSources && { networkSources: p.networkSources }),
+        ...(p.networkInspector && { networkInspector: { ...p.networkInspector, limits: networkLimits } }),
+        ...support(operation.options, p.capabilities, p.unavailable),
       };
-      peers.set(status, p);
-      return status;
     },
-    async inspector(status, intent, ms, signal) {
-      if (!owner || !channel.inspector) throw new AppError('UNSUPPORTED');
-      const peer = peers.get(status)!;
-      if (owner.kind === 'temporary' && intent.query.action === 'start') temporary = peer;
-      try {
-        const pending = channel.inspector(peer, owner, intent, ms, signal);
-        if (intent.query.action === 'clear') clearing = pending;
-        const result = await pending;
-        if (result.action === 'clear') temporary = undefined;
-        return result;
-      } catch (e) {
-        // A lost acknowledgement must not turn close() into an automatic replay.
-        if (intent.query.action === 'clear' && e instanceof AppError && e.outcome === 'unknown') temporary = undefined;
-        throw e;
-      } finally {
-        clearing = undefined;
-      }
+    async inspector(_status, intent, ms, signal) {
+      return await channel.call(intent, ms, signal) as InspectorResult;
     },
     async run<K extends Operation>(s: AppStatus, op: K, params: Params, ms: number): Promise<Result<K>> {
       const { page, ...rest } = params;
       const parsed = command.safeParse({ op, ...rest, ...page });
       if (!parsed.success) throw new AppError('INVALID_REQUEST');
       const q = parsed.data;
-      const result = await channel.call<Operation>(peers.get(s)!, q, ms,
-        op === 'press' && s.networkInspector?.extensions?.correlation?.ready ? owner ?? undefined : undefined);
+      const result = await channel.call(q, ms, closing.signal);
       if (op === 'inspect') {
         const { nodes, appState } = result as Reply['inspect'];
         return {
@@ -78,18 +45,6 @@ export function embeddedAdapter(item: Installation, channel: Channel, testData: 
       }
       return result as Result<K>;
     },
-    async close() {
-      try {
-        // Closing aborts the caller's IPC exchange. Let its outcome settle before
-        // deciding whether we still own a capture that needs its first clear.
-        if (clearing) await clearing.catch(() => {});
-        if (temporary && channel.inspector && owner) {
-          await channel.inspector(temporary, owner, { query: { action: 'clear', details: true } }, 3000)
-            .catch(e => {
-              if (!(e instanceof AppError && ['DISCONNECTED', 'NOT_FOUND', 'SESSION_BUSY', 'EXPIRED'].includes(e.code))) throw e;
-            });
-        }
-      } finally { await close(); }
-    },
+    async close() { closing.abort(); },
   });
 }

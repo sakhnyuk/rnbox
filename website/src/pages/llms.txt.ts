@@ -7,7 +7,7 @@ export async function GET() {
     [
       "# RNBox",
       "",
-      "> Inspect and test a running React Native app. Check live capabilities before acting. Use synthetic data only with explicit consent.",
+      "> Inspect and test a running React Native app. Check live capabilities before acting. Use synthetic data and keep output private.",
       "",
       "## Documentation",
       "",

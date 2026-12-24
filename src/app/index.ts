@@ -1,17 +1,12 @@
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { AppError, ipcChannel, type ConnectedAppClient } from '@rnbox/client';
-import { embeddedApp, embeddedAdapter } from './embedded.js';
+import { AppError, discover, type ConnectedAppClient } from '@rnbox/client';
+import { embeddedApp } from './embedded.js';
 import { hostedApp, list, sessions } from './hosted.js';
 import { sharedProfile } from './profile.js';
-import { withInstallation } from './installation.js';
 import {
   appHome,
   bindTarget,
   choose,
-  embeddedSocket,
-  installations,
-  key,
   projectRoot,
   targetId,
   type ConnectOptions,
@@ -29,7 +24,6 @@ const connectOptions = z
     targetId: choice,
     session: choice,
     testData: z.boolean().optional(),
-    networkInspector: z.boolean().optional(),
   })
   .refine((o) => o.session === undefined || o.targetId === undefined);
 
@@ -48,32 +42,20 @@ async function resolve(options: ConnectOptions, binding = false) {
   // The root entry also re-exports connect. Resolve the legacy client only on demand.
   const { Client } = await import('../client.js');
   const client = new Client(home);
-  const local = installations(home)
-    .filter((x) => x.projectRoot === root)
+  const local = (await discover(root))
     .map((item) => ({ mode: 'embedded' as const, item }));
   const targets = [...local, ...sessions(await list(client, 3000), root)];
   return { home, root, client, contextId, ...choose(home, root, input, targets) };
 }
 export async function bind(options: ConnectOptions) {
   if (!options.targetId && !options.session) throw new AppError('INVALID_OPTIONS');
-  const { home, root, target, testData, networkInspector } = await resolve(options, true);
-  // A concurrent removal must either see the new binding or prevent its creation.
-  if (target.mode === 'embedded')
-    return withInstallation(home, target.item, item => {
-      if (key(item.policy) !== key(target.item.policy)) throw new AppError('STALE_TARGET');
-      return bindTarget(home, root, { mode: 'embedded', item }, testData, networkInspector);
-    });
+  const { home, root, target, testData } = await resolve(options, true);
   return bindTarget(home, root, target, testData);
 }
 export async function connect(options: ConnectOptions = {}): Promise<ConnectedAppClient> {
-  const { home, client, root, target, testData, contextId, networkInspector } = await resolve(options);
-  function adapter() {
-    if (target.mode === 'hosted') return hostedApp(client, root, target, testData);
-    const channel = ipcChannel(embeddedSocket(target.item, home), target.item);
-    return embeddedAdapter(target.item, channel, testData, () => channel.close(),
-      !networkInspector ? null : contextId ? { kind: 'context', id: contextId } : { kind: 'temporary', id: randomUUID() });
-  }
-  return sharedProfile(adapter(), home, root, targetId(target), contextId);
+  const { home, client, root, target, testData, contextId } = await resolve(options);
+  const app = target.mode === 'hosted' ? hostedApp(client, root, target, testData) : embeddedApp(target.item);
+  return sharedProfile(app, home, root, targetId(target), contextId);
 }
 export async function status(options: ConnectOptions = {}) {
   try {
@@ -85,6 +67,6 @@ export async function status(options: ConnectOptions = {}) {
     }
   } catch (e) {
     if (!(e instanceof AppError)) throw e;
-    return { connected: false as const, code: e.code, hint: e.hint, targets: e.targets };
+    return { connected: false as const, code: e.code, hint: e.hint, targets: e.targets, ...(e.choices && { choices: e.choices }) };
   }
 }

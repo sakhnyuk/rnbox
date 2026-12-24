@@ -1,7 +1,6 @@
 import { sessionUpdates } from '../session-updates.js';
 import { AppError, connect } from '../app/index.js';
-import { appHome, choose, installations, projectRoot } from '../app/registry.js';
-import { startListener, stopListener } from '../embedded-cli/index.js';
+import { appHome } from '../app/registry.js';
 import { list } from '../app/hosted.js';
 import { Client } from '../client.js';
 import { networkCommand } from './network.js';
@@ -43,22 +42,7 @@ async function checkConflict(request: Request) {
 }
 
 async function dispatch(request: Exclude<Request, { op: 'networkInspector' }>) {
-  const { op, selection } = request;
-  if (op === 'embedded') {
-    const home = appHome();
-    let root;
-    try { root = projectRoot(selection.project); }
-    catch { throw new AppError('NO_PROJECT'); }
-    const candidates = installations(home)
-      .filter(i => i.projectRoot === root && (!request.platform || request.platform === i.platform))
-      .map(item => ({ mode: 'embedded' as const, item }));
-    const contextId = process.env.RNBOX_CONTEXT;
-    const { target } = choose(home, root, {
-      ...selection, ...(contextId !== undefined && { contextId }),
-    }, candidates);
-    if (target.mode !== 'embedded') throw new AppError('NO_TARGET');
-    return request.action === 'start' ? startListener(target.item) : stopListener(target.item);
-  }
+  const { selection } = request;
   const { timeout } = request;
   const input = request.op === 'fill' ? request.value ?? await readInput(timeout.timeoutMs ?? 10000) : undefined;
   const app = await connect(selection);
@@ -85,19 +69,19 @@ export async function appCommand(args: string[]): Promise<number | undefined> {
     await checkConflict(request);
     if (request.op === 'networkInspector') return await networkCommand(request, json);
     const result = await dispatch(request);
-    if (request.op === 'embedded' && request.action === 'start') await sessionUpdates();
-    const op = request.op === 'embedded' ? 'embedded ' + request.action : request.op;
+    if (request.op === 'status' && result && 'mode' in result && result.mode === 'embedded') await sessionUpdates();
+    const op = request.op;
     console.log(JSON.stringify({ ok: true, op, result }, null, json ? 0 : 2));
     return 0;
   } catch (e) {
     const error = e instanceof AppError && /^[A-Z0-9_]{1,64}$/.test(e.code) ? e : new AppError('HOST_ERROR');
-    const { code, outcome, reason, targets } = error;
+    const { code, outcome, reason, targets, choices } = error;
     const hint = e instanceof AmbiguousCommand
       ? `Use rnbox ${e.op} ${e.mode} read to read the session. For the app, run rnbox ${e.op} ${e.mode} --target <id> with the ID from rnbox status.`
       : error.hint;
-    const status = request?.op === 'status' ? { result: { connected: false, code, hint, targets } } : {};
-    if (json) console.log(JSON.stringify({ ok: false, code, outcome, reason, hint, targets, ...status }));
-    else console.error(reason, hint);
+    const status = request?.op === 'status' ? { result: { connected: false, code, hint, targets, choices } } : {};
+    if (json) console.log(JSON.stringify({ ok: false, code, outcome, reason, hint, targets, choices, ...status }));
+    else console.error(reason, hint, choices ? JSON.stringify(choices) : '');
     return code === 'INVALID_OPTIONS' || code === 'AMBIGUOUS_COMMAND' ? 2 : 1;
   }
 }

@@ -1,6 +1,6 @@
-// Simulator test source only. In a disposable owners-profile Debug target,
+// Simulator test source only. In a disposable Debug target,
 // append to RNBoxEmbedded.mm and call RNBoxTestUIKit(window) on main from
-// the test harness after scene activation. Never include in nativeChanges.
+// the test harness after scene activation. Keep out of the package.
 #if DEBUG
 #import <React/RCTUITextField.h>
 #import <React/RCTUITextView.h>
@@ -20,93 +20,63 @@
 @interface RBTestConflict : UIView
 @end
 @implementation RBTestConflict
-- (void)didMoveToWindow { [super didMoveToWindow]; }
+- (void)willMoveToWindow:(UIWindow *)window { [super willMoveToWindow:window]; }
 @end
 
-@interface RBTestChannel : RCTCallableJSModules
-@property(nonatomic) NSUInteger calls;
-@property(nonatomic, copy) NSArray *tags;
-@end
-@implementation RBTestChannel
-- (void)invokeModule:(NSString *)module method:(NSString *)method withArgs:(NSArray *)args {
-  assert([module isEqual:@"RNBoxDevTools"] && [method isEqual:@"request"]);
-  _tags = object(args.firstObject, 16384)[@"tags"];
-  _calls++;
-}
-@end
-
-// Control the point at which the authority returned by execute becomes stale.
-// Exercise the real consumption, JS correlation and cancellation paths.
-@interface RBTestBridge : RNBoxDevToolsBridge
+// Exercise command forwarding independently of UIKit mounting. Only the
+// revalidation answer, event sink and host sink are controlled by the test.
+@interface RBTestBridge : RNBoxEmbedded
 @property(nonatomic, copy) NSString *failure;
+@property(nonatomic, copy) NSDictionary *event;
+@property(nonatomic, copy) NSDictionary *response;
 @end
 @implementation RBTestBridge
-- (NSString *)validate:(NSDictionary *)ref node:(RNBoxNode **)result {
+- (NSString *)validate:(NSDictionary *)command node:(RNBoxNode **)result {
   if (_failure) return _failure;
-  if (result) {
-    RNBoxNode *node = [RNBoxNode new];
-    node.data = @{@"tag": @22};
-    *result = node;
-  }
+  RNBoxNode *node = [RNBoxNode new];
+  node.data = @{@"tag":@22};
+  *result = node;
   return nil;
 }
+- (void)send:(NSDictionary *)frame { _response = frame; }
+- (void)emit:(NSDictionary *)event { _event = event; }
 @end
 
 static void checkOwners() {
   RBTestBridge *bridge = [RBTestBridge new];
-  RBTestChannel *channel = [RBTestChannel new];
-  bridge.callableJSModules = channel;
-  [bridge ready];
-  __block NSString *failure = nil;
-  __block id success = nil;
-  __block NSUInteger completed = 0;
-  RCTPromiseResolveBlock resolve = ^(id value) { completed++; success = value; };
-  RCTPromiseRejectBlock reject = ^(NSString *code, NSString *message, NSError *error) {
-    assert([code isEqual:message] && !error);
-    completed++;
-    failure = code;
+  NSDictionary *scope = @{@"runtime":uuid(),@"connectionId":uuid()};
+  [bridge setValue:scope forKey:@"scope"];
+  [bridge setValue:@{@"capabilities":@[@"owners"]} forKey:@"ready"];
+  [bridge setValue:scope forKey:@"binding"];
+  NSDictionary *ref = @{@"runtime":scope[@"runtime"],@"root":uuid(),@"element":uuid(),@"testID":@"submit",@"tag":@22};
+  auto request = ^(NSDictionary *command) {
+    bridge.event = bridge.response = nil;
+    [bridge request:@{@"id":uuid(),@"command":command,@"timeoutMs":@1000,@"binding":scope} receivedAt:nowMs()];
   };
-  auto issue = ^() {
-    success = nil;
-    failure = nil;
-    [bridge execute:@"owners" ref:@"{\"tag\":22}" value:@"" resolve:resolve reject:reject];
-    assert([success isEqual:@22]);
-  };
-  auto ask = ^(NSNumber *tag, NSString *key) {
-    success = nil;
-    failure = nil;
-    [bridge owners:tag requestId:key timeoutMs:@1000 resolve:resolve reject:reject];
-  };
-  ask(@22, @"raw");
-  assert([failure isEqual:@"STALE_REF"] && !channel.calls);
-  ask(@0, @"ready");
-  assert(channel.calls == 1 && channel.tags.count == 0);
-  [bridge reply:@"{\"id\":\"ready\",\"ok\":true,\"result\":{\"owners\":[]}}"];
-  assert(success);
-  issue();
-  ask(@23, @"other");
-  assert([failure isEqual:@"STALE_REF"]);
-  ask(@22, @"consumed");
-  assert([failure isEqual:@"STALE_REF"]);
-  issue();
+  request(@{@"op":@"owners",@"tag":@22});
+  assert([bridge.response[@"code"] isEqual:@"INVALID_REQUEST"]);
+  NSDictionary *owners = @{@"op":@"owners",@"ref":ref};
   bridge.failure = @"SECURE";
-  ask(@22, @"protected");
-  assert([failure isEqual:@"SECURE"] && channel.calls == 1);
+  request(owners);
+  assert([bridge.response[@"code"] isEqual:@"SECURE"] && [bridge.event[@"type"] isEqual:@"cancel"]);
   bridge.failure = nil;
-  issue();
-  ask(@22, @"live");
-  assert(channel.calls == 2 && [channel.tags isEqual:@[@22]]);
-  [bridge reply:@"{\"id\":\"old\"}"];
-  assert(!success && !failure);
+  request(owners);
+  assert([bridge.event[@"type"] isEqual:@"dispatch"] && [bridge.event[@"tag"] isEqual:@22]);
+  assert(!bridge.event[@"command"][@"ref"]);
+  NSMutableDictionary *reply = [@{@"type":@"reply",@"phase":@"dispatch",@"scope":scope,@"id":uuid(),
+      @"ok":@YES,@"result":@{@"owners":@[]}} mutableCopy];
+  [bridge complete:reply];
+  assert(!bridge.response);
+  reply[@"id"] = bridge.event[@"id"];
   bridge.failure = @"STALE_REF";
-  [bridge reply:@"{\"id\":\"live\"}"];
-  assert(!success && [failure isEqual:@"STALE_REF"]);
-  ask(@0, @"closing");
-  NSUInteger previous = completed;
-  [bridge invalidate];
-  [bridge invalidate];
-  [bridge reply:@"{\"id\":\"closing\"}"];
-  assert([failure isEqual:@"DISCONNECTED"] && completed == previous + 1);
+  [bridge complete:reply];
+  assert([bridge.response[@"code"] isEqual:@"STALE_REF"]);
+  bridge.failure = nil;
+  request(owners);
+  reply[@"id"] = bridge.event[@"id"];
+  [bridge cancel];
+  [bridge complete:reply];
+  assert(!bridge.response && [bridge.event[@"type"] isEqual:@"cancel"]);
 }
 
 static void checkInput(UIView<RCTBackedTextInputViewProtocol> *field) {
@@ -119,7 +89,7 @@ static void checkInput(UIView<RCTBackedTextInputViewProtocol> *field) {
   if ([field isKindOfClass:UITextView.class]) assert([expected isEqual:@"ab\nc"]);
   RBTestDelegate *delegate = [RBTestDelegate new];
   field.textInputDelegate = (id)delegate;
-  NSDictionary *action = object(replaceText(field, @"ab\ncd"), 1024);
+  NSDictionary *action = replaceText(field, @"ab\ncd");
   assert([field.attributedText.string isEqual:expected] && delegate.changes == 1);
   assert([action[@"nativeConfirmed"] isEqual:@"no"] && [action[@"changeObserved"] isEqual:@"yes"]);
   replaceText(field, expected);
@@ -130,21 +100,18 @@ static void checkInput(UIView<RCTBackedTextInputViewProtocol> *field) {
 
 void RNBoxTestUIKit(UIWindow *window) {
   assert([NSThread isMainThread] && window.windowScene);
-  RNBoxDevToolsBridge *unrelated = [RNBoxDevToolsBridge new];
-  NSArray *snapshot = nil;
-  assert([[unrelated inspect:&snapshot] isEqual:@"NO_ROOT"] && !snapshot);
-  RNBoxNode *node = nil;
-  assert([[unrelated validate:@{@"runtime": NSUUID.UUID.UUIDString} node:&node] isEqual:@"STALE_REF"] && !node);
-  [unrelated invalidate];
+  RNBoxSurface *unrelated = [RNBoxSurface new];
+  NSDictionary *snapshot = nil;
+  assert([[unrelated inspect:&snapshot includeText:YES] isEqual:@"NO_ROOT"] && !snapshot);
   checkOwners();
   checkInput([RCTUITextField new]);
   checkInput([RCTUITextView new]);
-  IMP existing = class_getMethodImplementation(RBTestConflict.class, @selector(didMoveToWindow));
+  IMP existing = class_getMethodImplementation(RBTestConflict.class, @selector(willMoveToWindow:));
   assert(!observeMoves(RBTestConflict.class));
-  assert(existing == class_getMethodImplementation(RBTestConflict.class, @selector(didMoveToWindow)));
+  assert(existing == class_getMethodImplementation(RBTestConflict.class, @selector(willMoveToWindow:)));
   assert(observingMoves());
-  IMP first = class_getMethodImplementation(RCTViewComponentView.class, @selector(didMoveToWindow));
-  assert(observingMoves() && first == class_getMethodImplementation(RCTViewComponentView.class, @selector(didMoveToWindow)));
+  IMP first = class_getMethodImplementation(RCTViewComponentView.class, @selector(willMoveToWindow:));
+  assert(observingMoves() && first == class_getMethodImplementation(RCTViewComponentView.class, @selector(willMoveToWindow:)));
   __weak UIView *weakField;
   @autoreleasepool {
     UIView *parent = [UIView new];
@@ -165,12 +132,23 @@ void RNBoxTestUIKit(UIWindow *window) {
     for (NSString *kind in @[@"", UITextContentTypePassword, UITextContentTypeNewPassword, UITextContentTypeOneTimeCode, UITextContentTypeCreditCardNumber]) {
       field.textContentType = kind;
       field.secureTextEntry = !kind.length;
-      Snapshot s{nil, NSUUID.UUID.UUIDString, nil, [NSMapTable weakToStrongObjectsMapTable], [NSMutableArray new], YES};
+      Snapshot s{nil, nil, NSUUID.UUID.UUIDString, nil, [NSMapTable weakToStrongObjectsMapTable], [NSMutableArray new], YES};
       assert(collect(s, parent, 0, NO, NO, window.bounds));
       assert(s.nodes.count == 2 && [s.nodes.lastObject[@"testID"] isEqual:@"field"]);
       assert([s.nodes.lastObject[@"enabled"] isEqual:@"no"] && !reachable([s.current objectForKey:wrapper]));
       assert([s.nodes.firstObject[@"secure"] boolValue] && [s.nodes.lastObject[@"secure"] boolValue]);
-      assert(![json(s.nodes) containsString:@"private-canary"]);
+      NSString *json = [[NSString alloc] initWithData:encode(s.nodes) encoding:NSUTF8StringEncoding];
+      assert(json && ![json containsString:@"private-canary"]);
+    }
+    field.secureTextEntry = NO;
+    field.textContentType = UITextContentTypeEmailAddress;
+    for (NSString *selector in @[@"auth-email", @"auth-password", @"account-access-token"]) {
+      field.accessibilityIdentifier = selector;
+      Snapshot s{nil, nil, uuid(), nil, [NSMapTable weakToStrongObjectsMapTable], [NSMutableArray new], YES};
+      assert(collect(s, parent, 0, NO, NO, window.bounds));
+      BOOL ordinary = [selector isEqual:@"auth-email"];
+      assert([s.nodes.lastObject[@"value"] isEqual:@"private-canary"] == ordinary);
+      assert([s.nodes.firstObject[@"secure"] boolValue] != ordinary);
     }
     [parent removeFromSuperview];
   }

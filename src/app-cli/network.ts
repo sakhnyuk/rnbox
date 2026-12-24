@@ -25,12 +25,10 @@ export async function inspectNetwork(request: Request, app: Target, signal: Abor
     case 'wait': return send(await net.wait({ ...request.options, ...read }));
     case 'waterfall': return send(await net.waterfall({ ...request.options, ...read }));
     case 'stop': return send(await net.stop(undefined, read));
-    case 'clear': return send(await net.clear({ details: true, ...read }));
   }
 }
 
 const hints: Record<string, string> = {
-  CONTEXT_REQUIRED: 'Bind RNBOX_CONTEXT before requesting details.',
   CONTEXT_LOST: 'Restore RNBOX_CONTEXT in the original project and check rnbox status.',
   STALE_REF: 'Get a current reference with rnbox network list.',
   STALE_CURSOR: 'Get a new cursor with rnbox network list.',
@@ -65,12 +63,7 @@ export async function networkCommand(request: Request, json: boolean) {
   process.stdout.on('error', disconnect).on('close', disconnect);
   if (request.action === 'watch') process.on('SIGINT', cancel);
   try {
-    const contextId = process.env.RNBOX_CONTEXT;
-    if (!contextId) throw new AppError('CONTEXT_REQUIRED');
-    // An explicit SDK selector can override a missing binding. Resolve only
-    // the binding and treat --target as an assertion about that live target.
-    const { project } = request.selection;
-    const app = await connect({ contextId, ...(project && { project }) });
+    const app = await connect(request.selection);
     try {
       await inspectNetwork(request, app, controller.signal, json, write);
     } finally { await app.close(); }
@@ -82,8 +75,8 @@ export async function networkCommand(request: Request, json: boolean) {
     const { code, reason, outcome } = error;
     const hint = outcome === 'unknown' ? 'Do not retry automatically. Check the recording state.'
       : hints[code] ?? error.hint;
-    if (json) await write(JSON.stringify({ ok: false, code, outcome, reason, hint })).catch(disconnect);
-    else console.error(reason, hint);
+    if (json) await write(JSON.stringify({ ok: false, code, outcome, reason, hint, targets: error.targets, choices: error.choices })).catch(disconnect);
+    else console.error(reason, hint, error.choices ? JSON.stringify(error.choices) : '');
     return code === 'INVALID_OPTIONS' ? 2 : 1;
   } finally {
     process.off('SIGINT', cancel);

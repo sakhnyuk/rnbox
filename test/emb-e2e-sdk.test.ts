@@ -16,7 +16,7 @@ const other = { ...input(), ...second, text: 'OK' };
 
 function model() {
   const status: AppStatus = {
-    connected: true, platform: 'android', mode: 'embedded', testData: true,
+    connected: true, platform: 'android', mode: 'embedded',
     runtime: randomUUID(), targetId: randomUUID(), connectionId: randomUUID(),
     ...support(['inspect', 'press', 'fill'], ['inspect', 'press', 'fill']),
   };
@@ -138,6 +138,7 @@ test('pin all three identifiers even between different calls', async () => {
 
 test('unsupported fields and terminal errors never retry or leak exception text', async () => {
   const { client, status, state } = model();
+  status.mode = 'hosted';
   status.testData = false;
   await failure(createTest(client).wait({ ...field, text: marker }), 'UNSUPPORTED');
   assert.equal(state.reads, 0);
@@ -197,4 +198,16 @@ test('late write response never confirms the effect, no replay after timeout', a
   const report = await failure(run.press(field), 'TIMEOUT');
   assert.equal(report.outcome, 'unknown');
   assert.equal(state.writes, 1);
+});
+
+test('replacement during a diagnostic read invalidates the page', async () => {
+  const { client, status } = model();
+  status.bridgeVersion = 7;
+  status.capabilities.errors = true;
+  client.errors = async () => {
+    status.connectionId = randomUUID();
+    return exampleResults().errors;
+  };
+  const report = await failure(createTest(client).find(second), 'NOT_FOUND');
+  assert.equal(report.diagnostics.errors, 'unavailable');
 });

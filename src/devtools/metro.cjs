@@ -1,7 +1,7 @@
 'use strict';
 
 const { createRequire } = require('node:module');
-const { join, relative, sep } = require('node:path');
+const { join } = require('node:path');
 const { existsSync, readFileSync, realpathSync } = require('node:fs');
 const { createHash } = require('node:crypto');
 
@@ -30,92 +30,32 @@ function withDevTools(config, { projectRoot }, worker) {
   return { ...config, transformer: { ...config.transformer, babelTransformerPath: worker } };
 }
 
-// Only the pinned standard serializer has a known order and line layout.
-// Put a bounded table of project positions in the same bundle as the code.
-// Do not use a symbolication endpoint or include source text or function names.
-function withNetworkMap(config, root, platform) {
-  if (!config.serializer || config.serializer.customSerializer) return config;
-  const load = createRequire(join(root, 'package.json'));
-  let base, stringify, countLines, maps;
-  try {
-    base = load('metro/private/DeltaBundler/Serializers/baseJSBundle').default;
-    stringify = load('metro/private/lib/bundleToString').default;
-    countLines = load('metro/private/lib/countLines').default;
-    maps = load('metro-source-map');
-  } catch { return config; }
-  function serialize(entry, pre, graph, options) {
-    const bundle = base(entry, pre, graph, options);
-    if (graph.transformOptions?.platform === platform && options.dev && options.runModule &&
-        !options.modulesOnly && entry === join(root, 'index.js') &&
-        /^https?:\/\/[^/?#]+\/index\.bundle(?:\?|\/\/&|$)/.test(options.sourceUrl)) {
-      try {
-        const lines = Object.create(null), files = [], modules = new Map();
-        for (const mod of graph.dependencies.values()) modules.set(options.createModuleId(mod.path), mod);
-        let offset = bundle.pre ? countLines(bundle.pre) : 0, remaining = 32000;
-        for (const [id, code] of bundle.modules.slice().sort((a, b) => a[0] - b[0])) {
-          if (!code) continue;
-          const mod = modules.get(id);
-          const file = relative(root, mod.path).split(sep).join('/');
-          const start = offset;
-          offset += countLines(code);
-          if (!file || file.length > 512 || /(?:^|\/)(?:\.\.|node_modules|\.rnbox)(?:\/|$)|[\\?#\x00-\x1f\x7f]/.test(file)) continue;
-          const data = mod.output.find(o => o.type === 'js/module')?.data;
-          if (!data?.map || data.lineCount !== offset - start) continue;
-          const tuples = Array.isArray(data.map) ? data.map : maps.toBabelSegments({
-            version: 3, sources: [''], names: data.map.names, mappings: data.map.mappings,
-          }).map(maps.toSegmentTuple);
-          if (tuples.length > remaining) break;
-          remaining -= tuples.length;
-          const index = files.push(file) - 1;
-          for (const [line, column, original, character] of tuples) {
-            if (line < 1 || line > data.lineCount) continue;
-            (lines[start + line] ??= []).push(original ? [column, index, original, character] : [column]);
-          }
-        }
-        const table = JSON.stringify({ url: options.sourceUrl, lines, files });
-        if (files.length && Buffer.byteLength(table) <= 1024 * 1024) {
-          bundle.post = 'globalThis.__RNBoxNetworkMap=' + table + ';' + bundle.post;
-        }
-      } catch { /* Missing positions never invalidate an application bundle. */ }
-    }
-    return stringify(bundle).code;
-  }
-  return { ...config, serializer: { ...config.serializer, customSerializer: serialize } };
-}
-
-function transformerAPI(worker, scope) {
-  const files = scope?.files ?? ['metro', 'babel', 'runtime', 'diagnostics', 'fiber', 'recorder', 'events'];
+function transformerAPI(worker) {
+  const files = ['metro', 'babel', 'runtime', 'diagnostics', 'fiber', 'recorder', 'events'];
   return {
     withDevTools(config, options) {
-      const next = withDevTools(config, options, worker);
-      return scope?.policy.networkInspector && next !== config
-        ? withNetworkMap(next, options.projectRoot, scope.platform) : next;
+      return withDevTools(config, options, worker);
     },
     getCacheKey(options) {
       const original = transformer(options.projectRoot);
       const hash = createHash('sha256').update(original).update(require(original).getCacheKey(options));
-      if (scope) hash.update(readFileSync(worker));
       for (const file of files) hash.update(readFileSync(join(__dirname, file + '.cjs')));
       return hash.digest('hex');
     },
-    transform: args => transform(args, scope),
+    transform: args => transform(args),
   };
 }
-Object.assign(exports, transformerAPI(__filename), { scoped: transformerAPI });
+Object.assign(exports, transformerAPI(__filename));
 
-function transform(args, scope) {
-  const { projectRoot, dev, platform } = args.options;
-  const original = require(transformer(projectRoot));
-  if (!dev || (scope && scope.platform !== platform)) return original.transform(args);
-  const allowed = op => !scope || scope.policy.capabilities.includes(op);
-  const fiber = allowed('owners') || allowed('react') || allowed('profile');
-  const filename = args.filename;
+exports.embedded = (args, upstream, path) => transform(args, upstream, path);
+
+function transform(args, upstream, path) {
+  const { projectRoot, dev } = args.options;
+  const original = upstream ?? require(transformer(projectRoot));
+  if (!dev) return original.transform(args);
+  const filename = path ?? args.filename;
   let src = args.src;
-  if (scope?.files.includes('network-transforms')) {
-    src = require('./network-transforms.cjs')(args,scope);
-    args = { ...args,src };
-  }
-  if (fiber && filename.endsWith('/react-native/Libraries/Core/setUpReactDevTools.js')) {
+  if (filename.endsWith('/react-native/Libraries/Core/setUpReactDevTools.js')) {
     // Run immediately after RN installs its hook, prior to renderer injection.
     const marker = 'initialize(hookSettings, shouldStartProfilingNow, initialProfilingSettings);';
     if (src.split(marker).length !== 2) {
@@ -125,43 +65,22 @@ function transform(args, scope) {
     return original.transform({ ...args, src: src.replace(marker, marker + '\nglobalThis.__RNBoxDevTools?.observe();') });
   }
   if (filename.endsWith('/react-native/src/setup-env.js')) {
-    const factory = name => !scope || scope.files.includes(name) ? require('./' + name + '.cjs') : null;
-    const diagnostics = factory('diagnostics');
-    const options = JSON.stringify(scope ?? null);
-    const prefix = diagnostics ? '(' + diagnostics + ')(globalThis,' + options + ');\n' : '';
-    const install = factory('runtime');
-    const bind = scope ? factory('devtools') : null;
-    const network = scope?.policy.networkInspector && allowed('network')
-      ? ['policy', 'body', 'history', 'inspector', 'wire', 'stack'].map(name => factory('network-' + name)) : [];
-    if (network.length && scope.files.includes('network-trace')) {
-      network.push(factory('network-trace'),factory('network-trace-wire'),factory('network-correlation') || 'null');
-    }
-    const setup = '(' + install + ')(globalThis,' + factory('fiber') + ',' + factory('recorder') +
-      ',' + factory('events') + ',' + options + (network.length && network.every(Boolean) ? ',' + network.join(',') : '') + ');\n';
-    const connect = "\nglobalThis.__RNBoxDevTools?.connect(require('../Libraries/BatchedBridge/NativeModules').default.RNBoxDevToolsBridge," + bind + ");\n";
+    const factory = name => require('./' + name + '.cjs');
+    const prefix = '(' + factory('diagnostics') + ')(globalThis,null);\n';
+    const setup = '(' + factory('runtime') + ')(globalThis,' + factory('fiber') + ',' + factory('recorder') +
+      ',' + factory('events') + ',null);\n';
+    const connect = "\nglobalThis.__RNBoxDevTools?.connect(require('../Libraries/BatchedBridge/NativeModules').default.RNBoxDevToolsBridge,null);\n";
     return original.transform({ ...args, src: prefix + setup + src + connect });
   }
   // RN installs React Refresh after DevTools. Accept its one known wrapper
   // only if our observer was still present immediately before injection.
-  if (scope && fiber && filename.endsWith('/react-native/Libraries/Core/setUpReactRefresh.js')) {
+  if (upstream && filename.endsWith('/react-native/Libraries/Core/setUpReactRefresh.js')) {
     const inject = 'ReactRefreshRuntime.injectIntoGlobalHook(global);';
     if (src.split(inject).length === 2) {
       src = src.replace(inject, 'const prior = globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__?.onCommitFiberRoot;\n' +
         inject + '\nglobalThis.__RNBoxDevTools?.refreshInstalled(prior);');
       args = { ...args, src };
     }
-  }
-  if (scope?.policy.networkInspector && filename.endsWith('/metro-runtime/src/modules/HMRClient.js')) {
-    const marker = 'update.added.forEach(inject);';
-    if (src.split(marker).length === 2) {
-      // Metro also sends an empty update on first connection to an unchanged bundle.
-      src = src.replace(marker, 'if (update.added.length || update.modified.length || update.deleted?.length) ' +
-        'globalThis.__RNBoxNetworkMap = null;\n  ' + marker);
-      args = { ...args, src };
-    }
-  }
-  if (scope && (!allowed('errors') || !filename.split('/').includes('node_modules'))) {
-    return application();
   }
   // Observe actual injection (also queued updates after enable), not the
   // update-done marker, which Metro sends even after compilation failed.
@@ -188,6 +107,7 @@ function transform(args, scope) {
   }
   if (filename.endsWith('/metro-runtime/src/modules/HMRClient.js')) {
     return patch('update.added.forEach(inject);\n  update.modified.forEach(inject);', `
+      ${upstream ? 'if (update.added.length || update.modified.length || update.deleted?.length) globalThis.__RNBoxDevTools?.invalidateMap?.();' : ''}
       ${diag}?.beginUpdate();
       try {
         const apply = item => inject(${diag}?.module(item, update.revisionId) ?? item);
@@ -220,7 +140,7 @@ function transform(args, scope) {
         success = true;
       } finally { ${diag}?.endRefresh(success); }`);
   }
-  if (scope) return application();
+  if (upstream) return application();
   if (filename.endsWith('/react-native/Libraries/Pressability/Pressability.js') ||
       filename.endsWith('/react-native/Libraries/Components/TextInput/TextInput.js')) {
     return original.transform({ ...args, plugins: [...(args.plugins || []), require('./babel.cjs').handlers] });
@@ -228,10 +148,8 @@ function transform(args, scope) {
   return application();
 
   function application() {
-    if (filename.split('/').includes('node_modules') || filename.includes('.rnbox/embedded/') ||
-        (!fiber && !allowed('network'))) return original.transform(args);
-    const options = { projectRoot, jsx: fiber, hooks: allowed('react') || allowed('profile'),
-      dispatch: allowed('profile'), fetch: allowed('network') };
+    if (filename.split('/').includes('node_modules') || filename.includes('.rnbox/embedded/')) return original.transform(args);
+    const options = { projectRoot, ...(upstream && { optional: true }), jsx: true, hooks: true, dispatch: true, fetch: true };
     return original.transform({ ...args, plugins: [...(args.plugins || []), [require('./babel.cjs'), options]] });
   }
 }

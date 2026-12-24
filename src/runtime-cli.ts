@@ -9,7 +9,7 @@ import { commandSchema, isDiagnostic, type Command } from './commands.js';
 import { doctor } from './doctor.js';
 import { setupCommand } from './embedded-setup/index.js';
 import { appCommand } from './app-cli/index.js';
-import { boundMode, projectRoot } from './app/registry.js';
+import { boundMode } from './app/registry.js';
 import { cacheEntries, cacheRoot } from './build/cache.js';
 import { platformAdapter } from './build/platform.js';
 import { buildProject, platformDoctor } from './build/service.js';
@@ -30,29 +30,23 @@ rnbox network [read|clear]
 rnbox profile [start|read|stop]
 rnbox logs | errors [--since <n>] [--history-id <id>]
 Common options
-  [--project <path>] [--target <id> | --session <name>] [--test-data] [--timeout-ms <n>] [--json]
-RNBOX_CONTEXT binds an app to the task. An explicit selection applies to one invocation.
+  [--project <path>] [--target <id> | --session <name>] [--timeout-ms <n>] [--json]
+Hosted targets also accept --test-data.
+A single live app is selected automatically. Optional RNBOX_CONTEXT pins a target. An explicit selection applies to one invocation.
 
 Network Inspector in Embedded Debug
-All commands require a bound RNBOX_CONTEXT and an approved profile. See rnbox skills network.
-rnbox network start --capture details --policy <name> [--extensions correlation,transport] [--duration-ms <n>]
+History is available at startup. Start tracing only for optional correlation or transport.
+rnbox network start --extensions correlation,transport [--duration-ms <n>]
 rnbox network list [--limit <n>]
-rnbox network get <ref> [--payload | --response] [--select <pointer>] [--headers] [--initiator] [--timing] [--correlation] [--transport]
+rnbox network get <ref> [--payload | --response] [--headers] [--initiator] [--timing] [--correlation] [--transport]
 rnbox network wait | watch | waterfall
 rnbox network stop
-rnbox network clear --details
 Filters for list, wait, watch and waterfall
   [--since <cursor>] [--action <uuid>] [--method <method>] [--status <code|class>] [--url <fragment>] [--failed] [--pending] [--slower-than <ms>]
 
 Embedded setup
 rnbox embedded doctor [--project <path>] [--json]
-rnbox embedded plan --platform android|ios --operations <list> [--port <n>] [--network-policy <file>]
-  [--test-data] [--project <path>] [--device <id>] [--json]
-rnbox embedded apply --platform android|ios --operations <list> --port <n> --plan <digest>
-  [--network-policy <file>] [--test-data] [--project <path>] [--device <id>] [--json]
-rnbox embedded verify | remove --target <id> [--project <path>] [--json]
-rnbox embedded start | stop [--project <path>] [--target <id>] [--platform android|ios] [--json]
-
+rnbox embedded verify [--target <id>] [--project <path>] [--json]
 Hosted management and session commands
 rnbox doctor [--project <path>] [--platform android|ios [--host auto|managed|injected]] [--device <id>] [--json]
 rnbox build | start --platform android|ios [--host auto|managed|injected] [--project <path>] [--device <id>]
@@ -174,8 +168,8 @@ export async function main(args: string[]): Promise<number> {
     console.log(usage);
     return 0;
   }
-  if (args[0] === 'embedded' && ['doctor', 'plan', 'apply', 'verify', 'remove'].includes(args[1] ?? ''))
-    return setupCommand(args.slice(1), {}, projectRoot);
+  if (args[0] === 'embedded' && ['doctor', 'verify'].includes(args[1] ?? ''))
+    return setupCommand(args.slice(1));
   const code = await appCommand(args);
   if (code !== undefined) return code;
   try {
@@ -248,7 +242,7 @@ export async function main(args: string[]): Promise<number> {
       if (mode !== 'hosted') {
         const code = mode === 'embedded' ? 'EMBEDDED_CONTEXT' : 'CONTEXT_LOST';
         const reason = 'Could not verify the Hosted context. The stop command was not sent.';
-        const hint = mode === 'embedded' ? 'Use rnbox embedded stop to stop the listener.'
+        const hint = mode === 'embedded' ? 'Close the Debug app or stop its Metro server.'
           : 'Check the project directory and RNBOX_CONTEXT.';
         if (values.json) console.log(JSON.stringify({ ok: false, code, outcome: 'rejected', reason, hint }));
         else console.error(reason, hint);

@@ -22,7 +22,6 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
       ticket = undefined;
     }
   }
-  function expire() { if (ticket && now() >= ticket.until) invalidate(); }
   const safe = fn => (...args) => {
     try { return fn(...args); } catch { invalidate(); }
   };
@@ -39,7 +38,7 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
     const ms = now();
     until = Math.min(until, ms + input.remainingMs);
     const canonical = Number.isSafeInteger(tag) && inspector.target(tag,until);
-    // The authenticated ticket was consumed. A missing public instance
+    // The single-use ticket was consumed. A missing public instance
     // cannot suppress an otherwise ordinary native action.
     if (!canonical?.publicInstance || !root() || !observing() || now() >= until) return { ordinary:true };
     ticket = { actionId: input.actionId, nonce: input.nonce, tag, canonical, root: root(), ms, until, keys: [] };
@@ -160,12 +159,12 @@ module.exports = function correlation({ inspector, roots, now, observing }) {
         edges.push({ from: after && ms >= end ? loadend : send, to, level:'temporal', basis:'sameClock', reason:'contextLost' });
         observedThroughMs = Math.max(ms,observedThroughMs);
       }
-    } else gaps.push({ fromKind:'send',toKind:'loadend',reason:'policy' });
+    } else gaps.push({ fromKind:'send',toKind:'loadend',reason:'notObserved' });
     const dropped = window?.dropped ?? 0;
-    return { state:'partial', reason:dropped ? 'dropped' : response ? 'contextLost' : 'policy', dropped,
+    return { state:'partial', reason:dropped ? 'dropped' : response ? 'contextLost' : 'notObserved', dropped,
       clock:'jsPerformance', observedThroughMs, nodes, edges, gaps };
   }
-  return { start, reset, expire, arm:safe(arm), settle:safe(settle), materialize:safe(materialize), sent, graph, root,
+  return { start, reset, arm:safe(arm), settle:safe(settle), materialize:safe(materialize), sent, graph, root,
     hooks: { press, pressable:safe(fn => listeners.add(fn)), ingress:safe(ingress), synthetic:safe(synthetic),
       enterListener:safe(enterListener), leaveListener:safe(leaveListener), exit:safe(exit) } };
 };

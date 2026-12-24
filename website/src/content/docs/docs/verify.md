@@ -3,7 +3,7 @@ title: Verify a fix
 description: Assert multiple conditions in a single snapshot.
 ---
 
-Start on a fresh Relay list. Use synthetic text with permission. The expected result is a new draft with both its exact title and a reset button.
+Start on a fresh Relay list. Use synthetic text. The expected result is a new draft with both its exact title and a reset button.
 
 ## Ask your agent
 

@@ -3,7 +3,7 @@ title: Press, fill and wait
 description: Invoke a handler and confirm its visible effect.
 ---
 
-Start on Relay’s list with no existing draft. This example changes app state. Use approved synthetic data and check `press`, `fill` and `inspect`.
+Start on Relay’s list with no existing draft. This example changes app state. Use synthetic data and check `press`, `fill` and `inspect`.
 
 ## Ask your agent
 

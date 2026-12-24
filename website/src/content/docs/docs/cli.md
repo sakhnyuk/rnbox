@@ -3,18 +3,18 @@ title: CLI reference
 description: Select an app, read JSON responses and run common operations.
 ---
 
-Run commands from the application directory after [setup](/docs/install/). Use `--target <id>` for an installation or `--session <name>` for a Hosted runtime when selection is ambiguous.
+Run commands from the application directory after [setup](/docs/install/). Use `--target <id>` for a live target or `--session <name>` for a Hosted runtime when selection is ambiguous.
 
 | Command | Purpose |
 | --- | --- |
-| `rnbox status --json` | Inspect connection, identity, data policy and capabilities |
+| `rnbox status --json` | Inspect connection, identity, network coverage and capabilities |
 | `rnbox inspect --json` | Read [mounted nodes](/docs/native/) |
 | `rnbox react [--test-id ID]` | Inspect [React components](/docs/react/) |
 | `rnbox owners --test-id ID` | Find the [owner chain](/docs/jsx/) |
 | `rnbox press --test-id ID` | Invoke an app action |
 | `rnbox fill --test-id ID --stdin` | Supply synthetic input |
 | `rnbox wait --test-id ID` | Wait for a matching snapshot |
-| `rnbox network [read\|clear]` | Read or clear the observed XHR journal |
+| `rnbox network [read\|clear]` | Read or clear the observed network history |
 | `rnbox logs` or `rnbox errors` | Read a page of runtime events |
 | `rnbox profile start`, `read`, `stop` | Control a React recording |
 | `rnbox skills --json` | List available instruction topics |

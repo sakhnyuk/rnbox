@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { bind } from '../src/index.js';
-import { startListener } from '../src/embedded-cli/index.js';
 import { saveScreenshot } from '../src/visual/artifacts.js';
 import { encodePng } from '../src/visual/png.js';
 import { child, bin, cli, environment, hosted, install } from './emb-cli-fixture.js';
@@ -36,33 +35,20 @@ async function recipe(t: TestContext, root: string, topic: string, checkAll = tr
   };
 }
 
-test('install guide applies only the planned permissions, handles both owners and blocks unknown layouts', async t => {
+test('install guide checks static evidence and changes the standalone guide only on request', async t => {
   environment(t);
-  const { root, file } = fixture(t);
+  const { root, file, read } = fixture(t);
   const run = await recipe(t, root, 'install');
-  assert.deepEqual((await run('embedded doctor')).active, []);
-  const plan = 'embedded plan --platform android --operations press,fill,wait,owners --port 18473';
-  const candidate = await run(plan);
-  assert.deepEqual(candidate.adapter.policy, { capabilities: ['inspect', 'press', 'fill', 'owners'], testData: false });
-  assert.match(candidate.digest, /^[0-9a-f]{64}$/);
-  const apply = ['embedded', 'apply', ...plan.split(' ').slice(2), '--plan', candidate.digest];
-  assert.equal((await cli(root, [...apply, '--test-data'], 1)).code, 'PLAN_CHANGED');
-  const installed = await cli(root, apply);
-  assert.equal(installed.policy.testData, false);
-  assert.equal((await cli(root, apply)).changed, false);
-  assert.equal((await cli(root, ['embedded', 'doctor'])).active[0].targetId, installed.targetId);
-  const target = ['--target', installed.targetId];
-  assert.equal((await cli(root, ['embedded', 'verify', ...target], 1)).code, 'NO_LISTENER');
-  assert.equal((await cli(root, ['skills', 'meta', 'remove'], 1)).error.code, 'META_OWNED');
-  assert.equal((await cli(root, ['embedded', 'remove', ...target])).removed, true);
-
+  file('metro.config.js', 'throw Error("PRIVATE")');
+  const report = await run('embedded doctor', 1);
+  assert.equal(report.ok, false);
+  assert(!JSON.stringify(report).includes('PRIVATE'));
   const meta = (await run('skills meta plan')).result;
   assert.equal(meta.action, 'create');
   await cli(root, ['skills', 'meta', 'apply', '--plan', meta.digest]);
   assert.equal((await cli(root, ['skills', 'meta', 'plan'])).result.action, 'unchanged');
-  file('metro.config.js', 'throw Error()');
-  assert.equal((await cli(root, plan.split(' '), 1)).state, 'blocked');
   assert.equal((await cli(root, ['skills', 'meta', 'remove'])).result.owner, 'standalone');
+  assert.equal(read('metro.config.js'), 'throw Error("PRIVATE")');
 });
 
 for (const mode of ['embedded', 'hosted']) {
@@ -72,19 +58,17 @@ for (const mode of ['embedded', 'hosted']) {
     assert.equal((await cli(root, ['status'], 1)).code, 'NO_TARGET');
     if (mode === 'embedded') {
       const local = await install(t, root);
-      await startListener(local.item);
-      await local.attach();
-      process.env.RNBOX_CONTEXT = await bind({ project: root, targetId: local.item.installationId, testData: false });
+      process.env.RNBOX_CONTEXT = await bind({ project: root, targetId: local.targetId });
     } else {
       await hosted(t, home, root);
       process.env.RNBOX_CONTEXT = await bind({ project: root, session: 'A', testData: false });
     }
     const status = (await run('status')).result;
     assert.equal(status.mode, mode);
-    assert.equal(status.testData, false);
+    assert.equal(status.testData, mode === 'hosted' ? false : undefined);
     const [node] = (await run('inspect')).result.nodes;
     assert.equal(node.testID, 'title');
-    assert(!('value' in node));
+    assert.equal('value' in node, mode === 'embedded');
     const source = (await run('owners --test-id title')).result.components[0].source;
     assert.deepEqual(source, { file: 'src/Editor.tsx', line: 4, column: 3 });
     assert.deepEqual((await run('react --test-id title')).result.components[0].source, source);
@@ -106,10 +90,8 @@ for (const topic of ['e2e', 'performance']) {
     const { root } = environment(t);
     const run = await recipe(t, root, topic);
     const local = await install(t, root);
-    await startListener(local.item);
-    await local.attach();
-    const { installationId: targetId } = local.item;
-    process.env.RNBOX_CONTEXT = await bind({ project: root, targetId, testData: true });
+    const { targetId } = local;
+    process.env.RNBOX_CONTEXT = await bind({ project: root, targetId });
     const nodes = local.results.inspect.nodes;
     const title = nodes[0]!;
     const button = (testID: string) => ({ ...title, element: randomUUID(), testID, tag: 9 });

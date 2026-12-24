@@ -3,17 +3,17 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AppError, type AppStatus, type ProfileMode } from '@rnbox/client';
-import { request } from '@rnbox/client/embedded';
+import { temp } from './fixture.js';
 import { measure, type ProfileClient, type Scenario } from '@rnbox/performance';
 import { hostedApp } from '../src/app/hosted.js';
 import { embeddedApp } from '../src/app/embedded.js';
 import { support } from '../src/app/client.js';
-import { exampleResults, embeddedFixture, installationFixture } from './embedded-fixture.js';
+import { exampleResults, localApp } from './embedded-fixture.js';
 
 const act: Scenario = async ({ action }) => { await action(async () => {}); };
 
 function fake() {
-  const status: AppStatus = { targetId: 'CANARY', connectionId: 'p', runtime: 'r', testData: false,
+  const status: AppStatus = { targetId: 'CANARY', connectionId: 'p', runtime: 'r',
     mode: 'embedded', platform: 'android', connected: true, ...support(['profile','network'], ['profile','network']) };
   let current = status;
   let recording = false;
@@ -141,17 +141,14 @@ for (const mode of ['embedded','hosted'] as const) for (const platform of ['andr
     }
     async function open() {
       if (mode === 'embedded') {
-        const { item, listener, attach, ready } = await embeddedFixture(t, installationFixture(platform));
-        const peer = await attach({ capabilities: ['profile'] });
-        await ready();
-        peer.socket.on('message', data => {
-          const { id, command } = request.parse(JSON.parse(data.toString()));
+        const local = await localApp(t, temp(t), platform, ['profile']);
+        local.handle = async ({ command }) => {
           assert.equal(command.op, 'profile');
           const result = receive(command.mode);
-          if (result) peer.reply(id, { ...result, samples: [], dispatches: [], dispatchDropped: 0 });
-          else peer.socket.send(JSON.stringify({ id, ok: false, code: 'NOT_FOUND', outcome: 'rejected' }));
-        });
-        return embeddedApp(item,listener);
+          if (!result) throw new AppError('NOT_FOUND');
+          return { ...result, samples: [], dispatches: [], dispatchDropped: 0 };
+        };
+        return embeddedApp(local.destination);
       }
       const address = { hostRunId: 'h', sessionId: 's', generation: 1 };
       return hostedApp({ async request(q) {
@@ -179,3 +176,26 @@ for (const mode of ['embedded','hosted'] as const) for (const platform of ['andr
     assert.deepEqual(modes, ['read','read','read','start','stop','read','read','read']);
   });
 }
+
+test('measurement rejects a replaced connection before writing and before completion', async () => {
+  for (const phase of ['before','after']) for (const field of ['connectionId', 'runtime'] as const) {
+    const f = fake();
+    const initial = { ...f.status, bridgeVersion: 7 as const };
+    let current: AppStatus = initial;
+    f.app.status = async () => current;
+    let writes = 0;
+    const result = await measure(f.app, { record: false }, async ({ action }) => {
+      const change = () => {
+        current = { ...initial };
+        current[field] = randomUUID();
+      };
+      if (phase === 'before') change();
+      await action(async () => { writes++; });
+      if (phase === 'after') change();
+    });
+    assert.equal(result.complete, false);
+    assert.equal(result.failure?.code, 'STALE_TARGET');
+    assert.equal(result.failure?.stage, phase === 'before' ? 'scenario' : 'verify');
+    assert.equal(writes, phase === 'before' ? 0 : 1);
+  }
+});

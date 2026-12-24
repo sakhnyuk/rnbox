@@ -2,24 +2,15 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { bind } from '../src/app/index.js';
-import { startListener } from '../src/embedded-cli/index.js';
 import { bin, child, cli, environment, hosted, install } from './emb-cli-fixture.js';
 import { project } from './fixture.js';
 
-const start = ['network', 'start', '--capture', 'details', '--policy', 'relay'];
+const start = ['network', 'start', '--extensions', 'correlation'];
 
-test('details require an existing context even with an explicit target, unconfigured targets stay metadata only', async t => {
+test('unavailable extensions fail before a write and ordinary history needs no context', async t => {
   const { root } = environment(t);
   const local = await install(t, root);
-  await startListener(local.item);
-  await local.attach();
-  const targetId = local.item.installationId;
-  const args = [...start, '--target', targetId];
-  assert.equal((await cli(root, args, 1)).code, 'CONTEXT_REQUIRED');
-  process.env.RNBOX_CONTEXT = randomUUID();
-  assert.equal((await cli(root, args, 1)).code, 'CONTEXT_LOST');
-  process.env.RNBOX_CONTEXT = await bind({ project: root, targetId });
-  assert.equal((await cli(root, args, 1)).code, 'UNSUPPORTED');
+  assert.equal((await cli(root, start, 1)).code, 'UNSUPPORTED');
   assert.deepEqual(local.calls, []);
   assert.deepEqual((await cli(root, ['network'])).result, local.results.network);
 });
@@ -41,7 +32,7 @@ test('Hosted names and explicit read or clear retain their meaning, ambiguous co
     }
     for (const mode of ['read', 'clear']) assert((await cli(outside, ['network', name, mode])).network);
   }
-  for (const args of [start, ['network', 'clear', '--details'], ['network', 'list', '--failed']])
+  for (const args of [start, ['network', 'list', '--failed']])
     assert.equal((await cli(root, args, 1)).code, 'UNSUPPORTED');
 });
 
@@ -66,16 +57,20 @@ test('invalid syntax never echoes argument values or falls back to Hosted', asyn
   }
 });
 
-test('inspector passes filters to SDK and preserves DTO values while escaping terminal controls', async () => {
+test('inspector passes filters to SDK and preserves DTO values while escaping terminal controls', async t => {
   const { inspectNetwork } = await import('../src/app-cli/network.js');
   const { parse } = await import('../src/app-cli/parse.js');
-  const { networkTarget } = await import('./emb-contract-network-fixture.js');
+  const { connect } = await import('../src/app/index.js');
+  const { root } = environment(t);
+  await install(t, root);
+  const app = await connect({ project: root });
+  t.after(() => app.close());
   const value = 'hello\r\n\x1b[2J\u009b\u202e\u2028\u2029';
-  const page = await networkTarget().networkInspector.list();
-  const row = page.rows[0]!;
-  row.request = { state: 'notRequested' };
-  row.response = { state: 'denied' };
-  const app = networkTarget({
+  const row: import('@rnbox/client').NetworkSummary = { ref: 'ref', state: 'pending', method: 'PATCH', ms: 0,
+    source: 'xhr', request: { state: 'empty' }, response: { state: 'pending' } };
+  const page = { rows: [row], dropped: 0, lost: 0, evicted: 0, hasMore: false, cursor: 'abc' };
+  app.networkInspector = {
+    ...app.networkInspector,
     async list({ signal, ...options } = {}) {
       assert(signal);
       assert.deepEqual(options, { method: 'PATCH', status: '4xx', url: 'get', failed: true, pending: true,
@@ -85,9 +80,9 @@ test('inspector passes filters to SDK and preserves DTO values while escaping te
     async get(ref, options) {
       assert.equal(ref, 'ref');
       assert(!options?.timeoutMs);
-      return { ...row, request: { state: 'ready' }, sections: { request: { preview: [{ pointer: '/important', value }] } } };
+      return { ...row, request: { state: 'ready' }, sections: { request: { state: 'ready', shape: [{ depth: 0, kind: 'string', value }] } } };
     },
-  });
+  };
   async function run(args: string[], json: boolean) {
     const request = parse(['network', ...args]);
     assert(request?.op === 'networkInspector');
@@ -100,8 +95,8 @@ test('inspector passes filters to SDK and preserves DTO values while escaping te
   const filters = ['--url', 'get', 'list', '--pending', '--method=PATCH', '--status', '4xx', '--failed',
     '--slower-than', '1.5', '--since', 'stop', '--limit', '3', '--timeout-ms', '200'];
   assert.deepEqual(JSON.parse(await run(filters, true)).result, page);
-  assert.match(await run(filters, false), /notRequested\tdenied/);
-  assert.equal(JSON.parse(await run(['get', 'ref'], true)).result.sections.request.preview[0].value, value);
+  assert.match(await run(filters, false), /empty\tpending/);
+  assert.equal(JSON.parse(await run(['get', 'ref'], true)).result.sections.request.shape[0].value, value);
   assert.match(await run(['get', 'ref'], false), /\\u001b/);
 });
 
@@ -113,7 +108,7 @@ test('the CLI routes each extension and action filter only to the matching SDK o
     assert(request?.op === 'networkInspector' && 'options' in request);
     return request.options;
   };
-  assert.deepEqual(Reflect.get(options(...start.slice(1), '--extensions', 'transport,correlation'), 'extensions'), ['transport', 'correlation']);
+  assert.deepEqual(Reflect.get(options('start', '--extensions', 'transport,correlation'), 'extensions'), ['transport', 'correlation']);
   assert.deepEqual(options('get', 'ref', '--correlation', '--transport'), { include: ['correlation', 'transport'] });
   for (const verb of ['list', 'wait', 'watch', 'waterfall']) {
     assert.equal(Reflect.get(options(verb, '--action', actionId), 'actionId'), actionId);
@@ -122,6 +117,6 @@ test('the CLI routes each extension and action filter only to the matching SDK o
     ['list', '--action', 'bad'], ['wait', '--extensions', 'correlation'], ['get', 'ref', '--action', actionId],
     ['list', '--transport'], ['get', 'ref', '--correlation', '--select', '/x'],
     ['get', 'ref', '--transport', '--transport'], ['unknown', '--action', actionId],
-    ...['', 'unknown', 'transport,', 'transport,transport'].map(raw => [...start.slice(1), '--extensions', raw]),
+    ...['', 'unknown', 'transport,', 'transport,transport'].map(raw => ['start', '--extensions', raw]),
   ]) assert.throws(() => parse(['network', ...args]), { code: 'INVALID_OPTIONS' });
 });

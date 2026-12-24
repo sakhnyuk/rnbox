@@ -5,7 +5,7 @@ import type { InstalledPackages } from '../skills/index.js';
 const names = z.enum(['rnbox', '@rnbox/client', '@rnbox/test', '@rnbox/performance']);
 const protocol = z.int().min(1).max(65535);
 const modes = z.enum(['embedded', 'hosted']);
-const supportedProtocol = { embedded: 5, hosted: 1 } as const;
+const supportedProtocol = { embedded: 7, hosted: 1 } as const;
 const stable = z.string().max(64).regex(/^\d+\.\d+\.\d+$/).refine(v => semver.valid(v) === v);
 const version = stable.refine(v => v !== '0.0.0');
 const range = z.string().max(65).regex(/^[~^]?\d+\.\d+\.\d+$/).refine(v => !!semver.validRange(v));

@@ -27,33 +27,26 @@ function pack(cwd: string, destination?: string): Archive[] {
       .test(path) && path !== 'host/ios/.xcode.env'), [], pkg.name);
     if (pkg.name === 'rnbox') {
       for (const name of [
-        'app-cli/network', 'app-cli/network-output', 'embedded-setup/network',
-        'embedded-setup/expo-ios', 'embedded-setup/expo-project', 'embedded-setup/expo-replay',
+        'app-cli/network', 'app-cli/network-output',
+        ...['changes', 'command', 'doctor', 'index', 'meta-command', 'meta', 'storage'].map(name => 'embedded-setup/' + name),
       ]) {
         for (const ext of ['.js', '.d.ts']) {
           const file = 'dist/src/' + name + ext;
           assert(list.includes(file), file);
         }
       }
-      for (const part of ['body', 'correlation', 'history', 'inspector', 'policy', 'stack',
-        'transforms', 'trace', 'trace-wire', 'wire']) {
-        const file = 'src/devtools/network-' + part + '.cjs';
-        assert(list.includes(file), file);
-      }
-      for (const name of [
-        'trace.mjs', 'RNBoxCall.gradle', 'RNBoxClick.gradle', 'RNBoxJni.gradle', 'RNBoxNetwork.java',
-        'RNBoxMetrics.java', 'RNBoxPress.java', 'RNBoxPress.cpp', 'RNBoxTrace.kt',
-      ]) assert(list.includes('experiments/embedded/android/' + name), name);
-      for (const name of ['Trace', 'Press', 'Transport']) {
-        const path = 'experiments/embedded/ios/RNBox' + name + '.inc';
-        assert(list.includes(path), path);
-      }
+      const network = ['correlation', 'history', 'observer', 'session', 'session-trace', 'trace-wire', 'transforms'];
+      assert.deepEqual(list.filter(path => path.startsWith('src/devtools/network-')),
+        network.map(part => 'src/devtools/network-' + part + '.cjs').sort());
+      assert.deepEqual(list.filter(path => path.startsWith('dist/src/embedded-cli/')),
+        ['dist/src/embedded-cli/metro-host.d.ts', 'dist/src/embedded-cli/metro-host.js']);
+      assert(list.includes('src/devtools/events.cjs'));
+      assert.deepEqual(list.filter(path => path.startsWith('experiments/embedded/')), []);
+      assert.deepEqual(list.filter(path => path.startsWith('src/embedded-setup/')), ['src/embedded-setup/SKILL.md']);
+      assert(!list.some(path => /^src\/devtools\/(expo-)?embedded\.cjs$/.test(path)));
+      assert.equal(list.filter(path => path.startsWith('dist/src/embedded-setup/')).length, 14);
       for (const path of [
-        'bin/rnbox', 'dist/src/cli.js', 'src/devtools/embedded.cjs', 'src/embedded-setup/SKILL.md',
-        'src/devtools/expo-embedded.cjs', 'src/embedded-setup/expo-plugin.cjs',
-        'experiments/embedded/android/index.mjs', 'experiments/embedded/android/RNBoxEmbedded.kt',
-        'experiments/embedded/ios/index.mjs', 'experiments/embedded/ios/RNBoxEmbedded.h',
-        'experiments/embedded/ios/RNBoxEmbedded.mm', 'experiments/embedded/devtools.js', 'experiments/embedded/probe.js',
+        'bin/rnbox', 'dist/src/cli.js', 'metro.cjs', 'src/devtools/embedded-bootstrap.cjs',
         'host/ios/.xcode.env', 'host/ios/Podfile.lock', 'host/ios/Injected/prepare.rb', 'host/android/gradlew',
         'host/android/gradle/wrapper/gradle-wrapper.jar', 'host/android/injected/Injected.kt',
         'host/android/app/src/main/jni/CMakeLists.txt', 'host/android/app/src/test/resources/android.jsonl',
@@ -62,12 +55,10 @@ function pack(cwd: string, destination?: string): Archive[] {
       assert(list.includes('dist/index.js') && list.includes('dist/index.d.ts'));
       if (pkg.name === '@rnbox/client') {
         assert(list.includes('skills/network.md'));
-        for (const name of ['network', 'network-client', 'network-policy', 'network-session', 'network-trace', 'network-wire']) {
-          for (const ext of ['.js', '.d.ts']) {
-            const file = 'dist/' + name + ext;
-            assert(list.includes(file), file);
-          }
-        }
+        const modules = ['app', 'devtools', 'embedded', 'index', 'projection', 'session', 'session-channel',
+          'session-probe', 'network-local', 'network-local-client', 'network-mask', 'network-trace'];
+        assert.deepEqual(list.filter(path => path.startsWith('dist/')),
+          modules.flatMap(name => ['dist/' + name + '.js', 'dist/' + name + '.d.ts']).sort());
       }
     }
   }
@@ -114,6 +105,13 @@ test('release tarballs exclude unrelated files and work together outside the wor
     const dirty = temp(child);
     cpSync(stage, dirty, { recursive: true });
     for (const file of [
+      'dist/src/embedded-setup/plan.js', 'dist/src/embedded-setup/lifecycle.d.ts', 'src/embedded-setup/expo-plugin.cjs',
+      'experiments/embedded/probe.js', 'src/devtools/embedded.cjs', 'src/devtools/expo-embedded.cjs',
+      'dist/src/app/installation.js', 'dist/src/embedded-cli/listener.d.ts', 'src/devtools/network-policy.cjs',
+      'packages/client/dist/session-policy.js', 'packages/client/dist/network.d.ts', 'ios/RNBoxConsent.inc',
+      'android/src/debug/java/dev/rnbox/embedded/Pairing.kt', 'experiments/embedded/devtools.js',
+      'ios/Unrelated.inc', 'ios/.swiftpm/workspace-state.json', 'android/src/debug/java/dev/rnbox/embedded/Extra.kt',
+      'android/build/generated/Generated.java', 'android/tests/Helper.kt', 'src/devtools/embedded-extra.cjs',
       'host/node_modules/canary/index.js', 'host/ios/.xcode.env.local', 'host/ios/Pods/test.m',
       'host/android/app/build/generated/key.kt', 'host/ios/Private.m', 'dist/src/private.js',
       'src/devtools/private.cjs', 'src/devtools/network-private.cjs', 'packages/client/dist/network-private.js',
@@ -150,6 +148,7 @@ test('release tarballs exclude unrelated files and work together outside the wor
   for (const name of packages) assert.equal(realpathSync(join(modules, name)), join(modules, name));
   const app = temp(t);
   const cwd = join(app, 'subdir');
+  put(join(app, 'package.json'), '{}');
   put(join(app, 'index.js'), '// application');
   put(join(app, '.agents/skills/rnbox/SKILL.md'), '# Project skill');
   const hashes = () => ['index.js', '.agents/skills/rnbox/SKILL.md'].map(file =>
@@ -178,15 +177,23 @@ test('release tarballs exclude unrelated files and work together outside the wor
   const unbound = spawnSync(bin, ['network', 'list', '--limit', '1', '--json'], { cwd, env, encoding: 'utf8' });
   assert.equal(unbound.status, 1, unbound.stderr || unbound.stdout);
   assert.equal(unbound.stderr, '');
-  assert.equal(JSON.parse(unbound.stdout).code, 'CONTEXT_REQUIRED');
+  assert.equal(JSON.parse(unbound.stdout).code, 'NO_TARGET');
 
   const check = join(project, 'check.ts');
   put(check, `
     import { Client, connect, type AppClient, type NetworkInspector } from 'rnbox';
     import type { Correlation, NetworkExtension, Transport } from 'rnbox';
-    import { AppError } from '@rnbox/client';
+    import { AppError, type AppIdentity } from '@rnbox/client';
+    import type { Binding, HostMessage } from '@rnbox/client/session';
     import { createTest } from '@rnbox/test';
     import { measure } from '@rnbox/performance';
+    const identity: AppIdentity = { targetId: 'app', runtime: 'runtime', connectionId: 'connection' };
+    const binding: Binding = { ...identity, projectId: 'project' };
+    const connected: HostMessage = { type: 'connected', binding, version: 7 };
+    // @ts-expect-error A command cannot omit the live binding.
+    const cancel: HostMessage = { type: 'cancel', id: 'command', version: 7 };
+    // @ts-expect-error The old revision is not part of a v7 identity.
+    const revised: AppIdentity = { ...identity, policyRevision: 2 };
     const open: () => Promise<AppClient> = connect;
     const inspector = async (): Promise<NetworkInspector> => (await connect()).networkInspector;
     async function evidence(net: NetworkInspector, ref: string, actionId: string) {

@@ -3,7 +3,7 @@ title: React profiling
 description: Record commits around one action and qualify the result.
 ---
 
-Use a fresh editor with approved synthetic text. Check `profile`, `fill` and `inspect`. Keep the same target and binding throughout the recording.
+Use a fresh editor with synthetic text. Check `profile`, `fill` and `inspect`. Keep the same target throughout the recording.
 
 ## Ask your agent
 

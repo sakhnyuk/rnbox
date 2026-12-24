@@ -1224,9 +1224,7 @@ textarea {
   line-height: 1.55;
   text-wrap: pretty;
 }
-.block code,
-.builder input[type="text"],
-#sourcePath {
+.block code {
   font:
     14px/1.55 "Geist Mono Variable",
     monospace;
@@ -1491,46 +1489,15 @@ textarea {
   border-color: var(--accent);
   background: var(--panel);
 }
-#sourcePath {
-  width: 100%;
-  padding: 12px 14px;
-  margin: 10px 0 5px;
-  border: 1px solid var(--edge);
-  background: var(--panel);
-  color: inherit;
-  border-radius: 8px;
-}
-.builder small {
-  color: var(--sub);
-  font-size: 13px;
-}
-.authorize,
 .installActions,
 footer {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.authorize {
-  margin: 22px 0;
-  font-size: 14px;
-  color: var(--sub);
-  line-height: 1.5;
-}
-.authorize input {
-  margin: 0;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-}
 .installActions {
   flex-wrap: wrap;
   gap: 20px;
-}
-.installActions button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 footer {
   padding: 34px 3% 0;

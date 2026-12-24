@@ -1,9 +1,9 @@
 ---
 title: Capabilities and configuration
-description: Choose operations and bind the intended target.
+description: Check live operations and select the intended target.
 ---
 
-An installation sets the maximum permitted operations. Actual availability can change with the connected runtime. Read `rnbox status --json` and consult `result.capabilities` and `result.limitations` before acting.
+Check `rnbox status --json`. Read `result.capabilities` and `result.limitations` for technical support in the current runtime. Availability may change as the app mounts or reloads.
 
 | Task | Operations to check |
 | --- | --- |
@@ -15,23 +15,12 @@ An installation sets the maximum permitted operations. Actual availability can c
 | Read runtime events | `logs` or `errors` |
 | Record commits | `profile` |
 
-## Preview a change
-
-From an unmodified supported project, choose a free port and request a plan. This example targets Android.
-
-```sh
-rnbox embedded plan --platform android --operations press,fill,wait,owners --port 18473 --json
-```
-
-Check prerequisites, reasons, files, policy and digest. The planner accepts `wait` as a task requirement. Snapshot reads require inspection at runtime. Apply only the reviewed plan through the [install workflow](/docs/install/).
-
 ## Choose one app
+
+A single live target connects automatically. If status reports several candidates, match the app and platform and use the intended ID with each command. For example, replace the placeholder with a current ID.
 
 ```sh
 rnbox status --target "$TARGET" --json
-rnbox status --session A --json
 ```
 
-These are alternatives. For a multi-process task share one [binding](/docs/typescript/) through `RNBOX_CONTEXT`. A lost binding requires recovery. Never redirect a pending write to another app.
-
-Text access starts disabled. Use `--test-data` only with explicit permission for synthetic data. A context can restrict that permission. Protected fields remain unavailable.
+For a named Hosted session use `rnbox status --session A`. To pin a target across processes, use an optional [binding](/docs/typescript/). Stop on a lost binding. Embedded can show ordinary text. Protected inputs remain unavailable. Work with synthetic data and keep output private.

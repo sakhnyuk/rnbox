@@ -1,40 +1,25 @@
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { skill, sourceRoot } from '../src/embedded-setup/changes.js';
 import { temp } from './fixture.js';
-import { params, setup } from './skills-meta-fixture.js';
+import { setup } from './skills-meta-fixture.js';
 
-for (const first of ['embedded', 'standalone']) {
-  test('standalone survives bridge installation and either removal order, first ' + first, t => {
-    const { meta, embedded, root, read, path, readJournal } = setup(t);
-    meta(['apply', '--plan', meta(['plan']).digest]);
-    const stamp = statSync(path).mtimeMs;
-    const guide = read(skill);
-    const plan = embedded(['plan', ...params]);
-    assert(!plan.files.some((item: { path: string }) => item.path === skill));
-    const args = ['apply', ...params, '--plan', plan.digest];
-    const { targetId } = embedded(args);
-    assert.equal(meta(['plan']).owner, 'standalone');
-    assert.equal(statSync(path).mtimeMs, stamp);
-    assert(!readJournal().files.some((item: { path: string }) => item.path === skill));
-    const remove = ['remove', '--target', targetId];
-    if (first === 'embedded') {
-      assert(embedded(remove).removed);
-      assert.equal(read(skill), guide);
-      assert.equal(statSync(path).mtimeMs, stamp);
-      assert(meta(['remove']).changed);
-    } else {
-      assert(meta(['remove']).changed);
-      assert(!existsSync(path));
-      assert(!embedded(args).changed);
-      assert.equal(embedded(['verify', '--target', targetId], 1).code, 'NO_LISTENER');
-      assert(embedded(remove).removed);
-    }
-    assert(!existsSync(join(root, '.agents')));
-  });
-}
+test('standalone install is explicit, idempotent and removable', t => {
+  const { meta, path } = setup(t);
+  const plan = meta(['plan']);
+  assert.equal(plan.action, 'create');
+  assert.equal(plan.owner, 'standalone');
+  assert(!existsSync(path));
+  const apply = ['apply', '--plan', plan.digest];
+  assert(meta(apply).changed);
+  assert(!meta(apply).changed);
+  assert.equal(meta(['plan']).action, 'unchanged');
+  assert.equal(meta(['remove']).action, 'remove');
+  assert(!existsSync(path));
+  assert(!meta(['remove']).changed);
+});
 
 test('plan is read-only and scoped to the selected project and home', t => {
   const { meta, root, home, path } = setup(t);
@@ -87,39 +72,36 @@ test('standalone ownership requires the journal, private mode, original inode an
   assert(existsSync(path));
 });
 
-test('new Embedded owns its skill and rejects lost ownership and mode changes', t => {
-  const { meta, embedded, path, journal, read, root } = setup(t);
-  const { targetId } = embedded(['apply', ...params, '--plan', embedded(['plan', ...params]).digest]);
-  const result = meta(['plan']);
-  assert.equal(result.action, 'unchanged');
-  assert.equal(result.owner, 'embedded');
+test('standalone project guide stays local and preserves unrelated user files', t => {
+  const { meta, file, read, root, home } = setup(t);
+  file('.rnbox/embedded/app.txt', 'user data');
+  meta(['apply', '--plan', meta(['plan']).digest]);
   const text = read(skill);
   assert(text.startsWith('---\nname: rnbox\ndescription: '));
   assert(text.split('\n').length <= 40);
-  for (const part of ['RNBOX_SOURCE', 'skills --json', 'status --json', 'updates --json']) assert(text.includes(part));
-  for (const part of ['{{', root, sourceRoot, targetId, '18764', 'connection.json']) assert(!text.includes(part));
-  chmodSync(path, 0o644);
-  assert.equal(meta(['plan'], 1).code, 'SETUP_CONFLICT');
-  assert.equal(embedded(['remove', '--target', targetId], 1).code, 'SETUP_CONFLICT');
-  chmodSync(path, 0o600);
-  renameSync(journal, journal + '.moved');
-  assert.equal(meta(['plan'], 1).code, 'SETUP_CONFLICT');
-  assert.equal(read(skill), text);
-  renameSync(journal + '.moved', journal);
-  assert(embedded(['remove', '--target', targetId]).removed);
-  assert(!existsSync(path));
+  for (const part of ['./node_modules/.bin/rnbox', 'skills --json', 'status --json', 'updates --json']) assert(text.includes(part));
+  for (const part of ['{{', 'RNBOX_SOURCE', root, sourceRoot, 'connection.json']) assert(!text.includes(part));
+  file('.agents/skills/rnbox/notes.md', 'keep');
+  file(skill, text + 'edit');
+  assert.equal(meta(['remove'], 1).code, 'SETUP_CONFLICT');
+  assert.equal(read(skill), text + 'edit');
+  file(skill, text);
+  meta(['remove']);
+  assert.equal(read('.agents/skills/rnbox/notes.md'), 'keep');
+  assert.equal(read('.rnbox/embedded/app.txt'), 'user data');
+  assert(!existsSync(join(home, 'embedded')));
 });
 
 test('usage, help and project errors are bounded and do not echo arbitrary arguments', t => {
   const { meta, path } = setup(t);
-  for (const name of [[], ['plan'], ['apply'], ['remove']]) assert.match(meta([...name, '--help']).help, /--legacy/);
+  for (const name of [[], ['plan'], ['apply'], ['remove']]) assert.doesNotMatch(meta([...name, '--help']).help, /--legacy/);
   for (const args of [[], ['apply'], ['apply', '--plan', 'UNTRUSTED'], ['remove', '--legacy'],
     ['plan', '--plan', 'UNTRUSTED'], ['plan', '--project', '.', '--project', '.'], ['UNTRUSTED']]) {
     const error = meta(args, 2);
     assert.equal(error.code, 'META_USAGE');
     assert(!JSON.stringify(error).includes('UNTRUSTED'));
   }
-  assert.equal(meta(['plan', '--legacy'], 1).code, 'META_LEGACY');
+  assert.equal(meta(['plan', '--legacy'], 2).code, 'META_USAGE');
   assert(!JSON.stringify(meta(['plan', '--project', 'UNTRUSTED'], 1)).includes('UNTRUSTED'));
   assert(!existsSync(path));
 });
@@ -139,21 +121,6 @@ test('worktree roots keep separate ownership in one home, including from a subdi
   assert(!existsSync(second.path));
   assert(existsSync(first.path));
   first.meta(['remove']);
-});
-
-test('an unknown or moved source in an old record is never consulted to find executable code', t => {
-  const { meta, embedded, readJournal, journal, path } = setup(t);
-  const { targetId } = embedded(['apply', ...params, '--plan', embedded(['plan', ...params]).digest]);
-  meta(['apply', '--legacy', '--plan', meta(['plan', '--legacy']).digest]);
-  const state = readJournal();
-  state.sourceRoot = join(temp(t), 'unavailable');
-  writeFileSync(journal, JSON.stringify(state));
-  const plan = meta(['plan']);
-  assert.equal(plan.action, 'migrate');
-  meta(['apply', '--plan', plan.digest]);
-  assert.equal(readJournal().sourceRoot, state.sourceRoot);
-  assert(!readFileSync(path, 'utf8').includes(state.sourceRoot));
-  assert(embedded(['remove', '--target', targetId]).removed);
 });
 
 test('never create a global user skill if HOME happens to be a project root', t => {
