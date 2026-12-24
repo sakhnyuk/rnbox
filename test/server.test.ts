@@ -94,7 +94,7 @@ test('authenticated host, independent CLI processes, window, stale address and m
   const run = async (cwd: string, ...args: string[]): Promise<Result> => {
     const { stdout } = await promisify(execFile)(process.execPath, [
       join(import.meta.dirname, '../../bin/rnbox'), ...args, '--json',
-    ], { cwd, env: { ...process.env, RNBOX_HOME: home } });
+    ], { cwd, env: { ...process.env, RNBOX_HOME: home, RNBOX_NO_UPDATE_CHECK: '1' } });
     return JSON.parse(stdout);
   };
   for (const name of ['left', 'middle', 'right']) {
@@ -393,7 +393,7 @@ test('CLI reports resource states and preserves guarded create/reset requirement
   const cwd = project(t);
   const cli = (...args: string[]) => promisify(execFile)(process.execPath, [
     join(import.meta.dirname, '../../bin/rnbox'), 'session', ...args, '--json',
-  ], { cwd, env: { ...process.env, RNBOX_HOME: home } });
+  ], { cwd, env: { ...process.env, RNBOX_HOME: home, RNBOX_NO_UPDATE_CHECK: '1' } });
   await cli('create', 'A', '--require-isolated', 'asyncStorage');
   await assert.rejects(cli('reset', 'A', '--require-isolated', 'mmkv,files'), (error: any) => {
     assert.equal(error.code, 1);

@@ -1,9 +1,12 @@
 import type { GetUpdateInput, UpdateReport } from './evaluate.js';
+import { stableSource } from './source.js';
 import { checkUpdates } from './service.js';
 
 const help = `rnbox updates [--connected] [--json] [--help]
 Check package versions without installing anything. Add --connected to check the current target protocol.
-Set RNBOX_UPDATE_SOURCE to select a source. Set RNBOX_NO_UPDATE_CHECK=1 to disable requests.`;
+The stable channel uses ${stableSource} by default.
+Set RNBOX_UPDATE_SOURCE to override it. Other RNBOX_UPDATE_CHANNEL values require a source.
+Set RNBOX_NO_UPDATE_CHECK=1 to disable checks.`;
 
 function describe(report: UpdateReport) {
   const lines = [`Release metadata — ${report.state}`];

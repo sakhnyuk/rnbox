@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "astro build && node scripts/updates.mjs build",
     "preview": "astro preview",
     "test": "node --test",
     "check:docs": "node scripts/check-docs.mjs"

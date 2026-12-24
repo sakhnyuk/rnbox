@@ -30,7 +30,11 @@ rnbox skills meta plan --json
 
 Review result.action, owner and path. For create use result.digest with `rnbox skills meta apply --plan "$digest" --json` and recheck the plan. Leave an unchanged guide alone. Resume interrupted operations with the original command. Preserve conflicting files.
 
-Review result.updates. Check the bound protocol with `rnbox updates --connected --json`. If pending, query `rnbox updates --json` once outside measurements. No release source is configured by default. Without fresh data, currency is unknown. Review issues and items. Report packages, versions, benefits, reasons and rebuild costs together. Suggest recommended updates and relevant optional ones. Pause only affected operations for required updates. Respect refusals for the task. Test approved updates separately and keep a rollback copy. For SDK-only changes update the chosen package, reread the catalog and changed topic, then verify status and the scenario. Leave the app and skill intact. On failure revert and retest.
+Review `result.updates` in the catalog. RNBox checks the stable channel at rnbox.dev by default. Set `RNBOX_NO_UPDATE_CHECK=1` to disable checks. If pending, query `rnbox updates --json` once outside measurements. Use `rnbox updates --connected --json` to verify the bound protocol. Without fresh data, currency is unknown.
+
+Review issues and items. Propose coordinated versions of rnbox, its client and installed SDKs together when exact pins require it. Leave absent SDKs out. Report versions, benefits, reasons and rebuild costs. Suggest recommended updates and relevant optional ones. Pause only affected operations for required updates. Never install updates automatically. Respect refusals for the task.
+
+Test approved updates separately and keep a rollback copy. For an Embedded rnbox version change, sync native dependencies, restart Metro and rebuild Debug even if the protocol is unchanged. For an independent SDK-only change, update the chosen package and leave the app and skill intact. Reread the catalog and changed topics, then verify status and the scenario. On failure revert and retest.
 
 ## Removal
 

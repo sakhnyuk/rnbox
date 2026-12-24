@@ -1,6 +1,6 @@
 {
   "name": "rnbox",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Debug and test React Native apps with AI coding agents using the RNBox CLI and TypeScript API.",
   "homepage": "https://rnbox.dev/",
   "repository": {
@@ -142,7 +142,7 @@
   },
   "dependencies": {
     "@babel/parser": "7.29.20",
-    "@rnbox/client": "0.3.0",
+    "@rnbox/client": "0.3.1",
     "semver": "7.8.6",
     "ws": "8.23.3",
     "zod": "4.6.7"

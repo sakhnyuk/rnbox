@@ -7,7 +7,9 @@ import { setImmediate } from 'node:timers/promises';
 import { discover, metroChannel, select } from '@rnbox/client/session-channel';
 import * as wire from '@rnbox/client/session';
 
-import { metro } from './embedded-fixture.js';
+import { embeddedApp } from '../src/app/embedded.js';
+import { localApp, metro } from './embedded-fixture.js';
+import { temp } from './fixture.js';
 
 type Metro = Awaited<ReturnType<typeof metro>>;
 
@@ -140,6 +142,31 @@ test('discovery waits for ready and scopes status to the live checkout, Metro an
   assert.equal((await fresh.send(a.hello)).status, 403);
   assert.equal((await fresh.send(first.ready)).status, 409);
   assert.deepEqual(await discover(a.root), []);
+});
+
+test('a Metro reload preserves the target but invalidates the previous SDK connection and node references', async t => {
+  const host = await localApp(t, temp(t));
+  const original = embeddedApp(host.destination);
+  t.after(() => original.close());
+  const before = await original.inspect();
+  const ref = before.nodes[0]!.ref;
+
+  const reloaded = await host.attach({ ...host.hello, runtime: randomUUID() });
+  await reloaded.publish();
+  const current = embeddedApp(select(await discover(host.root), before.targetId));
+  t.after(() => current.close());
+  const status = await current.status();
+  assert.equal(status.targetId, before.targetId);
+  assert.notEqual(status.runtime, before.runtime);
+  assert.notEqual(status.connectionId, before.connectionId);
+  await assert.rejects(original.inspect(), { code: 'STALE_TARGET' });
+  await assert.rejects(current.press(ref), { code: 'STALE_REF', outcome: 'rejected' });
+
+  const next = current.inspect();
+  const { message } = await reloaded.poll();
+  assert(message?.type === 'request' && message.command.op === 'inspect');
+  await reloaded.reply(message.id, host.results.inspect);
+  assert.equal((await next).runtime, status.runtime);
 });
 
 test('the actual long poll and IPC pair consume replies once and reject stale work', async t => {

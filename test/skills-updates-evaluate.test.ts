@@ -101,3 +101,91 @@ test('a CLI clientRange fix cannot guarantee no rebuild when the protocol change
   const data = { installed: { ...input.installed, rnbox: { ...installed, clientRange: '^2.0.0' } } };
   assert.equal(evaluate([cli], data).items[0]?.rebuild, 'unknown');
 });
+
+const current = '0.3.0';
+const target = '0.3.1';
+const pinned = { ...installed, version: current, clientRange: current };
+const full: UpdateInput = { installed: {
+  rnbox: pinned, '@rnbox/client': { ...installed, version: current },
+  '@rnbox/test': pinned, '@rnbox/performance': pinned,
+} };
+const minimal: UpdateInput = { installed: {
+  ...full.installed, '@rnbox/test': { state: 'missing' }, '@rnbox/performance': { state: 'missing' },
+} };
+const nextCli = { ...cli, version: target, clientRange: target, protocols: { embedded: 7, hosted: 1 } };
+const nextClient = { name: '@rnbox/client', version: target, reason: 'maintenance' };
+const nextTest = { name: '@rnbox/test', version: target, clientRange: target, reason: 'bug-fix' };
+const nextPerformance = { ...sdk, version: target, clientRange: target };
+const releases = [nextCli, nextClient, nextTest, nextPerformance];
+
+test('a stable exact-pin release upgrades the CLI and its client together without adding absent SDKs', () => {
+  const result = evaluate(releases, minimal);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.items, [
+    { package: 'rnbox', current, target, level: 'optional', reason: 'maintenance', rebuild: 'unknown' },
+    { package: '@rnbox/client', current, target, level: 'optional', reason: 'maintenance', rebuild: 'no' },
+  ]);
+  assert.deepEqual(evaluate([nextClient, nextCli], minimal), result);
+});
+
+test('all installed SDKs join the same exact-pin release regardless of manifest order', () => {
+  const data = { ...full, bridge: { mode: 'embedded', protocol: 7 } } as const;
+  const result = evaluate(releases, data);
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.items.map(i => [i.package, i.target, i.level, i.reason, i.rebuild]), [
+    ['rnbox', target, 'optional', 'maintenance', 'yes'],
+    ['@rnbox/client', target, 'optional', 'maintenance', 'no'],
+    ['@rnbox/test', target, 'recommended', 'bug-fix', 'no'],
+    ['@rnbox/performance', target, 'recommended', 'profile-accuracy', 'no'],
+  ]);
+  assert.deepEqual(evaluate(releases.toReversed(), data), result);
+  assert.deepEqual(evaluate([nextPerformance, nextCli, nextTest, nextClient], data), result);
+  const hosted = { ...full, bridge: { mode: 'hosted', protocol: 1 } } as const;
+  assert.equal(evaluate(releases, hosted).items[0]?.rebuild, 'no');
+});
+
+test('a partial, mixed or non-exact release cannot override installed pins', () => {
+  for (const release of releases)
+    assert.deepEqual(evaluate(releases.filter(p => p !== release), full).items, []);
+  for (const change of [{ version: '0.3.2' }, { clientRange: '0.3.2' }, { clientRange: '^0.3.1' }]) {
+    const packages = [nextClient, { ...nextTest, ...change }, nextCli, nextPerformance];
+    assert.deepEqual(evaluate(packages, full).items, []);
+  }
+  const other = releaseManifest.parse({ ...manifest, channel: 'preview', packages: releases });
+  assert.deepEqual(evaluateUpdates(full, { state: 'fresh', manifest: other }).items, []);
+  const independent = { ...nextTest, clientRange: current };
+  assert.deepEqual(evaluate([nextCli, nextClient, independent, nextPerformance], full).items
+    .map(i => i.package), ['@rnbox/test']);
+});
+
+test('matching pins cannot authorize a downgrade, unchanged package or major upgrade', () => {
+  for (const version of [target, '0.3.2']) {
+    const data = { installed: { ...full.installed, '@rnbox/test': { ...pinned, version } } };
+    assert.deepEqual(evaluate(releases, data).items, []);
+  }
+  const major = releases.map(p => 'clientRange' in p
+    ? { ...p, version: '1.0.0', clientRange: '1.0.0' } : { ...p, version: '1.0.0' });
+  const result = evaluate(major, full);
+  assert.deepEqual(result.items, []);
+  assert.deepEqual(result.issues, releases.map(p => ({ package: p.name, code: 'major-change' })));
+});
+
+test('an unverified installed package or incompatible live target prevents the joint offer', () => {
+  for (const local of [
+    { state: 'invalid' }, { state: 'conflict' },
+    { ...pinned, version: '0.0.0' }, { ...pinned, version: '0.3.0-rc.1' },
+  ] as const) {
+    const data = { installed: { ...full.installed, '@rnbox/test': local } };
+    assert.deepEqual(evaluate(releases, data).items, []);
+  }
+  for (const name of ['rnbox', '@rnbox/client'] as const) {
+    const data = { installed: { ...full.installed, [name]: { state: 'missing' } } };
+    assert.deepEqual(evaluate(releases, data).items, []);
+  }
+  const older = { ...full, bridge: { mode: 'embedded', protocol: 6 } } as const;
+  assert.deepEqual(evaluate(releases, older).items, []);
+  const remedy = { ...nextCli, protocols: { embedded: 6, hosted: 1 } };
+  assert.deepEqual(evaluate([remedy, nextClient, nextTest, nextPerformance], older).items[0], {
+    package: 'rnbox', current, target, level: 'required', reason: 'protocol-mismatch', operation: 'connect', rebuild: 'yes',
+  });
+});

@@ -14,8 +14,15 @@ const manifest = releaseManifest.parse({ schemaVersion: 1, channel: 'stable', pa
   { name: '@rnbox/performance', version: '1.1.0', clientRange: '^1.0.0', reason: 'profile-accuracy' },
 ] });
 
-test('only explicit, fixed HTTPS or absolute local paths. Disabled takes precedence', () => {
-  assert.equal(source({}), 'unconfigured');
+test('stable defaults to rnbox.dev and custom channels require a source. Disabled takes precedence', () => {
+  const stable = { address: 'https://rnbox.dev/updates/stable.json', channel: 'stable' };
+  assert.deepEqual(source({}), stable);
+  assert.deepEqual(source({ RNBOX_UPDATE_CHANNEL: 'stable' }), stable);
+  assert.equal(source({ RNBOX_UPDATE_CHANNEL: 'next' }), 'unconfigured');
+  assert.equal(source({ RNBOX_UPDATE_SOURCE: '' }), 'unconfigured');
+  assert.equal(source({ RNBOX_NO_UPDATE_CHECK: '1' }), 'disabled');
+  assert.deepEqual(source({ RNBOX_UPDATE_SOURCE: remote.address, RNBOX_UPDATE_CHANNEL: 'next' }),
+    { ...remote, channel: 'next' });
   assert.equal(source({ RNBOX_NO_UPDATE_CHECK: '1', RNBOX_UPDATE_SOURCE: 'http://bad' }), 'disabled');
   assert.deepEqual(source({ RNBOX_UPDATE_SOURCE: remote.address }), remote);
   for (const address of ['relative', 'file:///tmp/file', 'http://example.invalid', '/safe/../file', 'https://u:p@a.invalid',
@@ -155,7 +162,7 @@ test('explicit CLI waits for local source, checks the active target only on requ
     assert.ok(!output.includes('canary') && !output.includes(home));
     return JSON.parse(output);
   }
-  assert.ok(run(['--help'], { FAIL: '1' }).result.help);
+  assert.match(run(['--help'], { FAIL: '1' }).result.help, /https:\/\/rnbox\.dev\/updates\/stable\.json/);
   assert.equal(run(['--canary'], { FAIL: '1' }, 2).error.code, 'UPDATES_USAGE');
   assert.equal(run([], { FAIL: '1' }, 1).error.code, 'UPDATES_UNAVAILABLE');
   assert.equal(run([], { RNBOX_NO_UPDATE_CHECK: '1' }).result.state, 'disabled');

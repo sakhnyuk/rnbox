@@ -50,6 +50,12 @@ jobs:
       - name: Install Wrangler
         run: npm install --prefix "$RUNNER_TEMP/cloudflare" --no-audit --no-fund wrangler@4.176.0
 
+      - name: Verify the stable channel against GitHub and npm
+        working-directory: website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/updates.mjs verify
+
       - name: Deploy to rnbox.dev
         working-directory: website
         env:

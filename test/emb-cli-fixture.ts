@@ -14,7 +14,7 @@ export function environment(t: TestContext) {
   cleanups.set(t, cleanup);
   const home = temp(t);
   const previous = process.env;
-  process.env = { ...previous, RNBOX_HOME: home };
+  process.env = { ...previous, RNBOX_HOME: home, RNBOX_NO_UPDATE_CHECK: '1' };
   delete process.env.RNBOX_CONTEXT;
   t.after(() => { process.env = previous; });
   return { root: project(t), home };

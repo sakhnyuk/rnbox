@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+- Run `rnbox --version` or `rnbox -v` to print the installed CLI version without starting Metro.
+- RNBox now checks [stable release metadata](https://rnbox.dev/updates/stable.json) in the background and compares versions locally. Successful checks are cached for a day. Set `RNBOX_NO_UPDATE_CHECK=1` to disable checks. RNBox never installs updates automatically.
+- `rnbox updates --json` now recognizes matching releases of the CLI, client and installed SDKs that need to move together. Add `--connected` to check the live protocol and rebuild guidance.
+- The [compatibility guide](https://rnbox.dev/docs/compatibility/) now covers iOS and Android build checks, Fast Refresh and full Metro reloads.
+
+When upgrading from 0.3.0, update `rnbox` and any installed RNBox SDKs together. For Embedded, sync native dependencies, restart Metro and rebuild Debug.
+
 ## 0.3.0
 
 **Breaking change for Embedded.** [Install RNBox](https://rnbox.dev/docs/install/) as a dev dependency in your Expo or React Native app. Wrap your final Metro config with `withRNBox` from `rnbox/metro`, sync native dependencies and rebuild Debug. The native bridge autolinks. The old patch installer and its `apply` and `remove` commands are gone.

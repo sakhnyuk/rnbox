@@ -4,13 +4,14 @@ import { dirname, isAbsolute, normalize } from 'node:path';
 import { channelName, releaseManifest, type ReleaseManifest } from './evaluate.js';
 
 export type Source = { address: string, channel: string };
+export const stableSource = 'https://rnbox.dev/updates/stable.json';
 export const limit = 64 * 1024;
 export function source(env: NodeJS.ProcessEnv): Source | 'disabled' | 'unconfigured' {
   if (env.RNBOX_NO_UPDATE_CHECK === '1') return 'disabled';
-  const address = env.RNBOX_UPDATE_SOURCE;
+  const channel = channelName.parse(env.RNBOX_UPDATE_CHANNEL ?? 'stable');
+  const address = env.RNBOX_UPDATE_SOURCE ?? (channel === 'stable' ? stableSource : undefined);
   if (!address) return 'unconfigured';
   if (address.length > 2048 || /[\x00-\x1f\x7f]/.test(address)) throw Error();
-  const channel = channelName.parse(env.RNBOX_UPDATE_CHANNEL ?? 'stable');
   if (isAbsolute(address)) {
     if (normalize(address) !== address) throw Error();
   } else {
